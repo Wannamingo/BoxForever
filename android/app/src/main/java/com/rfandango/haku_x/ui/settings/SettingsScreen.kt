@@ -216,6 +216,7 @@ fun SettingsScreen(
           modifier = Modifier.clickable(onClick = onControllers),
         )
       }
+      TouchLookSettings()
 
     }
     SettingsGroup(category == SettingsCategory.DISPLAY) {

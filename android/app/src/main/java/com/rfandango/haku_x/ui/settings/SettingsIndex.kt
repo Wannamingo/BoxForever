@@ -40,4 +40,4 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.settings_backup_title, SettingsCategory.APP, "backup export import restore settings touch controls layout резервная копия экспорт импорт восстановить настройки раскладка кнопок"),
   SettingsEntry(R.string.settings_update_check, SettingsCategory.APP, "update github version apk обновление версия"),
   SettingsEntry(R.string.settings_export_logs, SettingsCategory.APP, "logs report diagnostics журнал отчет диагностика"),
-) + ExperienceIndex
+) + TouchLookIndex + ExperienceIndex
