@@ -1933,9 +1933,10 @@ typedef struct PipeKey {
     DsKey ds;
 } PipeKey;
 
-/* The key's bytes hashed, compared and recorded: up to vi, up to ds (caps.vids
- * off), or all of it (caps.eds1 or eds2 off) */
+/* Hash and record the state owned by the pipeline, including ds whenever
+ * any extended dynamic state is baked into the pipeline. */
 static size_t g_key_bytes = offsetof(PipeKey, vi);
+static bool g_static_primitive_topology;
 
 /* Pipeline key hash, a word at a time (the key is ~450 bytes, hashed on every
  * state change). */
@@ -2133,9 +2134,10 @@ static VkPipeline pipeline(const PipeKey *k, HleVkSurf *target, bool *pending)
 static bool dyn_kept(VkDynamicState d)
 {
     switch (d) {
+    case VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY:
+        return g_hvk.caps.eds1 && !g_static_primitive_topology;
     case VK_DYNAMIC_STATE_CULL_MODE:
     case VK_DYNAMIC_STATE_FRONT_FACE:
-    case VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY:
     case VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE:
     case VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE:
     case VK_DYNAMIC_STATE_DEPTH_COMPARE_OP:
@@ -2286,7 +2288,7 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             }
         }
         /* no extended dynamic state: the key's (k->ds, there only then) */
-        if (!g_hvk.caps.eds1 || !g_hvk.caps.eds2) {
+        if (!g_hvk.caps.eds1 || !g_hvk.caps.eds2 || g_static_primitive_topology) {
             uint32_t n = 0;
             for (size_t i = 0; i < ARRAY_SIZE(dyn); i++) {
                 if (dyn_kept(dyn[i])) {
@@ -2295,9 +2297,11 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             }
             dy.dynamicStateCount = n;
         }
+        if (!g_hvk.caps.eds1 || g_static_primitive_topology) {
+            ia.topology = (VkPrimitiveTopology)k->ds.topo;
+        }
         if (!g_hvk.caps.eds1) {
             const DsKey *d = &k->ds;
-            ia.topology = (VkPrimitiveTopology)d->topo;
             rs.cullMode = d->cull;
             rs.frontFace = (VkFrontFace)d->ff;
             ds.depthTestEnable = d->zt;
@@ -2383,11 +2387,12 @@ static void pipe_async_init(void)
     /* up to ds: the key as it was before ds */
     HLE_BUILD_BUG_ON(offsetof(PipeKey, ds) != offsetof(PipeKey, vi) + sizeof(ViKey));
     const HleCaps *c = &g_hvk.caps;
-    g_key_bytes = !c->eds1 || !c->eds2 ? sizeof(PipeKey)
+    g_static_primitive_topology = c->eds1 && hle_quirk(HLE_QUIRK_STATIC_PRIMITIVE_TOPOLOGY);
+    g_key_bytes = !c->eds1 || !c->eds2 || g_static_primitive_topology ? sizeof(PipeKey)
                   : c->vids ? offsetof(PipeKey, vi) : offsetof(PipeKey, ds);
     static char variant[16];
-    snprintf(variant, sizeof(variant), "%s%s%s", c->vids ? "" : "-vi", c->eds1 ? "" : "-e1",
-             c->eds2 ? "" : "-e2");
+    snprintf(variant, sizeof(variant), "%s%s%s%s", c->vids ? "" : "-vi", c->eds1 ? "" : "-e1",
+             c->eds2 ? "" : "-e2", g_static_primitive_topology ? "-pt" : "");
     hle_pipe_init(g_key_bytes, pipeline_build, variant);
 }
 
@@ -4217,9 +4222,11 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                      !(dbgf & 1);
     const uint32_t sraw[4] = { s->rs[RS_STENCILFAIL], s->rs[RS_STENCILPASS],
                                s->rs[RS_STENCILZFAIL], s->rs[RS_STENCILFUNC] };
+    if (!g_hvk.caps.eds1 || g_static_primitive_topology) {
+        k.ds.topo = (uint8_t)c->prim;
+    }
     if (!g_hvk.caps.eds1) {
         DsKey *d = &k.ds;
-        d->topo = (uint8_t)c->prim;
         d->cull = (uint8_t)cullv;
         d->ff = (uint8_t)ffv;
         d->zt = zt;
@@ -4469,7 +4476,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         T.vkCmdSetFrontFace(cb, (VkFrontFace)g_rec.ff);
         g_dr.emits[EM_DYN]++;
     }
-    if (REC_CHANGED(topo, c->prim) && eds1) {
+    if (REC_CHANGED(topo, c->prim) && eds1 && !g_static_primitive_topology) {
         T.vkCmdSetPrimitiveTopology(cb, (VkPrimitiveTopology)c->prim);
         g_dr.emits[EM_DYN]++;
     }

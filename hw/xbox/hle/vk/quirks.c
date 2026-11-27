@@ -136,6 +136,10 @@ static const HleQuirk k_quirks[] = {
      * and sky draws. Re-emitting state on pipeline binds restores the scene
      * with extended dynamic state still enabled. */
     { HLE_QUIRK_STATE_AFTER_PIPELINE, "state_after_pipeline", adreno_730_0615_60 },
+    /* The same driver misdraws Crazy Taxi 3's building strips with dynamic
+     * topology even with state_after_pipeline. Baking topology alone matches
+     * Turnip with the other extended states still dynamic. */
+    { HLE_QUIRK_STATIC_PRIMITIVE_TOPOLOGY, "static_primitive_topology", adreno_730_0615_60 },
     /* Turnip: Halo's floors flashed unlit in single frames, its lighting
      * passes over the base pass split by a mid-frame kick; the stock Adreno
      * driver drew them right (A/B, 2026-10-14). */

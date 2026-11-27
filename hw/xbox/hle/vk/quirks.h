@@ -86,6 +86,9 @@ enum {
     HLE_QUIRK_ROP_PASS_SPLIT = 1u << 12,
     HLE_QUIRK_NO_WBUF = 1u << 13,
     HLE_QUIRK_NO_SEM_WAIT = 1u << 14,
+    /* Select topology at pipeline creation on drivers that misrender strips
+     * with vkCmdSetPrimitiveTopologyEXT. Chosen when the draw backend starts. */
+    HLE_QUIRK_STATIC_PRIMITIVE_TOPOLOGY = 1u << 15,
 };
 
 extern uint32_t g_hle_quirks;
