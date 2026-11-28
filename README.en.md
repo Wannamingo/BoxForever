@@ -1,12 +1,48 @@
-# BoxForever — formerly HakuX-Mali
+# BoxForever
 
 [Русский](README.md) | [English](README.en.md)
 
-![BoxForever](assets/branding/BoxForever-README-EN.png)
+![BoxForever — original Xbox emulator for Android](assets/branding/BoxForever-README-EN.png)
 
-An independent Android emulator for original Xbox games based on hakuX. Supports ANBERNIC RG477M, RG476H, RG Vita Pro and RG Rotate. [Upstream hakuX](https://github.com/rfandango/hakuX)
+BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based on hakuX. The app requires an ARM64 device running Android 9 or later. [Upstream hakuX](https://github.com/rfandango/hakuX)
 
-**[Latest APK and checksums](https://github.com/Wannamingo/BoxForever/releases/latest)** · **[Release history](https://github.com/Wannamingo/BoxForever/releases)** · **[HakuX-Mali 1.9 changes](releases/1.9.en.md)**
+**[Download APK 2.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk)** · [Release and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.0.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+
+## What's new in BoxForever 2.0.0
+
+- **CCI on microSD.** Open single-file and split images directly.
+- **Video replay and magnifier.** Save the last 20 seconds as a 720p/30 MP4 with game audio. Hold Select + R3 to zoom in 2× and pan with the left stick.
+- **Per-game settings.** Choose a Vulkan driver, set gyroscope steering or aiming, and calibrate the touch Light Gun.
+- **Mods and offline cheats.** Choose which pack supplies a conflicting file, use 964 bundled ETM trainers, import XBTF trainers, or create your own rules.
+- **Compatibility.** Fixed incomplete frames and cache corruption in *Kung Fu Chaos*, and distant building rendering in *Crazy Taxi 3* on Adreno 730 with Qualcomm 0615.60. *Forza Motorsport* 60/120 FPS mods support Title Update 0x301.
+- **Experimental features.** An Insignia / Xbox Live setup wizard and the selectable Unified 0.5.15 G52 Index Arena driver. Insignia sign-in and online matches still need verification. Unified requires Android 12 or later.
+
+[Full changes and validation results](releases/2.0.0.md#english)
+
+## Installation
+
+1. Download the signed APK. When upgrading, install it over your existing BoxForever copy so Android retains your app data.
+2. Open the library and select the folder containing your ISO, XISO or CCI images. You can also launch games from folders containing `default.xbe`.
+3. Choose a global driver in Settings or set a driver for an individual game in its settings. Options include System Vulkan, MaliSX2 0.6.1, Unified 0.5.1, experimental Unified 0.5.15, and ZIP import.
+
+Video replay requires Android 10 and hardware H.264 encoding. In ES-DE, select **BoxForever (Standalone)**. Existing **HakuX-Mali (Standalone)** assignments also work. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
+
+## Compatibility
+
+BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita Pro, and RG Rotate (Mali-G52). Compatibility varies by game, device, and driver. [Tested games](docs/COMPATIBILITY.en.md) · [Game settings and data](docs/GAME_DETAILS.md)
+
+## Building and sources
+
+The 2.0.0 source is available under the `boxforever-v2.0.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
+
+## License and credits
+
+hakuX is free software under **GPLv3 or later**: [COPYING](COPYING), [LICENSE](LICENSE), [licenses/](licenses/). Upstream: [rfandango/hakuX](https://github.com/rfandango/hakuX); its FEX fork and xemu-based APU retain their credits and licenses. This fork is not affiliated with Microsoft or ANBERNIC. Games, BIOS, HDD images, user data and private signing keys are not distributed.
+
+## Project history
+
+<details>
+<summary>Earlier releases, benchmarks, and compatibility checks</summary>
 
 ## What's new in BoxForever 1.1.0
 
@@ -122,28 +158,9 @@ Details, results and test scope: [release 1.5](releases/1.5.en.md). New features
 - Temperature warnings and the retained single-row FPS/frametime/temperature HUD.
 - Extended Syberia menu-background fix for imported shared RAM on Rotate.
 
-## Supported handhelds
-
-| Handheld | Platform | Starting settings |
-|---|---|---|
-| RG477M | Dimensity 8300 / Mali-G615 | M2+DS1 (Android 14+) / MaliSX2 0.2.3, 1×, Bilinear, FXAA Off |
-| RG476H | Unisoc T820 / Mali-G57, Android 13/14 | 1×, Bilinear, FXAA Off; System by default; Unified P77r1 available for manual testing |
-| RG Vita Pro | RK3576 / Mali-G52, Android 14 / GammaOS Next Lite | System driver, 1×, Bilinear, FXAA Off |
-| RG Rotate | T618 / Mali-G52, Android 12 | System driver / Vulkan 1.1, 1×, Bilinear, FXAA Off |
-
 A full 1.4 calibration cycle on RG477M measured about 60 FPS at 1× versus 48 at 2× in one Syberia scene. The 1.4 line reached Syberia gameplay on Rotate; the final APK passed Syberia menu checks and reached a Serious Sam level, around 60 FPS in captured frames. Vita Pro received 1.4 with verified data preservation before the Rotate extension; its Most Wanted benchmarks are from an earlier build: System 1× 30 FPS, System 2× 29.9 FPS. These checks are not one comparable cross-device benchmark.
 
 [Calibration method](docs/MEASURED-CALIBRATION.en.md) · [RG477M results](docs/CALIBRATION-RG477M-1.4.en.md) · [Vita Pro benchmarks/temperatures](docs/RG-VITA-PRO-PERFORMANCE.en.md) · [1.4 gallery](docs/screenshots/1.4/README.md)
-
-## Installation
-
-1. If you still use HakuX-Mali 1.9, download the current signed APK and install it over 1.9. The built-in updater is available in the 1.9.1 transition build and BoxForever 1.0. Keep the previous app installed so Android preserves its data.
-2. Select your own ISO/XISO directory or game folders containing `default.xbe`. Release source archives are for developers.
-3. Driver selection and ZIP import are available on every model and SoC. Detection provides recommendations; updates retain your existing selection. Unified P77r1 requires Android 12/API31 or later. [Checks and limits](releases/1.7.en.md).
-4. Auto is off by default. Use a stable gameplay scene and **Calibrate performance** in the pause menu to measure settings.
-5. A new installation defaults to a 120 FPS ceiling; existing manual limits are preserved. Games retain their own lower 30/60 FPS caps.
-
-The BoxForever updater looks for releases tagged `boxforever-v…` at **Wannamingo/HakuX-Mali** and **Wannamingo/BoxForever**. In ES-DE, **BoxForever (Standalone)** and existing **HakuX-Mali (Standalone)** assignments both launch BoxForever. Grant the emulator access to the same games folder. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Serious Sam and Russian voice audio
 
@@ -210,10 +227,4 @@ Checked on 2026-10-30: **Manhunt** starts directly from a folder with 969 files 
 
 Every Ultimate Spider-Man comic scene and long gameplay sessions have not been checked. Conker: Live & Reloaded is absent from the current confirmed 74-folder list; no full playthrough was checked. Dimensity 8300/8300 Ultra is recognized through MT6897 identifiers, but actual hardware testing was on RG477M.
 
-## Building and sources
-
-See [android/README.md](android/README.md) and [android/RG477M.md](android/RG477M.md). GitHub’s regular source ZIP does not include submodule contents; the release includes a separate source archive with FEX, the native dependencies used, licenses and a revision manifest. The required upstream 1.2.0 adrenotools patch is included.
-
-## License and credits
-
-hakuX is free software under **GPLv3 or later**: [COPYING](COPYING), [LICENSE](LICENSE), [licenses/](licenses/). Upstream: [rfandango/hakuX](https://github.com/rfandango/hakuX); its FEX fork and xemu-based APU retain their credits and licenses. This fork is not affiliated with Microsoft or ANBERNIC. Games, BIOS, HDD images, user data and private signing keys are not distributed.
+</details>
