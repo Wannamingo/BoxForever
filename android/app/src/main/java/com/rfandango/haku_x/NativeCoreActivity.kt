@@ -21,6 +21,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
+import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -35,8 +36,11 @@ import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.CheatInfo
 import com.rfandango.haku_x.data.Controllers
 import com.rfandango.haku_x.data.GameOverrides
+import com.rfandango.haku_x.data.GameSetting
+import com.rfandango.haku_x.data.GyroscopeMode
 import com.rfandango.haku_x.data.Logs
 import com.rfandango.haku_x.data.ModCatalog
+import com.rfandango.haku_x.data.CheatHints
 import com.rfandango.haku_x.data.ModChoices
 import com.rfandango.haku_x.data.ModRun
 import com.rfandango.haku_x.data.Network
@@ -44,7 +48,11 @@ import com.rfandango.haku_x.data.PlayerSlot
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.XboxDisc
+import com.rfandango.haku_x.data.XboxTrainer
+import com.rfandango.haku_x.data.XboxTrainers
+import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.input.PadRouter
+import com.rfandango.haku_x.input.GameGyroscope
 import com.rfandango.haku_x.overlay.OverlayEditorBar
 import com.rfandango.haku_x.ui.theme.AppTheme
 import java.io.File
@@ -64,6 +72,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
   private var discArg = ""
   private var onScreenController: OnScreenController? = null
+  private val overlayBridge = OverlayBridge()
+  private var gyroscope: GameGyroscope? = null
   private var fpsView: TextView? = null
   private var hitchView: TextView? = null
   /* the settings' overlays, read as the game comes back (onResume) */
@@ -72,9 +82,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var hitchesOn = false
   private val temperatures by lazy { HudTemperatureMonitor(applicationContext) }
   private val fpsHandler = Handler(Looper.getMainLooper())
-  private val experience by lazy { GameExperience(this, ::captureFrame, ::runHotkey) }
+  private val loupe = GameLoupe { enabled, x, y -> nativeSetLoupe(enabled, x, y) }
+  private val experience by lazy { GameExperience(this, ::captureFrame, ::runHotkey, ::setLoupeHeld) }
+  private var videoReplay: GameVideoReplay? = null
   private var exitSaving = false
-  private val calibration by lazy { GameCalibration(this) { updateControllerVisibility() } }
+  private val calibration by lazy {
+    GameCalibration(this) {
+      if (GameCalibration.isTrial(this)) stopLoupe()
+      updateControllerVisibility()
+      syncGyroscope()
+      syncVideoReplay()
+    }
+  }
   private var calibrationRequested = false
   private var capabilitiesPublished=false
   private var calibrationPrompted = false
@@ -319,6 +338,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   override fun getArguments(): Array<String> {
     val args = mutableListOf(discArg, hddDir().absolutePath)
+    /* the dashboard: C:\xboxdash.xbe with no disc (discArg "none") */
+    if (dashboard) args += "dash"
     val state = intent.getStringExtra(EXTRA_LOADSTATE)
     if (state != null) {
       args += "loadstate=$state"
@@ -329,7 +350,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       args += "version=$it"
     }
     /* The app's settings, under this game's overrides. */
-    val settings = RunSettings(AppPrefs(this), gameOverrides())
+    val overrides = gameOverrides()
+    val settings = RunSettings(AppPrefs(this), overrides)
     val extra = com.rfandango.haku_x.data.ExperienceStore(this).effective(gameKey())
     val automatic = GameCalibration.options(this) ?: if (extra.enabled(com.rfandango.haku_x.data.ExperienceSetting.AUTO_PERFORMANCE))
       com.rfandango.haku_x.data.CalibrationStore(this).measured(gameKey())?.options
@@ -373,7 +395,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     args += "prebuild=${if (settings.prebuildShaders) 1 else 0}"
     /* The console's network (native/net): system link with the consoles on
      * this network (their broadcasts reach it under the multicast lock), or
-     * through an XLink Kai engine; off, no cable. */
+     * through an XLink Kai engine; the Internet through NAT, Insignia's DNS
+     * server given by DHCP (Xbox Live); off, no cable. */
     val prefs = AppPrefs(this)
     when (prefs.networkMode) {
       AppPrefs.NET_LAN -> {
@@ -385,21 +408,30 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         args += "net=kai"
         args += "kai=$it"
       }
+      AppPrefs.NET_INSIGNIA -> {
+        args += "net=nat"
+        args += "dns=${prefs.insigniaDns.trim().takeIf { AppPrefs.validInsigniaDns(it) && it.isNotEmpty() } ?: AppPrefs.INSIGNIA_DNS}"
+      }
     }
     /* The game's mods (their files and XBE patches) and cheats (mods/):
      * the manifest the core reads as the disc opens. */
     modsArg()?.let { args += it }
+    trainersArg()?.let { args += it }
     /* The players with a controller plugged in at boot: player 1 and those a
      * connected controller plays as (later ones: syncPads). */
     plugged = Controllers.load(this).padMask(Controllers.connected())
     args += "pads=%x".format(plugged)
-    /* The custom Vulkan driver installed in the settings (Turnip), loaded
-     * by the core through adrenotools; none: the system driver. */
+    args += "lightgun=${if (touchLightGun) 1 else 0}"
+    /* The game's driver choice takes precedence over the application default. */
     GpuDriverHelper.init(this)
-    val driverLib = GpuDriverHelper.getInstalledDriverLibrary()
+    val driverOverride = overrides?.gpuDriver
+    val driver = GpuDriverHelper.driverForGame(driverOverride)
+    if (driver == null && driverOverride != null && driverOverride != GpuDriverHelper.SYSTEM_DRIVER) {
+      Log.w(TAG, "game GPU driver unavailable; falling back to the system driver")
+    }
     val chip = GpuDriverHelper.detectedChip()
-    if (!driverLib.isNullOrEmpty() && GameGraphicsCompatibility.candidate(gameKey(), chip)) {
-      val libraryHash = runCatching { BundledDriverArchive.sha256(File(GpuDriverHelper.driverInstallDir, driverLib)) }.getOrNull()
+    if (driver != null && GameGraphicsCompatibility.candidate(gameKey(), chip)) {
+      val libraryHash = runCatching { BundledDriverArchive.sha256(File(driver.directory, driver.library)) }.getOrNull()
       GameGraphicsCompatibility.quirks(gameKey(), chip, libraryHash, System.getenv("HAKUX_HLE_QUIRKS"),
         GpuDriverHelper.hasRuntimeDriverOverride())?.let { spec ->
         // Native defaults stay intact for all other titles, devices and driver binaries.
@@ -407,10 +439,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         Log.i(TAG, "graphics compatibility: MW Black Edition / T820 / exact P77r1: $spec")
       }
     }
-    if (!driverLib.isNullOrEmpty()) {
-      android.util.Log.i("hakuX-app", "GPU driver package: " +
-        if (GpuDriverHelper.isBundledInUse()) "bundled" else "imported")
-      args += "vkdriver=${GpuDriverHelper.driverInstallDir}|$driverLib|${GpuDriverHelper.hookLibDir}"
+    if (driver != null) {
+      android.util.Log.i("hakuX-app", "GPU driver package: " + if (driver.bundled) "bundled" else "imported")
+      args += "vkdriver=${driver.directory}|${driver.library}|${GpuDriverHelper.hookLibDir}"
     }
     return args.toTypedArray()
   }
@@ -444,6 +475,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       this,
       send = { p, o -> nativeSetPad(p, o.buttons, o.packedAnalog(), o.lx, o.ly, o.rx, o.ry) },
       rumbleOf = { p -> nativeGetRumble(p) },
+      onLoupeStick = loupe::stick,
     ).also { it.reassign() }
     (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, null)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -460,12 +492,67 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var menuDialogs = 0
   private var nativePaused: Boolean? = null
 
+  private fun setLoupeHeld(deviceId: Int, held: Boolean) {
+    if (!held) {
+      if (loupe.owner == deviceId) stopLoupe()
+      return
+    }
+    if (loupe.owner != null || !hasWindowFocus() || !replayPlaying()) return
+    val pads = router ?: return
+    loupe.start(deviceId)
+    if (!pads.captureLoupe(deviceId)) loupe.stop()
+  }
+
+  private fun stopLoupe() {
+    val owner = loupe.owner ?: return
+    loupe.stop()
+    router?.releaseLoupe(owner)
+  }
+
   private fun syncPause() {
     val want = activityPaused || menuDialogs > 0 || editorBar != null
+    if (want) {
+      stopLoupe()
+      if (touchLightGun) {
+        gunPointer = -1
+        nativeLightGun(GUN_CLEAR, 0f, 0f)
+      }
+    }
     if (nativePaused != want) {
       nativePaused = want
       nativeSetPaused(want)
     }
+    syncGyroscope()
+    syncVideoReplay()
+  }
+
+  private fun replayPlaying() = nativePaused != true && !calibration.trial && !fatalShown && !relaunchStarted
+
+  private fun syncVideoReplay() {
+    videoReplay?.setPlaying(replayPlaying())
+  }
+
+  private fun toggleVideoReplay() {
+    if (Build.VERSION.SDK_INT < 29) {
+      Toast.makeText(this, R.string.replay_requires_android10, Toast.LENGTH_SHORT).show()
+      return
+    }
+    val replay = videoReplay ?: GameVideoReplay(this) {
+      mSurface.takeIf { nativeGetFrameShown() }
+    }.also { videoReplay = it }
+    replay.toggle(replayPlaying())
+  }
+
+  private fun saveVideoReplay() {
+    val replay = videoReplay
+    if (replay != null) replay.save()
+    else Toast.makeText(this, if (Build.VERSION.SDK_INT < 29) R.string.replay_requires_android10
+      else R.string.replay_turn_on_first, Toast.LENGTH_SHORT).show()
+  }
+
+  private fun syncGyroscope() {
+    gyroscope?.setActive(!activityPaused && menuDialogs == 0 && editorBar == null &&
+      !calibration.trial && !fatalShown && hasWindowFocus())
   }
 
   /**
@@ -552,6 +639,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     super.onResume()
     experience.reload(gameKey())
     com.rfandango.haku_x.data.CalibrationStore.active(this,gameKey())
+    val game = gameOverrides()
+    val mode = game?.gyroscopeMode ?: GyroscopeMode.OFF
+    gyroscope?.setActive(false)
+    gyroscope = if (mode == GyroscopeMode.OFF) null else {
+      (gyroscope ?: GameGyroscope(this, { window.decorView.display?.rotation ?: Surface.ROTATION_0 },
+        overlayBridge::setGyroscope)).apply {
+        this.mode = mode
+        sensitivity = game?.gyroscopeSensitivity ?: 100
+      }
+    }
     activityPaused = false
     syncPause() /* where it stopped (onPause), unless the menu is open */
     hideSystemBars()
@@ -595,7 +692,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    */
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) hideSystemBars()
+    if (hasFocus) hideSystemBars() else stopLoupe()
+    syncGyroscope()
   }
 
   /** SDL's window style stays full screen: its windowed start showed the status bar for a moment. */
@@ -625,6 +723,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onDestroy() {
+    stopLoupe()
+    videoReplay?.close()
+    videoReplay = null
+    gyroscope?.setActive(false)
+    gyroscope = null
     calibration.close()
     temperatures.close()
     fpsHandler.removeCallbacks(fpsRunnable)
@@ -777,17 +880,126 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }
   }
 
-  /** The menu's Cheats: each on or off at once (from the next vblank), and so kept for the game. */
+  private val trainers by lazy { XboxTrainers(this, ::nativeTrainerInfo) }
+  @Volatile private var trainerRelease: XboxTrainers.Release? = null
+  @Volatile private var runTrainers = emptyList<XboxTrainer>()
+
+  private fun trainersArg(): String? {
+    val release = discUri?.let { uri ->
+      XboxDisc.open(this, uri) { XboxTrainers.Release(it.titleId, it.version, it.regions) }
+    }?.takeIf { it.titleId != 0L } ?: return null
+    trainerRelease = release
+    return runCatching {
+      runTrainers = trainers.list(release)
+      if (intent.hasExtra(EXTRA_LOADSTATE) || intent.getBooleanExtra(EXTRA_RELAUNCH, false)) null
+      else trainers.argument(release, runTrainers)
+    }.onFailure { Log.e(TAG, "Could not prepare Xbox trainers", it) }.getOrNull()
+  }
+
   private fun showCheats() {
+    val release = trainerRelease
+    val items = mutableListOf<Pair<String, () -> Unit>>()
+    if (runCheats.isNotEmpty()) items += getString(R.string.trainer_text_rules) to ::showTextCheats
+    for ((label, body) in CheatHints.forGame(this, gameKey())) {
+      items += label to {
+        showMenuDialog(AlertDialog.Builder(this).setTitle(label).setMessage(body)
+          .setPositiveButton(android.R.string.ok, null))
+      }
+    }
+    val builder = AlertDialog.Builder(this)
+      .setTitle(R.string.overlay_menu_cheats)
+      .setPositiveButton(android.R.string.ok, null)
+    if (release != null) {
+      builder.setNeutralButton(R.string.trainer_import) { _, _ -> pickTrainer() }
+      for (trainer in runTrainers) {
+        items += getString(R.string.trainer_file_title, trainer.name, trainer.filename) to {
+          showTrainerOptions(release, trainer)
+        }
+      }
+    }
+    if (items.isEmpty()) builder.setMessage(R.string.trainer_none)
+    else builder.setItems(items.map { it.first }.toTypedArray()) { _, index -> items[index].second() }
+    showMenuDialog(builder)
+  }
+
+  private fun showTrainerOptions(release: XboxTrainers.Release, trainer: XboxTrainer) {
+    val current = trainers.selection(release, trainer)
+    val checked = BooleanArray(current.length) { current[it] == '1' }
+    showMenuDialog(AlertDialog.Builder(this)
+      .setTitle(getString(R.string.trainer_options_title, trainer.name))
+      .setMultiChoiceItems(trainer.labels.toTypedArray(), checked) { _, index, on -> checked[index] = on }
+      .setPositiveButton(R.string.trainer_apply_restart) { _, _ ->
+        val message = listOf(trainer.credits.trim(), getString(R.string.trainer_restart_message),
+          getString(R.string.game_restart_message)).filter { it.isNotBlank() }.joinToString("\n\n")
+        showMenuDialog(AlertDialog.Builder(this)
+          .setTitle(R.string.game_restart_title)
+          .setMessage(message)
+          .setPositiveButton(R.string.game_restart) { _, _ ->
+            if (calibration.active || calibration.trial || relaunchStarted) {
+              Toast.makeText(this, R.string.game_restart_unavailable, Toast.LENGTH_LONG).show()
+            } else if (trainers.save(release, trainer, checked)) {
+              restartGame()
+            } else {
+              Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
+            }
+          }.setNegativeButton(android.R.string.cancel, null))
+      }.setNegativeButton(android.R.string.cancel, null))
+  }
+
+  @Suppress("DEPRECATION")
+  private fun pickTrainer() {
+    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+      .setType("*/*"), PICK_TRAINER)
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != PICK_TRAINER || resultCode != RESULT_OK) return
+    val source = data?.data ?: return
+    val release = trainerRelease ?: return
+    Thread {
+      val result = runCatching {
+        trainers.importFile(release, source)
+        trainers.list(release)
+      }
+      runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        result.onSuccess {
+          runTrainers = it
+          showCheats()
+        }.onFailure {
+          Log.w(TAG, "Cannot import trainer", it)
+          Toast.makeText(this, R.string.trainer_invalid, Toast.LENGTH_LONG).show()
+        }
+      }
+    }.start()
+  }
+
+  /** Text rules are toggled live at the next vblank. */
+  private fun showTextCheats() {
     val cheats = runCheats
     val choices = ModChoices(this, runKey)
-    val checked = BooleanArray(cheats.size) { choices.cheat(cheats[it].name) }
+    val actions = cheats.map { cheat ->
+      val action = when {
+        cheat.once -> R.string.cheat_apply_once
+        choices.cheat(cheat.name) -> R.string.cheat_disable
+        else -> R.string.cheat_enable
+      }
+      getString(action, cheat.name)
+    }
     showMenuDialog(
       AlertDialog.Builder(this)
         .setTitle(R.string.overlay_menu_cheats)
-        .setMultiChoiceItems(cheats.map { it.name }.toTypedArray(), checked) { _, i, on ->
-          nativeSetCheat(i, on)
-          choices.setCheat(cheats[i].name, on)
+        .setItems(actions.toTypedArray()) { _, i ->
+          val cheat = cheats[i]
+          if (cheat.once) {
+            nativeTriggerCheat(i)
+          } else {
+            val enabled = !choices.cheat(cheat.name)
+            nativeSetCheat(i, enabled)
+            choices.setCheat(cheat.name, enabled)
+          }
         }
         .setPositiveButton(android.R.string.ok, null)
     )
@@ -802,6 +1014,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * too): the disc opened and its XBE read once (it was three times before boot).
    */
   private fun gameKey(): String {
+    if (dashboard) return GameOverrides.gameKey(DASHBOARD_TITLE_ID, 0L, null)
     gameKeyMemo?.let { (uri, key) -> if (uri == discUri) return key }
     val (titleId, version) = discUri?.let { uri -> XboxDisc.open(this, uri) { it.titleId to it.version } } ?: (0L to 0L)
     val path = getSharedPreferences(AppPrefs.NAME, Context.MODE_PRIVATE).getString("current_game_relative_path", null)
@@ -814,14 +1027,22 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   private var discUri: Uri? = null
 
+  /** The dashboard runs (EXTRA_DVD_URI Dashboard.URI, kept by every relaunch): no disc. */
+  private var dashboard = false
+
   /** The disc image's name without its extension (the game's log is named by it). */
   private fun gameName(): String =
-    discUri?.let { DocumentFile.fromSingleUri(this, it)?.name }
+    if (dashboard) "Dashboard"
+    else discUri?.let { DocumentFile.fromSingleUri(this, it)?.name }
       ?.replace(Regex("(\\.xiso)?\\.iso$", RegexOption.IGNORE_CASE), "") ?: "game"
 
   private fun openDisc(): String {
     val uri = intent.getStringExtra(EXTRA_DVD_URI)
       ?: getSharedPreferences("x1box_prefs", Context.MODE_PRIVATE).getString("dvdUri", null)
+    if (uri == Dashboard.URI) {
+      dashboard = true
+      return "none"
+    }
     discUri = uri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
     if (uri.isNullOrBlank()) {
       Log.e(TAG, "no game to run")
@@ -836,11 +1057,74 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
+  private val touchLightGun by lazy {
+    gameOverrides()?.get(GameSetting.TOUCH_LIGHT_GUN) == "true" && !calibration.trial
+  }
+  private var gunButtons: View? = null
+  private var gunPointer = -1
+  private val gunLocation = IntArray(2)
+
+  private fun setupLightGunButtons() {
+    val buttons = android.widget.LinearLayout(this)
+    fun add(label: Int, action: () -> Unit) {
+      buttons.addView(android.widget.Button(this).apply {
+        setText(label)
+        setOnClickListener { action() }
+      })
+    }
+    add(R.string.game_light_gun_reload) { nativeLightGun(GUN_RELOAD, 0f, 0f) }
+    add(R.string.game_light_gun_start) { nativeLightGun(GUN_START, 0f, 0f) }
+    add(android.R.string.cancel) { nativeLightGun(GUN_BACK, 0f, 0f) }
+    add(R.string.game_light_gun_pause) { showMenu() }
+    val position = RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    position.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+    position.addRule(RelativeLayout.ALIGN_PARENT_END)
+    mLayout?.addView(buttons, position)
+    gunButtons = buttons
+  }
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (!touchLightGun || !replayPlaying() || !hasWindowFocus()) return super.dispatchTouchEvent(event)
+    val surface = mSurface ?: return super.dispatchTouchEvent(event)
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        gunButtons?.takeIf { it.isShown }?.let { row ->
+          row.getLocationOnScreen(gunLocation)
+          if (event.rawX >= gunLocation[0] && event.rawX < gunLocation[0] + row.width &&
+              event.rawY >= gunLocation[1] && event.rawY < gunLocation[1] + row.height) {
+            return super.dispatchTouchEvent(event)
+          }
+        }
+        gunPointer = event.getPointerId(0)
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+        if (gunPointer == -1) return super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.getPointerId(event.actionIndex) == gunPointer) {
+          gunPointer = -1
+          nativeLightGun(if (event.actionMasked == MotionEvent.ACTION_CANCEL) GUN_CLEAR else GUN_RELEASE, 0f, 0f)
+        }
+        return true
+      }
+    }
+    val index = event.findPointerIndex(gunPointer)
+    if (index < 0) return super.dispatchTouchEvent(event)
+    if (surface.width > 0 && surface.height > 0) {
+      surface.getLocationInWindow(gunLocation)
+      nativeLightGun(GUN_AIM, (event.getX(index) - gunLocation[0]) / surface.width,
+        (event.getY(index) - gunLocation[1]) / surface.height)
+    }
+    return true
+  }
+
   private fun setupOnScreenController() {
+    if (touchLightGun) {
+      setupLightGunButtons()
+      return
+    }
     val overlay = OnScreenController(this).apply {
       layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
-    overlay.setControllerListener(OverlayBridge())
+    overlay.setControllerListener(overlayBridge)
     overlay.onMenuButtonTapped = { showMenu() }
     overlay.onVisibilityToggleTapped = ::toggleControls
     overlay.onQuickStateTapped = { control ->
@@ -858,19 +1142,22 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   /**
-   * Start with the controls shown when no gamepad is attached. An explicit
-   * choice lasts for the session. The optional, editable visibility button
-   * stays available when every other control is hidden.
+   * Keep the Light Gun controls available by default even with a gamepad
+   * attached. The ordinary controller defaults to shown without a gamepad.
+   * An explicit choice lasts for the session.
    */
+  private fun onScreenControlsShown() = controlsShown ?: (touchLightGun || !hasGamepad())
+
   private fun updateControllerVisibility() {
+    val shown = onScreenControlsShown()
+    gunButtons?.visibility = if (shown) View.VISIBLE else View.GONE
     onScreenController?.visibility = if (calibration.trial) View.GONE else View.VISIBLE
-    val shown = controlsShown ?: !hasGamepad()
     onScreenController?.minimal = !shown
     onScreenController?.jewelHidden = !shown
   }
 
   private fun toggleControls() {
-    controlsShown = !(controlsShown ?: !hasGamepad())
+    controlsShown = !onScreenControlsShown()
     updateControllerVisibility()
   }
 
@@ -885,7 +1172,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
-  /** The user's choice from the menu; null: by whether a gamepad is attached. */
+  /** The user's choice from the menu; null uses the default for the active controls. */
   private var controlsShown: Boolean? = null
   private var editorBar: View? = null
 
@@ -897,7 +1184,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun showMenu() {
     if(calibration.trial) { calibration.cancel();return }
     if (editorBar != null) return
-    val shown = controlsShown ?: !hasGamepad()
+    val shown = onScreenControlsShown()
     /* savestates: push-buffer mode only (native/state) */
     val states = nativeStatesAvailable()
     val items = mutableListOf<Pair<String, () -> Unit>>(
@@ -914,17 +1201,25 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       getString(if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show) to ::toggleControls,
       getString(R.string.overlay_menu_controllers) to ::showPlayers,
     )
+    gyroscope?.takeIf { it.available && it.mode == GyroscopeMode.STEERING }?.let { controller ->
+      items += getString(R.string.game_gyro_recenter) to controller::recenter
+    }
     items += getString(R.string.shader_title) to ::showPostShaders
     if (states) {
       items += getString(R.string.cal_title) to ::beginCalibration
       items += getString(R.string.overlay_menu_save_state) to { saveStates.showSlots(save = true) }
       items += getString(R.string.overlay_menu_load_state) to { saveStates.showSlots(save = false) }
     }
-    if (runCheats.isNotEmpty()) {
+    if (runCheats.isNotEmpty() || trainerRelease != null || CheatHints.forGame(this, gameKey()).isNotEmpty()) {
       items += getString(R.string.overlay_menu_cheats) to ::showCheats
     }
     val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
     items += getString(R.string.exp_key_screenshot) to { experience.screenshot() }
+    if (Build.VERSION.SDK_INT >= 29) {
+      val replayEnabled = videoReplay?.enabled == true
+      items += getString(if (replayEnabled) R.string.replay_disable else R.string.replay_enable) to ::toggleVideoReplay
+      if (replayEnabled) items += getString(R.string.replay_save) to ::saveVideoReplay
+    }
     items += getString(R.string.renderer_movie_toggle) to { runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT) }
     items += getString(exit) to ::requestExitGame
     val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
@@ -1086,6 +1381,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     when (action) {
       com.rfandango.haku_x.data.HotkeyAction.MENU -> showMenu()
       com.rfandango.haku_x.data.HotkeyAction.SCREENSHOT -> experience.screenshot()
+      com.rfandango.haku_x.data.HotkeyAction.SAVE_VIDEO_REPLAY -> saveVideoReplay()
+      com.rfandango.haku_x.data.HotkeyAction.LOUPE -> Unit // handled on both key edges
       com.rfandango.haku_x.data.HotkeyAction.QUICK_SAVE -> if (nativeStatesAvailable()) saveStates.save(SaveStateStore.QUICK_SLOT)
       com.rfandango.haku_x.data.HotkeyAction.QUICK_LOAD -> if (nativeStatesAvailable()) {
         if (saveStates.state(SaveStateStore.QUICK_SLOT).isFile) saveStates.load(SaveStateStore.QUICK_SLOT)
@@ -1286,11 +1583,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onInputDeviceAdded(deviceId: Int) = onControllersChanged()
-  override fun onInputDeviceRemoved(deviceId: Int) = onControllersChanged()
+  override fun onInputDeviceRemoved(deviceId: Int) {
+    if (loupe.owner == deviceId) stopLoupe()
+    experience.forgetKeys(deviceId)
+    onControllersChanged()
+  }
   override fun onInputDeviceChanged(deviceId: Int) = onControllersChanged()
 
   private fun onControllersChanged() {
     router?.reassign()
+    loupe.owner?.let { if (router?.assignment?.containsKey(it) != true) stopLoupe() }
     syncPads()
     updateControllerVisibility()
   }
@@ -1305,6 +1607,17 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     private var ly = 0f
     private var rx = 0f
     private var ry = 0f
+    private var gyroMode = GyroscopeMode.OFF
+    private var gx = 0f
+    private var gy = 0f
+
+    fun setGyroscope(mode: GyroscopeMode, x: Float, y: Float) {
+      if (gyroMode == mode && gx == x && gy == y) return
+      gyroMode = mode
+      gx = x
+      gy = y
+      send()
+    }
 
     override fun onButtonPressed(button: OnScreenController.Button) = set(button, true)
     override fun onButtonReleased(button: OnScreenController.Button) = set(button, false)
@@ -1351,7 +1664,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       send()
     }
 
-    private fun send() = nativeSetOverlayPad(buttons, analog, lx, ly, rx, ry, lt, rt)
+    private fun send() {
+      val steer = gyroMode == GyroscopeMode.STEERING && lx == 0f && ly == 0f
+      val aim = gyroMode == GyroscopeMode.AIMING && rx == 0f && ry == 0f
+      nativeSetOverlayPad(buttons, analog, if (steer) gx else lx, ly,
+        if (aim) gx else rx, if (aim) gy else ry, lt, rt)
+    }
   }
 
   companion object {
@@ -1362,7 +1680,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** Boot into the savestate at this path (SaveStates' Load state). */
     const val EXTRA_LOADSTATE = "loadstate"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */
+    private const val PICK_TRAINER = 0x422
     const val EXTRA_RESTART = "restart"
+    /** The dashboard's title ID (xboxdash.xbe's certificate): its settings and savestates' key. */
+    private const val DASHBOARD_TITLE_ID = 0xFFFE0000L
 
     /* native/dev/usb.h NC_PAD_* */
     private const val PAD_UP = 0x01
@@ -1469,6 +1790,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     )
 
     /** A player's Duke from its physical controller (PadRouter): NC_PAD_* buttons, analog bytes, sticks. */
+    private const val GUN_CLEAR = 0
+    private const val GUN_RELEASE = 1
+    private const val GUN_AIM = 2
+    private const val GUN_RELOAD = 3
+    private const val GUN_START = 4
+    private const val GUN_BACK = 5
+
+    @JvmStatic
+    external fun nativeLightGun(command: Int, x: Float, y: Float)
+
     @JvmStatic
     external fun nativeSetPad(player: Int, buttons: Int, analog: Long, lx: Int, ly: Int, rx: Int, ry: Int)
 
@@ -1482,6 +1813,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
     @JvmStatic external fun nativeSetOutputVolume(volume: Int, muted: Boolean)
     @JvmStatic external fun nativeSetFraming(values: IntArray)
+    @JvmStatic external fun nativeSetLoupe(enabled: Boolean, x: Int, y: Int)
 
     /** Saves the running game to path (not on the UI thread): null, or why it couldn't. */
     @JvmStatic
@@ -1499,8 +1831,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     @JvmStatic
     external fun nativeStatesAvailable(): Boolean
 
+    @JvmStatic external fun nativeTrainerInfo(path: String): Array<String>?
+
     /** A cheat of the run's manifest (its index there) on or off. */
     @JvmStatic
     external fun nativeSetCheat(index: Int, on: Boolean)
+
+    @JvmStatic
+    external fun nativeTriggerCheat(index: Int)
   }
 }

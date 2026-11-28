@@ -38,5 +38,5 @@ above:
   Snapdragon Game Super Resolution 1, BSD 3-Clause
   (licenses/snapdragon-gsr.license.txt).
 - The libraries the app bundles (FEX, SDL3, adrenotools, glslang, volk,
-  Vulkan Memory Allocator, SPIRV-Reflect, nv2a_vsh_cpu, and FEX's own
+  Vulkan Memory Allocator, SPIRV-Reflect, libslirp, nv2a_vsh_cpu, and FEX's own
   dependencies): their licenses are in licenses/.

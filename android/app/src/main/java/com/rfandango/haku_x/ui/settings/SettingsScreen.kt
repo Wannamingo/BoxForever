@@ -67,6 +67,8 @@ fun SettingsScreen(
   /** The first-start screen again: the xemu-based release's data brought over. */
   onMigrate: () -> Unit,
   onGameSettings: (() -> Unit)? = null,
+  /** Insignia's setup wizard (Xbox Live). */
+  onInsignia: () -> Unit,
 ) {
   val context = LocalContext.current
   val prefs = remember { AppPrefs(context) }
@@ -328,7 +330,7 @@ fun SettingsScreen(
         )
       }
 
-      SettingsTarget(R.string.settings_network_mode) { NetworkSettings(prefs) }
+      NetworkSettings(prefs, onInsignia)
 
     }
     SettingsGroup(category == SettingsCategory.SYSTEM) {
@@ -443,7 +445,7 @@ fun SettingsScreen(
       SettingsTarget(R.string.settings_gpu_driver_title) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_gpu_driver_title)) },
-          supportingContent = { Text(driver) },
+          supportingContent = { Text(stringResource(R.string.settings_gpu_driver_default, driver)) },
           modifier = Modifier.clickable(onClick = onGpuDriver),
         )
       }

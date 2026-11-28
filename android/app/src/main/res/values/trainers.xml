@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="trainer_file_title">%1$s · %2$s</string>
+  <string name="trainer_text_rules">Text cheats (cheats.txt)</string>
+  <string name="trainer_none">There are no matching trainers for this title and edition.</string>
+  <string name="trainer_import">Import ETM or XBTF</string>
+  <string name="trainer_options_title">%1$s · restart required</string>
+  <string name="trainer_apply_restart">Apply and restart</string>
+  <string name="trainer_restart_message">The Xbox trainer runs at startup. These effects apply after a fresh start.</string>
+  <string name="trainer_invalid">The file is damaged or designed for another game or edition.</string>
+</resources>

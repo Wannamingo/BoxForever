@@ -693,13 +693,15 @@ void nc_dev_ohci_init(struct NcVm *vm)
      * 2), as the later consoles wire them. NC_USB_FRONT_HUB=1 puts the 1.0
      * console's front panel hub in between, which the titles' USB stack
      * doesn't enumerate past here yet. */
+    const char *gun_mode = getenv("NC_TOUCH_LIGHT_GUN");
+    const bool gun = gun_mode && !strcmp(gun_mode, "1");
     const char *fh = getenv("NC_USB_FRONT_HUB");
     const bool front_hub = fh && atoi(fh) != 0;
     g_front_hub = front_hub;
     NcUsbDev *front = front_hub && players ? nc_usb_hub_new(4) : NULL;
     for (unsigned p = 0; p < 4; p++) {
         g_pad_hub[p] = nc_usb_hub_new(3);
-        nc_usb_hub_attach(g_pad_hub[p], 1, nc_xid_gamepad_new(p));
+        nc_usb_hub_attach(g_pad_hub[p], 1, gun && p == 0 ? nc_xid_light_gun_new() : nc_xid_gamepad_new(p));
         if (!((mask >> p) & 1)) {
             continue;
         }

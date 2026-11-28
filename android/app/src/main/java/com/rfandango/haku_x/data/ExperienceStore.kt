@@ -83,13 +83,26 @@ class ExperienceStore(context: Context) {
 
   fun clear(game: String) = update { it.optJSONObject("games")?.remove(game); Unit }
   fun hotkeys(): Map<HotkeyAction, Int> {
-    val data = read().optJSONObject("hotkeys") ?: return emptyMap()
-    return HotkeyAction.entries.associateWith { data.optInt(it.name, 0).takeIf { key -> key in HOTKEY_KEYS } ?: 0 }
+    val data = read().optJSONObject("hotkeys") ?: JSONObject()
+    return bindings(data)
+  }
+
+  private fun bindings(data: JSONObject): Map<HotkeyAction, Int> {
+    val defaultLoupe = if (HotkeyAction.entries.any {
+        it != HotkeyAction.LOUPE && data.optInt(it.name) == LOUPE_KEY
+      }) 0 else LOUPE_KEY
+    return HotkeyAction.entries.associateWith { action ->
+      val default = if (action == HotkeyAction.LOUPE) defaultLoupe else 0
+      data.optInt(action.name, default).takeIf { it in HOTKEY_KEYS } ?: 0
+    }
   }
   fun bind(action: HotkeyAction, code: Int) = update { json ->
     require(code == 0 || code in HOTKEY_KEYS)
     val data = json.optJSONObject("hotkeys") ?: JSONObject().also { json.put("hotkeys", it) }
-    for (other in HotkeyAction.entries) if (other != action && code != 0 && data.optInt(other.name) == code) data.remove(other.name)
+    for ((other, bound) in bindings(data)) {
+      if (other == action || code == 0 || bound != code) continue
+      if (other == HotkeyAction.LOUPE) data.put(other.name, 0) else data.remove(other.name)
+    }
     data.put(action.name, code)
   }
 
@@ -124,6 +137,7 @@ class ExperienceStore(context: Context) {
   companion object {
     private val PROCESS_LOCK = Any()
     // Start, shoulders, face buttons and stick clicks. Modifier itself is never assignable.
+    private const val LOUPE_KEY = 107 // KEYCODE_BUTTON_THUMBR
     val HOTKEY_KEYS = setOf(108, 102, 103, 96, 97, 99, 100, 106, 107)
   }
 }

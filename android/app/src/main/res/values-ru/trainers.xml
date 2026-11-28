@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="trainer_file_title">%1$s · %2$s</string>
+  <string name="trainer_text_rules">Правила cheats.txt</string>
+  <string name="trainer_none">Для этой игры и издания нет подходящих трейнеров.</string>
+  <string name="trainer_import">Импорт ETM или XBTF</string>
+  <string name="trainer_options_title">%1$s · нужен перезапуск</string>
+  <string name="trainer_apply_restart">Применить и перезапустить</string>
+  <string name="trainer_restart_message">Трейнер Xbox запускается вместе с игрой. Эффекты вступят в силу после запуска игры заново.</string>
+  <string name="trainer_invalid">Файл повреждён или рассчитан на другую игру или издание.</string>
+</resources>

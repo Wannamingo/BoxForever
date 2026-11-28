@@ -33,7 +33,10 @@ int nc_cheat_add(const char *name, bool on, bool once);
 /* One code line of the cheat added last. False, with why in err, when it
  * isn't one (the cheat keeps its other lines). */
 bool nc_cheat_line(const char *line, char *err, size_t errlen);
+/* Validates code syntax without touching the running cheat engine. */
+bool nc_cheat_validate_line(const char *line, unsigned *depth, char *err, size_t errlen);
 void nc_cheat_set(int index, bool on);
+void nc_cheat_trigger(int index);
 bool nc_cheat_on(int index);
 unsigned nc_cheat_count(void);
 const char *nc_cheat_name(int index);

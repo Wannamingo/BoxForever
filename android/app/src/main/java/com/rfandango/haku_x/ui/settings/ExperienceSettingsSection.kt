@@ -224,11 +224,22 @@ private fun movieLabel(value:Int)=when(value) {
 internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
   HotkeyAction.MENU -> R.string.exp_key_menu
   HotkeyAction.SCREENSHOT -> R.string.exp_key_screenshot
+  HotkeyAction.SAVE_VIDEO_REPLAY -> R.string.replay_save
+  HotkeyAction.LOUPE -> R.string.exp_key_loupe
   HotkeyAction.QUICK_SAVE -> R.string.exp_key_save
   HotkeyAction.QUICK_LOAD -> R.string.exp_key_load
   HotkeyAction.SAVE_MENU -> R.string.overlay_menu_save_state
   HotkeyAction.LOAD_MENU -> R.string.overlay_menu_load_state
   HotkeyAction.MOVIE_ASPECT -> R.string.renderer_movie_toggle
+}
+
+private fun shortcutLabel(code: Int): String {
+  val button = when (code) {
+    KeyEvent.KEYCODE_BUTTON_THUMBL -> "L3"
+    KeyEvent.KEYCODE_BUTTON_THUMBR -> "R3"
+    else -> KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_BUTTON_")
+  }
+  return "Select + $button"
 }
 
 @Composable private fun HotkeysSection(store: ExperienceStore) {
@@ -241,12 +252,12 @@ internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
     }
     for (action in HotkeyAction.entries) ListItem(headlineContent = { Text(stringResource(hotkeyLabel(action))) },
       supportingContent = { Text(if (bindings[action] == null || bindings[action] == 0) stringResource(R.string.exp_unassigned)
-        else "Select + " + KeyEvent.keyCodeToString(bindings.getValue(action)).removePrefix("KEYCODE_BUTTON_")) },
+        else shortcutLabel(bindings.getValue(action))) },
       modifier = Modifier.clickable { editing = action })
   }
   editing?.let { action -> ChoiceDialog(title = stringResource(hotkeyLabel(action)),
     options = listOf(0 to stringResource(R.string.exp_unassigned)) + ExperienceStore.HOTKEY_KEYS.map {
-      it to "Select + " + KeyEvent.keyCodeToString(it).removePrefix("KEYCODE_BUTTON_") }, current = bindings[action] ?: 0,
+      it to shortcutLabel(it) }, current = bindings[action] ?: 0,
     onPick = { code -> runCatching { store.bind(action, code) }.onSuccess { bindings = store.hotkeys(); editing = null }
       .onFailure { Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show() } },
     onDismiss = { editing = null }) }

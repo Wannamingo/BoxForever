@@ -425,6 +425,14 @@ static bool mode_size(uint32_t cur, uint32_t *w, uint32_t *h, uint32_t *seq)
     *seq = hle_pb_display_mode_get(&pitch, &xfmt, &hz);
     const HleFmtInfo *fi = pitch ? hle_fmt_info(xfmt) : NULL;
     const uint32_t bytes = fi && !(fi->flags & (HLE_FI_DEPTH | HLE_FI_DXT)) ? fi->bpp / 8 : 0;
+    /* Kung Fu Chaos halves the SD pitch passed to AvSetDisplayMode when it
+     * switches to gameplay. The displayed color target still has 640 pixels
+     * per row, but uses only half the SD mode's lines. */
+    if (g_hle.title.xbe.title_id == 0x4D530031u && bytes && pitch == 320 * bytes) {
+        *w = 640;
+        *h = cur == 240 || cur == 288 ? cur : sd_height(cur, hz) / 2;
+        return true;
+    }
     for (unsigned i = 0; bytes && i < ARRAY_SIZE(k_w); i++) {
         if (k_w[i] * bytes == pitch || tile_pitch(k_w[i] * bytes) == pitch) {
             *w = k_w[i];
@@ -433,6 +441,13 @@ static bool mode_size(uint32_t cur, uint32_t *w, uint32_t *h, uint32_t *seq)
         }
     }
     return false;
+}
+
+/* Double the half-height scanout into the normal SD display image so
+ * automatic aspect ratio and the present filters still see SD geometry. */
+static uint32_t display_output_height(uint32_t w, uint32_t h, bool moded)
+{
+    return moded && w == 640 && (h == 240 || h == 288) ? 2 * h : h;
 }
 
 static uint32_t g_mode_seen;            /* the video modes set the display followed */
@@ -471,7 +486,7 @@ static void device(uint32_t w, uint32_t h)
     g_saved_disp.w = g_saved_disp.h = 0;
     HleCmdDevice *c = begin(HLE_OP_DEVICE_CREATE, sizeof(*c));
     c->disp_w = w;
-    c->disp_h = h;
+    c->disp_h = display_output_height(w, h, g_disp_moded);
     c->present_id = 0;
     c->nsurf = 0;
     hle_fe_commit();
@@ -849,16 +864,10 @@ static bool rtlog_on(void)
     return on || g_dlog_left > 0;       /* and among the draw log's draws (debug.hakux.pbdraws) */
 }
 
-/* The CPU wrote render target id's memory since it was last looked at (a
- * movie frame copied into the frame buffer: Riddick's Bink): its rows go
- * into the image before the GPU draws on it or shows it. True if they did.
- * used: the target counts as one the CPU uses (writeback at each unbind). */
-static bool rt_cpu_upload(uint32_t id, bool used)
+/* Target id's memory into its image, whatever was written; used: as
+ * rt_cpu_upload's. */
+static void rt_upload(PbObj *o, uint32_t id, bool used)
 {
-    PbObj *o = obj_of(id);
-    if (!o || !o->d.pitch || !obj_written(o)) {
-        return false;
-    }
     obj_edges_set(o);
     const HleRect r = { 0, 0, (int32_t)o->d.w, (int32_t)o->d.h };
     const int32_t pt[1][2] = { { 0, 0 } };
@@ -870,6 +879,19 @@ static bool rt_cpu_upload(uint32_t id, bool used)
         hle_log("hakuX-hle-pb", "rt upload %u: %08x %ux%u pitch %u fmt %02x swap %llu", id,
                 o->d.pa, o->d.w, o->d.h, o->d.pitch, o->d.xfmt, (unsigned long long)g_pd.swaps);
     }
+}
+
+/* The CPU wrote render target id's memory since it was last looked at (a
+ * movie frame copied into the frame buffer: Riddick's Bink): its rows go
+ * into the image before the GPU draws on it or shows it. True if they did.
+ * used: the target counts as one the CPU uses (writeback at each unbind). */
+static bool rt_cpu_upload(uint32_t id, bool used)
+{
+    PbObj *o = obj_of(id);
+    if (!o || !o->d.pitch || !obj_written(o)) {
+        return false;
+    }
+    rt_upload(o, id, used);
     return true;
 }
 
@@ -1008,10 +1030,10 @@ static void mode_sync(void)
     HleCmdDevice *c = begin(HLE_OP_DEVICE_RESET, sizeof(*c));
     memset(c, 0, sizeof(*c));
     c->disp_w = w;
-    c->disp_h = h;
+    c->disp_h = display_output_height(w, h, true);
     hle_fe_commit();
-    hle_log("hakuX-hle-pb", "display %ux%u: the video mode's (was %ux%u, the first target bound)", w, h,
-            g_pd.disp_w, g_pd.disp_h);
+    hle_log("hakuX-hle-pb", "scanout %ux%u, display %ux%u: the video mode's (was %ux%u)",
+            w, h, w, display_output_height(w, h, true), g_pd.disp_w, g_pd.disp_h);
     g_pd.disp_w = w;
     g_pd.disp_h = h;
 }
@@ -1583,6 +1605,31 @@ void hle_pbd_scanout(void)
                 "flip: shown again (first 4 logged)", cpu ? "CPU" : "GPU", g_pd.shown_id);
     }
     present_now(g_pd.shown_id);
+}
+
+void hle_pbd_cpu_display(uint32_t pa)
+{
+    uint32_t pitch, xfmt, w, h, seq;
+    unsigned hz;
+    if (!g_pd.on || g_pd.device) {
+        return;                             /* D3D's: its own frames, flipped */
+    }
+    hle_pb_display_mode_get(&pitch, &xfmt, &hz);
+    if (!mode_size(0, &w, &h, &seq)) {
+        hle_log("hakuX-hle-pb", "frame buffer %08x: no video mode it fits (pitch %u format %02x): not shown", pa,
+                pitch, xfmt);
+        return;
+    }
+    device(w, h);
+    const uint32_t id = object(pa & 0x0FFFFFFFu, xfmt, pitch, w, h);
+    PbObj *o = obj_of(id);
+    if (!o) {
+        return;
+    }
+    rt_upload(o, id, false);
+    present_now(id);
+    hle_log("hakuX-hle-pb", "frame buffer %08x %ux%u format %02x: the title draws it with the CPU (no GPU device), "
+            "shown as written", pa, w, h, xfmt);
 }
 
 void hle_pbd_gamma(const uint8_t rgb[3][256])

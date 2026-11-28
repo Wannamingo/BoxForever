@@ -13,10 +13,76 @@
 #include "native/dev/apu/apu_int.h"
 
 #include <aaudio/AAudio.h>
+#include <time.h>
 
 #define OUT_RATE 48000
 #define OUT_FRAME_BYTES 4   /* a stereo sample: two 16-bit channels */
 #define REOPEN_NS 1000000000LL  /* a failed open is tried again after this */
+
+/* One EP block of mixed audio. Replay has its own bounded queue, so a slow
+ * encoder can never hold up the APU or consume the speaker's samples. */
+#define REPLAY_BYTES 1024
+#define REPLAY_BLOCKS 48
+static struct {
+    pthread_mutex_t lock;
+    bool enabled, gap;
+    unsigned head, count;
+    int64_t next_ns;
+    struct {
+        int64_t time_ns;
+        uint8_t pcm[REPLAY_BYTES];
+    } blocks[REPLAY_BLOCKS];
+} g_replay = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+void nc_audio_replay_enable(bool enabled)
+{
+    pthread_mutex_lock(&g_replay.lock);
+    g_replay.head = g_replay.count = 0;
+    g_replay.next_ns = 0;
+    __atomic_store_n(&g_replay.gap, false, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_replay.enabled, enabled, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_replay.lock);
+}
+
+int64_t nc_audio_replay_read(void *dst, int64_t capacity)
+{
+    if (!dst || capacity < REPLAY_BYTES) return -1;
+    int64_t timestamp = -1;
+    pthread_mutex_lock(&g_replay.lock);
+    if (g_replay.count) {
+        unsigned slot = (g_replay.head + REPLAY_BLOCKS - g_replay.count) % REPLAY_BLOCKS;
+        memcpy(dst, g_replay.blocks[slot].pcm, REPLAY_BYTES);
+        timestamp = g_replay.blocks[slot].time_ns;
+        g_replay.count--;
+    }
+    pthread_mutex_unlock(&g_replay.lock);
+    return timestamp;
+}
+
+static void replay_audio(const void *frame, int bytes)
+{
+    if (bytes != REPLAY_BYTES || !__atomic_load_n(&g_replay.enabled, __ATOMIC_ACQUIRE)) return;
+    if (pthread_mutex_trylock(&g_replay.lock) != 0) {
+        __atomic_store_n(&g_replay.gap, true, __ATOMIC_RELAXED);
+        return;
+    }
+    if (__atomic_load_n(&g_replay.enabled, __ATOMIC_RELAXED)) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        const int64_t t = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+        if (__atomic_exchange_n(&g_replay.gap, false, __ATOMIC_RELAXED) ||
+            !g_replay.next_ns || g_replay.next_ns + 30000000 < t) {
+            g_replay.next_ns = MAX(t, g_replay.next_ns);
+        }
+        unsigned slot = g_replay.head;
+        memcpy(g_replay.blocks[slot].pcm, frame, REPLAY_BYTES);
+        g_replay.blocks[slot].time_ns = g_replay.next_ns;
+        g_replay.next_ns += (int64_t)(REPLAY_BYTES / OUT_FRAME_BYTES) * 1000000000 / OUT_RATE;
+        g_replay.head = (slot + 1) % REPLAY_BLOCKS;
+        if (g_replay.count < REPLAY_BLOCKS) g_replay.count++;
+    }
+    pthread_mutex_unlock(&g_replay.lock);
+}
 
 /* Output gain only: muted audio still drains the ring and preserves APU timing. */
 static int g_output_volume = 100;
@@ -53,6 +119,7 @@ void apu_out_push(const void *frame, int bytes)
     memcpy(g_out.buf + at, frame, first);
     memcpy(g_out.buf, (const uint8_t *)frame + first, (uint32_t)bytes - first);
     apu_st_rel(&g_out.head, head + (uint64_t)bytes);
+    replay_audio(frame, bytes);
 }
 
 static int pop(uint8_t *out, int bytes)

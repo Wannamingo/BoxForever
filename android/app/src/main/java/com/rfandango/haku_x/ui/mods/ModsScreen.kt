@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.ui.mods
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.rfandango.haku_x.R
+import com.rfandango.haku_x.data.CheatHints
 import com.rfandango.haku_x.data.ModChoices
 import com.rfandango.haku_x.ui.common.EmptyText
 import com.rfandango.haku_x.ui.common.Hint
@@ -39,15 +43,20 @@ import com.rfandango.haku_x.ui.common.SwitchItem
 @Composable
 fun ModsScreen(gameKey: String, title: String, onBack: () -> Unit, vm: ModsViewModel = viewModel()) {
   val context = LocalContext.current
-  val game by vm.game.collectAsStateWithLifecycle()
+  val page by vm.page.collectAsStateWithLifecycle()
+  val current = page.takeIf { it.key == gameKey } ?: ModsViewModel.Page()
+  val game = current.game
   val busy by vm.busy.collectAsStateWithLifecycle()
   val notice by vm.notice.collectAsStateWithLifecycle()
-  val hasUserContent by vm.hasUserContent.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(gameKey) { vm.load(gameKey) }
   LaunchedEffect(notice) { notice?.let { snackbar.showSnackbar(it); vm.clearNotice() } }
   var pending by rememberSaveable { mutableStateOf<String?>(null) }
   var importingCheats by rememberSaveable { mutableStateOf(false) }
+  var editingCheat by rememberSaveable(gameKey) { mutableStateOf(false) }
+  var cheatName by rememberSaveable(gameKey) { mutableStateOf("") }
+  var cheatCode by rememberSaveable(gameKey) { mutableStateOf("") }
+  var oneShot by rememberSaveable(gameKey) { mutableStateOf(false) }
   var remove by rememberSaveable { mutableStateOf(false) }
   val pickMod = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) { importingCheats = false; pending = uri.toString() }
@@ -55,10 +64,20 @@ fun ModsScreen(gameKey: String, title: String, onBack: () -> Unit, vm: ModsViewM
   val pickCheats = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) { importingCheats = true; pending = uri.toString() }
   }
+  val hints = CheatHints.forGame(context, gameKey)
+  var shownHint by rememberSaveable(gameKey) { mutableStateOf<Int?>(null) }
   val choices = remember(gameKey) { ModChoices(context, gameKey) }
-  val mods = remember(gameKey, game) { mutableStateMapOf<String, Boolean>().apply { game.mods.forEach { put(it.id, choices.mod(it.id)) } } }
+  var showConflicts by rememberSaveable(gameKey) { mutableStateOf(false) }
   val cheats = remember(gameKey, game) {
     mutableStateMapOf<String, Boolean>().apply { game.cheats.forEach { put(it.name, choices.cheat(it.name)) } }
+  }
+
+  if (showConflicts) {
+    BackHandler { showConflicts = false }
+    ModConflictList(title, current.conflicts, snackbar, onBack = { showConflicts = false }) { path, id ->
+      vm.chooseFile(gameKey, path, id)
+    }
+    return
   }
 
   SubScreen(title = stringResource(R.string.mods_title), subtitle = title, onBack = onBack, snackbar = snackbar) { padding ->
@@ -70,25 +89,35 @@ fun ModsScreen(gameKey: String, title: String, onBack: () -> Unit, vm: ModsViewM
       ActionItem(stringResource(R.string.game_cheats_import), stringResource(R.string.game_cheats_import_desc), null, enabled = !busy) {
         pickCheats.launch(arrayOf("text/plain", "application/octet-stream"))
       }
-      if (hasUserContent) {
+      ActionItem(stringResource(R.string.cheat_enter_code), null, null, enabled = !busy) {
+        editingCheat = true
+      }
+      if (current.hasUserContent) {
         ActionItem(stringResource(R.string.game_mods_remove), null, null, enabled = !busy) { remove = true }
       }
-      if (game.isEmpty) {
+      if (hints.isNotEmpty()) {
+        Section(stringResource(R.string.cheat_game_hints))
+        hints.forEachIndexed { index, (label, _) ->
+          ActionItem(label, null, null) { shownHint = index }
+        }
+      }
+      if (game.isEmpty && hints.isEmpty()) {
         EmptyText(stringResource(R.string.mods_none))
       }
       if (game.mods.isNotEmpty()) {
         Section(stringResource(R.string.mods_section_mods))
         Hint(stringResource(R.string.mods_mods_desc))
+        if (current.conflicts.isNotEmpty()) {
+          ActionItem(stringResource(R.string.mods_conflicts_title),
+            stringResource(R.string.mods_conflicts_open), null, enabled = !busy) { showConflicts = true }
+        }
         for (mod in game.mods) {
           val by = if (mod.author.isNotEmpty()) stringResource(R.string.mods_by, mod.author) else ""
           SwitchItem(
             title = mod.name,
             summary = listOf(mod.description, by).filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { null },
-            checked = mods[mod.id] == true,
-            onChange = { v ->
-              choices.setMod(mod.id, v)
-              mods[mod.id] = v
-            },
+            checked = mod.id in current.enabledMods,
+            onChange = { vm.setMod(gameKey, mod.id, it) },
           )
         }
       }
@@ -96,6 +125,10 @@ fun ModsScreen(gameKey: String, title: String, onBack: () -> Unit, vm: ModsViewM
         Section(stringResource(R.string.mods_section_cheats))
         Hint(stringResource(R.string.mods_cheats_desc))
         for (cheat in game.cheats) {
+          if (cheat.once) {
+            Hint(stringResource(R.string.cheat_once_in_pause, cheat.name))
+            continue
+          }
           SwitchItem(
             title = cheat.name,
             summary = cheat.note.ifEmpty { null },
@@ -109,6 +142,40 @@ fun ModsScreen(gameKey: String, title: String, onBack: () -> Unit, vm: ModsViewM
       }
     }
   }
+  shownHint?.let(hints::getOrNull)?.let { (label, body) ->
+    AlertDialog(onDismissRequest = { shownHint = null },
+      title = { Text(label) }, text = { Text(body) },
+      confirmButton = {
+        TextButton(onClick = { shownHint = null }) { Text(stringResource(android.R.string.ok)) }
+      })
+  }
+  if (editingCheat && !busy) AlertDialog(
+    onDismissRequest = { editingCheat = false },
+    title = { Text(stringResource(R.string.cheat_enter_code)) },
+    text = {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(gameKey)
+        OutlinedTextField(cheatName, { cheatName = it }, label = {
+          Text(stringResource(R.string.cheat_rule_name))
+        }, singleLine = true)
+        OutlinedTextField(cheatCode, { cheatCode = it }, label = {
+          Text(stringResource(R.string.cheat_rule_code))
+        }, minLines = 3, maxLines = 8)
+        SwitchItem(stringResource(R.string.cheat_rule_once), null, oneShot) { oneShot = it }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = {
+        editingCheat = false
+        vm.addCheat(gameKey, cheatName, cheatCode, oneShot)
+      }, enabled = cheatName.isNotBlank() && cheatCode.isNotBlank()) {
+        Text(stringResource(android.R.string.ok))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = { editingCheat = false }) { Text(stringResource(android.R.string.cancel)) }
+    },
+  )
   pending?.let { uri ->
     ConfirmDialog(title = stringResource(if (importingCheats) R.string.game_cheats_import else R.string.game_mods_import),
       text = stringResource(R.string.game_mods_confirm, title, gameKey), confirm = stringResource(R.string.hdd_saves_import_go),

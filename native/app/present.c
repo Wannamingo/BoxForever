@@ -99,6 +99,16 @@ void nc_present_set_framing(int left, int right, int top, int bottom, int zoom, 
     pthread_mutex_unlock(&g_framing_lock);
 }
 
+/* One atomic snapshot for the present key and the sampling rectangle. */
+static uint64_t g_loupe;
+#define LOUPE_ACTIVE (1ull << 32)
+
+void nc_present_set_loupe(bool enabled, int x, int y)
+{
+    const uint64_t state = enabled ? LOUPE_ACTIVE | ((uint64_t)(uint16_t)x << 16) | (uint16_t)y : 0;
+    __atomic_store_n(&g_loupe, state, __ATOMIC_RELAXED);
+}
+
 static void apply_framing(void)
 {
     if (__atomic_load_n(&g_framing_generation, __ATOMIC_ACQUIRE) == g_applied_framing) return;
@@ -296,8 +306,9 @@ bool nc_present_frame(struct ANativeWindow *win)
     const bool fxaa = g_dbg.fxaa < 0 ? g_fxaa : g_dbg.fxaa != 0;
     const int upscale = g_dbg.upscale < 0 ? g_upscale : g_dbg.upscale;
     const int shader = hle_present_shader_mode();
+    const uint64_t loupe = __atomic_load_n(&g_loupe, __ATOMIC_RELAXED);
     /* what places and filters the frame, beside it and the window */
-    const uint64_t key = ((uint64_t)hle_present_shader_generation()*0x9e3779b97f4a7c15ull) ^ ((uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
+    const uint64_t key = (loupe * 0xd6e8feb86659fd93ull) ^ ((uint64_t)hle_present_shader_generation()*0x9e3779b97f4a7c15ull) ^ ((uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
                          (uint64_t)g_widescreen << 5 | (uint64_t)(uint32_t)g_aspect << 8 | (uint64_t)shader << 12 |
                          (uint64_t)g_movie_w<<24 | (uint64_t)g_movie_h<<40);
     if (shader != 4 && hle_present_unchanged(win, key)) {
@@ -316,6 +327,7 @@ bool nc_present_frame(struct ANativeWindow *win)
         place(fw, fh, ww, wh, expanded, &sx, &sy);
         __atomic_store_n(&g_shown, true, __ATOMIC_RELAXED);
     }
-    hle_present_end(sx, sy, fxaa, upscale, g_dbg.average, key);
+    hle_present_end(sx, sy, fxaa, upscale, g_dbg.average, key, (loupe & LOUPE_ACTIVE) != 0,
+                    (int16_t)(loupe >> 16) / 32767.0f, (int16_t)loupe / 32767.0f);
     return true;
 }

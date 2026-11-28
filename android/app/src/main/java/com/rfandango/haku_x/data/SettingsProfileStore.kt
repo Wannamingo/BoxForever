@@ -54,7 +54,7 @@ class SettingsProfileStore(private val context: Context) {
     }
     // Everything is validated before changing either store.
     if (game != null) {
-      val target = GameOverrides(context, game); target.clear()
+      val target = GameOverrides(context, game); target.clear(includeOtherSettings = false)
       values.forEach { (field, value) -> target[field] = value }
     } else for ((field, value) in values) when (field) {
       GameSetting.UNCAPPED -> app.uncapped = value.toBoolean()
@@ -82,7 +82,7 @@ class SettingsProfileStore(private val context: Context) {
   internal companion object {
     fun valid(field: GameSetting, value: String): Boolean = when (field) {
       GameSetting.UNCAPPED, GameSetting.ASYNC_SHADERS, GameSetting.PREBUILD_SHADERS, GameSetting.FXAA, GameSetting.HORPLUS,
-      GameSetting.VIDEO_480P, GameSetting.VIDEO_720P, GameSetting.VIDEO_1080I, GameSetting.PAL60 -> value in listOf("true", "false")
+      GameSetting.VIDEO_480P, GameSetting.VIDEO_720P, GameSetting.VIDEO_1080I, GameSetting.PAL60, GameSetting.TOUCH_LIGHT_GUN -> value in listOf("true", "false")
       GameSetting.FPS_LIMIT -> value.toIntOrNull()?.let { it in 0..240 } == true
       GameSetting.RENDER_SCALE -> RenderScale.parse(value) != null
       GameSetting.ASPECT -> value in AppPrefs.ASPECTS

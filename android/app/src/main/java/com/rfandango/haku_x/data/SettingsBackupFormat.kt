@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.data
 
+import com.rfandango.haku_x.GpuDriverHelper
 import com.rfandango.haku_x.overlay.ControlId
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,10 +20,10 @@ internal object SettingsBackupFormat {
     "app_theme" to setOf("system", "light", "dark"), "aspect_ratio" to AppPrefs.ASPECTS.toSet(),
     "upscale_filter" to setOf("bilinear", "sgsr", "fsr"), "console_language" to setOf("auto", "en", "ja", "de", "fr", "es", "it", "ko", "zh", "pt"),
     "video_screen_format" to setOf("normal", "letterbox", "widescreen"), "video_av_pack" to setOf("hdtv", "standard", "svideo"),
-    "console_network" to setOf("off", "lan", "kai"),
+    "console_network" to setOf("off", "lan", "kai", AppPrefs.NET_INSIGNIA),
   )
   val appKeys = booleans + choices.keys + setOf("frame_rate_limit", "render_scale", "render_scale_fraction",
-    "console_clock_offset", "network_lan_peers", "network_kai_engine") + PictureControl.entries.map { it.setting.key }
+    "console_clock_offset", "network_lan_peers", "network_kai_engine", "network_insignia_dns") + PictureControl.entries.map { it.setting.key }
 
   data class Snapshot(val preferences: Map<String, Map<String, Any>>, val documents: Map<String, String?>,
     val language: String, val created: Long, val performance: Map<String, String> = emptyMap()) {
@@ -39,7 +40,10 @@ internal object SettingsBackupFormat {
     "x1box_prefs" -> key in appKeys
     "library_ui" -> key in setOf("covers", "cover_size")
     "per_game_settings" -> key.length <= 4096 && key.substringBeforeLast('/', "").isNotEmpty() &&
-      GameSetting.entries.any { it.key == key.substringAfterLast('/') }
+      key.substringAfterLast('/').let { setting ->
+        setting in setOf(GameOverrides.GPU_DRIVER_KEY, GameOverrides.GYROSCOPE_MODE_KEY,
+          GameOverrides.GYROSCOPE_SENSITIVITY_KEY) || GameSetting.entries.any { it.key == setting }
+      }
     else -> false
   }
 
@@ -115,7 +119,14 @@ internal object SettingsBackupFormat {
 
   private fun preference(store: String, key: String, value: Any): Any {
     if (store == "per_game_settings") {
-      require(value is String && SettingsProfileStore.valid(GameSetting.entries.first { it.key == key.substringAfterLast('/') }, value))
+      val setting = key.substringAfterLast('/')
+      require(value is String)
+      require(when (setting) {
+        GameOverrides.GPU_DRIVER_KEY -> GpuDriverHelper.validGameDriverId(value)
+        GameOverrides.GYROSCOPE_MODE_KEY -> GyroscopeMode.entries.any { it.id == value }
+        GameOverrides.GYROSCOPE_SENSITIVITY_KEY -> GameOverrides.GYROSCOPE_SENSITIVITIES.any { it.toString() == value }
+        else -> SettingsProfileStore.valid(GameSetting.entries.first { it.key == setting }, value)
+      })
       return value
     }
     if ((store == "library_ui" && key == "covers") || key in booleans) { require(value is Boolean); return value }
@@ -126,6 +137,7 @@ internal object SettingsBackupFormat {
       "render_scale" -> integer(value, 1, 4)
       "render_scale_fraction" -> { require(value is Number && value.toFloat() in RenderScale.choices); value.toFloat() }
       "console_clock_offset" -> { require(value is Number && value.toDouble() == value.toLong().toDouble()); value.toLong() }
+      "network_insignia_dns" -> { require(value is String && AppPrefs.validInsigniaDns(value)); value }
       "network_lan_peers", "network_kai_engine" -> { require(value is String && value.length <= 4096); value }
       else -> PictureControl.entries.first { it.setting.key == key }.let { integer(value, it.minimum, it.maximum) }
     }
@@ -165,7 +177,10 @@ internal object SettingsBackupFormat {
         if (json.has("background")) integer(json.get("background"), 0, 100)
         if (json.has("position")) require(HudPosition.entries.any { it.name == json.getString("position") })
       }
-      "mod_choices.json" -> json.namesSet().forEach { require(json.get(it) is Boolean) }
+      "mod_choices.json" -> json.namesSet().forEach { key ->
+        val value = json.get(key)
+        require(value is Boolean || ModChoices.validFileEntry(key, value))
+      }
       "controllers.json" -> {
         if (json.has("slots")) require(json.get("slots") is JSONArray)
         for (key in setOf("profiles", "names")) if (json.has(key)) require(json.get(key) is JSONObject)

@@ -337,3 +337,163 @@ void nc_pad_rumble(unsigned player, uint16_t *left, uint16_t *right)
         *left = *right = 0;
     }
 }
+
+
+/* Light gun XID reports. Android supplies the last aimed point and latches a
+ * short tap until an interrupt poll sees it. Calibration lives in the guest's
+ * accessory instance and is reset by its normal SET_REPORT request. */
+typedef struct LightGun {
+    NcUsbDev dev;
+    int center_x, center_y, corner_x, corner_y;
+} LightGun;
+
+
+static struct {
+    int x, y;
+    bool visible, held, shot, reload, start, back;
+} g_gun;
+
+void nc_light_gun_input(int command, bool visible, int x, int y)
+{
+    pthread_mutex_lock(&g_lock);
+    switch (command) {
+    case GUN_CLEAR:
+        memset(&g_gun, 0, sizeof(g_gun));
+        break;
+    case GUN_RELEASE:
+        g_gun.held = false;
+        break;
+    case GUN_AIM:
+        g_gun.visible = visible;
+        g_gun.x = x;
+        g_gun.y = y;
+        if (!g_gun.held && visible) {
+            g_gun.shot = true;
+            g_gun.held = true;
+        }
+        break;
+    case GUN_RELOAD:
+        g_gun.reload = true;
+        break;
+    case GUN_START:
+        g_gun.start = true;
+        break;
+    case GUN_BACK:
+        g_gun.back = true;
+        break;
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+static const uint8_t k_gun_dev[] = {
+    18, 1, 0x10, 1, 0, 0, 0, 64, 0x9a, 0x0b, 0x6b, 1, 0x57, 4, 1, 2, 0, 1,
+};
+static const uint8_t k_gun_cfg[] = {
+    9, 2, 32, 0, 1, 1, 0, 0x80, 50,
+    9, 4, 0, 0, 2, 0x58, 0x42, 0, 0,
+    7, 5, 0x81, 3, 64, 0, 4,
+    7, 5, 0x02, 3, 64, 0, 8,
+};
+static const uint8_t k_gun_xid[] = {
+    16, 0x42, 0, 1, 1, 0x50, 20, 10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+};
+static const uint8_t k_gun_in_caps[] = {
+    0, 20, 0x3f, 0x20, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0,
+};
+static const uint8_t k_gun_out_caps[] = { 0, 6, 0xff, 0xff, 0xff, 0xff };
+static const uint8_t k_gun_cal_caps[] = { 1, 10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+static const char *const k_gun_strings[] = {"BoxForever", "Xbox Light Gun"};
+
+static int16_t gun_axis(int raw, int center, int corner)
+{
+    const int denom = 25000 + corner;
+    const int centered = raw + center;
+    const int scaled = denom >= 4096 && denom <= 65535 ? centered * 25000 / denom : centered;
+    return (int16_t)(scaled < -32768 ? -32768 : MIN(32767, scaled));
+}
+
+static int gun_copy(uint8_t *out, int len, const uint8_t *report, int size)
+{
+    const int n = MIN(len, size);
+    if (n > 0) memcpy(out, report, n);
+    return n;
+}
+
+static int gun_report(LightGun *gun, uint8_t *out, int len)
+{
+    uint8_t r[20] = {0, 20};
+    pthread_mutex_lock(&g_lock);
+    r[2] = g_pad[0].buttons & 0x3f;
+    if (g_gun.start) r[2] |= 0x10;
+    if (g_gun.back) r[2] |= 0x20;
+    const bool visible = g_gun.visible && !g_gun.reload;
+    if (visible) {
+        r[3] = 0x20;
+        nc_wr16(r + 12, (uint16_t)gun_axis(g_gun.x, gun->center_x, gun->corner_x));
+        nc_wr16(r + 14, (uint16_t)gun_axis(g_gun.y, gun->center_y, -gun->corner_y));
+    }
+    if ((visible && (g_gun.held || g_gun.shot)) || g_gun.reload || g_pad[0].analog[0]) r[4] = 0xff;
+    r[5] = g_pad[0].analog[1];
+    g_gun.shot = g_gun.reload = g_gun.start = g_gun.back = false;
+    pthread_mutex_unlock(&g_lock);
+    return gun_copy(out, len, r, sizeof(r));
+}
+
+static void gun_calibration(LightGun *gun, const uint8_t *data)
+{
+    gun->center_x = (int16_t)nc_rd16(data + 2);
+    gun->center_y = (int16_t)nc_rd16(data + 4);
+    gun->corner_x = (int16_t)nc_rd16(data + 6);
+    gun->corner_y = (int16_t)nc_rd16(data + 8);
+    nc_log("hakuX-native-usb", "light gun calibration: center %d,%d corner %d,%d",
+           gun->center_x, gun->center_y, gun->corner_x, gun->corner_y);
+}
+
+static int gun_control(NcUsbDev *dev, const uint8_t *setup, uint8_t *data, int len)
+{
+    LightGun *gun = (LightGun *)dev;
+    const uint16_t request = (setup[0] << 8) | setup[1], value = nc_rd16(setup + 2);
+    switch (request) {
+    case 0xC106:
+        if (value == 0x4200) return gun_copy(data, len, k_gun_xid, sizeof(k_gun_xid));
+        break;
+    case 0xC101:
+        if (value == 0x0100) return gun_copy(data, len, k_gun_in_caps, sizeof(k_gun_in_caps));
+        if (value == 0x0200) return gun_copy(data, len, k_gun_out_caps, sizeof(k_gun_out_caps));
+        if (value == 0x0201) return gun_copy(data, len, k_gun_cal_caps, sizeof(k_gun_cal_caps));
+        break;
+    case 0xA101:
+        if (value == 0x0100) return gun_report(gun, data, len);
+        break;
+    case 0x2109:
+        if (value == 0x0201 && len >= 10) {
+            gun_calibration(gun, data);
+            return 0;
+        }
+        if (value == 0x0200 && len >= 6) return 0;
+        break;
+    }
+    return NC_USB_STALL;
+}
+
+static int gun_data(NcUsbDev *dev, bool in, int ep, uint8_t *data, int len)
+{
+    if (in && ep == 1) return gun_report((LightGun *)dev, data, len);
+    if (!in && ep == 2) {
+        if (len >= 10 && data[0] == 1) gun_calibration((LightGun *)dev, data);
+        return len;
+    }
+    return NC_USB_STALL;
+}
+
+NcUsbDev *nc_xid_light_gun_new(void)
+{
+    LightGun *gun = calloc(1, sizeof(*gun));
+    gun->dev = (NcUsbDev) {
+        .name = "light gun", .dev_desc = k_gun_dev, .dev_desc_len = sizeof(k_gun_dev),
+        .cfg_desc = k_gun_cfg, .cfg_desc_len = sizeof(k_gun_cfg), .strings = k_gun_strings, .nstrings = 2,
+        .control = gun_control, .data = gun_data, .pending_addr = -1,
+    };
+    nc_log("hakuX-native-usb", "player 1 light gun attached");
+    return &gun->dev;
+}

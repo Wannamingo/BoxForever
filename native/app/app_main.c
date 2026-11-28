@@ -21,6 +21,7 @@
 #include "native/app/app.h"
 #include "native/app/emulation_speed.h"
 #include "native/core/cheats.h"
+#include "native/core/xcheat.h"
 #include "native/core/core.h"
 #include "native/core/irq.h"
 #include "native/core/mods.h"
@@ -210,8 +211,33 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
     pthread_mutex_unlock(&g_overlay_lock);
 }
 
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeLightGun(
+    JNIEnv *env, jclass cls, jint command, jfloat x, jfloat y)
+{
+    float u = 0.5f, v = 0.5f;
+    const bool visible = command == GUN_AIM && x >= 0.0f && x <= 1.0f &&
+        y >= 0.0f && y <= 1.0f && hle_present_game_point(x, y, &u, &v);
+    nc_light_gun_input(command, visible, (int)((2.0f * u - 1.0f) * 32767.0f),
+                       (int)((1.0f - 2.0f * v) * 32767.0f));
+}
+
 /* native/dev/apu/out.c: the output stream paused with the emulation */
 void nc_audio_set_paused(bool on);
+void nc_audio_replay_enable(bool enabled);
+int64_t nc_audio_replay_read(void *dst, int64_t capacity);
+
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_GameVideoReplay_nativeAudioEnabled(
+    JNIEnv *env, jobject receiver, jboolean enabled)
+{
+    nc_audio_replay_enable(enabled != JNI_FALSE);
+}
+
+EXPORT JNIEXPORT jlong JNICALL Java_com_rfandango_haku_1x_GameVideoReplay_nativeReadAudio(
+    JNIEnv *env, jobject receiver, jobject buffer)
+{
+    return nc_audio_replay_read((*env)->GetDirectBufferAddress(env, buffer),
+                                (*env)->GetDirectBufferCapacity(env, buffer));
+}
 
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetOutputVolume(JNIEnv *env,
                                                                                   jclass cls, jint volume, jboolean muted)
@@ -227,6 +253,12 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
     (*env)->GetIntArrayRegion(env, values, 0, 7, v);
     if ((*env)->ExceptionCheck(env)) return;
     nc_present_set_framing(v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+}
+
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetLoupe(
+    JNIEnv *env, jclass cls, jboolean enabled, jint x, jint y)
+{
+    nc_present_set_loupe(enabled != JNI_FALSE, x, y);
 }
 
 /* NativeCoreActivity: the emulation pauses while the activity is paused (the
@@ -299,12 +331,70 @@ EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_n
     return err ? (*env)->NewStringUTF(env, err) : NULL;
 }
 
+/* Trainer text comes from old Xbox files and may not be UTF-8. */
+static jstring trainer_string(JNIEnv *env, const char *text)
+{
+    jchar value[88];
+    size_t i = 0;
+    while (i < sizeof(value) / sizeof(value[0]) && text[i]) {
+        value[i] = (uint8_t)text[i];
+        i++;
+    }
+    return (*env)->NewString(env, value, (jsize)i);
+}
+
+EXPORT JNIEXPORT jobjectArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeTrainerInfo(
+    JNIEnv *env, jclass cls, jstring file)
+{
+    if (!file) return NULL;
+    const char *path = (*env)->GetStringUTFChars(env, file, NULL);
+    if (!path) return NULL;
+    NcXCheat trainer;
+    const bool loaded = nc_xcheat_load(path, &trainer);
+    (*env)->ReleaseStringUTFChars(env, file, path);
+    if (!loaded) return NULL;
+    jclass string = (*env)->FindClass(env, "java/lang/String");
+    jobjectArray result = string ? (*env)->NewObjectArray(env, trainer.nopts + 3, string, NULL) : NULL;
+    char ids[27];
+    snprintf(ids, sizeof(ids), "%08x,%08x,%08x", trainer.title_ids[0], trainer.title_ids[1], trainer.title_ids[2]);
+    for (int i = 0; result && i < trainer.nopts + 3; i++) {
+        const char *text = i == 0 ? trainer.name : i == 1 ? trainer.credits : i == 2 ? ids : trainer.labels[i - 3];
+        jstring item = trainer_string(env, text);
+        if (!item) break;
+        (*env)->SetObjectArrayElement(env, result, i, item);
+        (*env)->DeleteLocalRef(env, item);
+        if ((*env)->ExceptionCheck(env)) break;
+    }
+    nc_xcheat_free(&trainer);
+    return result;
+}
+
 /* A cheat of the run's manifest (its index there) turned on or off: from the
  * next vblank (native/core/cheats.h). */
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetCheat(JNIEnv *env, jclass cls,
                                                                                         jint index, jboolean on)
 {
     nc_cheat_set(index, on);
+}
+
+EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_data_CheatRuleValidator_validateInstruction(
+    JNIEnv *env, jclass cls, jstring text, jint nesting)
+{
+    const char *line = (*env)->GetStringUTFChars(env, text, NULL);
+    if (!line) {
+        return NULL;
+    }
+    unsigned depth = nesting;
+    char error[96];
+    bool valid = nc_cheat_validate_line(line, &depth, error, sizeof(error));
+    (*env)->ReleaseStringUTFChars(env, text, line);
+    return valid ? NULL : (*env)->NewStringUTF(env, error);
+}
+
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeTriggerCheat(
+    JNIEnv *env, jclass cls, jint index)
+{
+    nc_cheat_trigger(index);
 }
 
 /* The rumble the title last sent to that player: left << 16 | right. */
@@ -594,8 +684,11 @@ EXPORT int SDL_main(int argc, char *argv[])
         return 1;
     }
     const char *disc = argv[1];
-    g_disc_fd = !strncmp(disc, "fd:", 3) ? atoi(disc + 3) : open(disc, O_RDONLY | O_CLOEXEC);
-    if (g_disc_fd < 0) {
+    /* "none": no disc (the dashboard, option dash) */
+    g_disc_fd = !strcmp(disc, "none")       ? -1
+                : !strncmp(disc, "fd:", 3) ? atoi(disc + 3)
+                                           : open(disc, O_RDONLY | O_CLOEXEC);
+    if (g_disc_fd < 0 && strcmp(disc, "none")) {
         /* the boot says so (NC_FATAL_BOOT), and the activity goes back */
         nc_log("hakuX-app", "can't open the disc %s", disc);
     }

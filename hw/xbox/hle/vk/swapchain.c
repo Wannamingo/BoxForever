@@ -198,6 +198,35 @@ void hle_present_set_picture(int brightness, int contrast, int saturation, int g
     g_ps.shown = false;
 }
 
+/* Unrotated destination and original UVs from the exact presentation quad.
+ * The window compositor applies the inverse of the GPU's surface pre-rotation. */
+static pthread_mutex_t g_quad_lock = PTHREAD_MUTEX_INITIALIZER;
+static float g_quad_rect[4], g_quad_uv[4];
+
+static void publish_game_quad(const float *rect, const float *uv)
+{
+    pthread_mutex_lock(&g_quad_lock);
+    memcpy(g_quad_rect, rect, sizeof(g_quad_rect));
+    memcpy(g_quad_uv, uv, sizeof(g_quad_uv));
+    pthread_mutex_unlock(&g_quad_lock);
+}
+
+bool hle_present_game_point(float x, float y, float *u, float *v)
+{
+    x = 2.0f * x - 1.0f;
+    y = 2.0f * y - 1.0f;
+    pthread_mutex_lock(&g_quad_lock);
+    const float *r = g_quad_rect;
+    const bool inside = r[0] < r[2] && r[1] < r[3] &&
+        x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+    if (inside) {
+        *u = g_quad_uv[0] + (x - r[0]) / (r[2] - r[0]) * (g_quad_uv[2] - g_quad_uv[0]);
+        *v = g_quad_uv[1] + (y - r[1]) / (r[3] - r[1]) * (g_quad_uv[3] - g_quad_uv[1]);
+    }
+    pthread_mutex_unlock(&g_quad_lock);
+    return inside;
+}
+
 /* ---- shaders ---- */
 
 /* rect: x0, y0, x1, y1 in the window's clip space; rot: that space turned
@@ -1331,7 +1360,24 @@ static void shader_controls(const PsFrame *frame, int mode, float width, float h
     }
 }
 
-void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key)
+/* Magnify half of the visible source along one axis, keeping the existing
+ * letterbox and respecting any game framing that clips against the window. */
+static void loupe_axis(float *dst0, float *dst1, float *uv0, float *uv1, float pan)
+{
+    const float dest0 = *dst0, dest1 = *dst1;
+    const float clipped0 = MAX(-1.0f, dest0), clipped1 = MIN(1.0f, dest1);
+    if (clipped0 >= clipped1) return;
+
+    const float uv_per_unit = (*uv1 - *uv0) / (dest1 - dest0);
+    const float visible_uv = (clipped1 - clipped0) * uv_per_unit;
+    *uv0 += (clipped0 - dest0) * uv_per_unit + visible_uv * (pan + 1.0f) * 0.25f;
+    *uv1 = *uv0 + visible_uv * 0.5f;
+    *dst0 = clipped0;
+    *dst1 = clipped1;
+}
+
+void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key,
+                     bool loupe, float pan_x, float pan_y)
 {
     g_ps.shown = false;
     const int shader = hle_present_shader_mode();
@@ -1424,13 +1470,18 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
          * down, under 1 scaled up as chosen */
         sx *= g_zoom; sy *= g_zoom;
         const float vw = sx * (float)ww, vh = sy * (float)wh;
-        const float rx = (float)g_ps.f.w * (g_uv[2] - g_uv[0]) / vw;
-        const float ry = (float)g_ps.f.h * (g_uv[3] - g_uv[1]) / vh;
         unsigned p = P_BILINEAR;
         float pc[24] = { -sx + g_shift_x, -sy + g_shift_y, sx + g_shift_x, sy + g_shift_y,
                          0.0f, 0.0f, 0.0f, 0.0f, g_ps.rot[0], g_ps.rot[1], g_ps.rot[2], g_ps.rot[3],
                          g_picture[0], g_picture[1], g_picture[2], g_picture[3], g_picture[4], 0, 0, 0,
                          g_uv[0], g_uv[1], g_uv[2], g_uv[3] };
+        if (loupe) {
+            loupe_axis(&pc[0], &pc[2], &pc[20], &pc[22], pan_x);
+            loupe_axis(&pc[1], &pc[3], &pc[21], &pc[23], pan_y);
+        }
+        publish_game_quad(pc, pc + 20);
+        const float rx = (float)g_ps.f.w * (g_uv[2] - g_uv[0]) / vw * (loupe ? 0.5f : 1.0f);
+        const float ry = (float)g_ps.f.h * (g_uv[3] - g_uv[1]) / vh * (loupe ? 0.5f : 1.0f);
         if ((rx > 1.01f || ry > 1.01f) && average && g_ps.pipe[P_AREA]) {
             p = P_AREA;
             pc[4] = rx;

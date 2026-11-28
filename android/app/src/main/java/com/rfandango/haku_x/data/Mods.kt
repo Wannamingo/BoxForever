@@ -5,6 +5,9 @@ import android.content.res.AssetManager
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 
 /**
@@ -135,6 +138,22 @@ object ModCatalog {
     return out
   }
 
+  /** A package's disc paths, without extracting APK assets for the UI. */
+  fun paths(context: Context, gameKey: String, mod: String): List<String> {
+    if (mod.startsWith(UserModPack.PREFIX)) return UserModPack.files(userRoot(context), gameKey, mod).map { it.first }
+    val dir = folder(context, gameKey) ?: return emptyList()
+    return assetPaths(context.assets, "$ROOT/$dir/$mod/files")
+  }
+
+  private fun assetPaths(am: AssetManager, root: String): List<String> = buildList {
+    fun visit(rel: String) {
+      val children = am.list("$root/$rel").orEmpty()
+      if (children.isEmpty()) add(rel)
+      else children.forEach { visit("$rel/$it") }
+    }
+    am.list(root).orEmpty().forEach(::visit)
+  }
+
   /**
    * A mod's files (assets mods/<game>/<mod>/files/...) in the app's storage
    * for the core to read, extracted again after the app changed: their disc
@@ -153,20 +172,14 @@ object ModCatalog {
       return files.walkTopDown().filter { it.isFile }.map { it.relativeTo(files).path to it }.toList()
     }
     dst.deleteRecursively()
-    val out = mutableListOf<Pair<String, File>>()
-    fun copy(asset: String, rel: String) {
-      val children = am.list(asset).orEmpty()
-      if (children.isEmpty()) {
-        val target = File(files, rel)
-        target.parentFile?.mkdirs()
-        runCatching { am.open(asset).use { i -> target.outputStream().use { i.copyTo(it) } } }
-          .onSuccess { out += rel to target }
-          .onFailure { Log.w(TAG, "$asset: ${it.message}") }
-        return
-      }
-      for (c in children) copy("$asset/$c", if (rel.isEmpty()) c else "$rel/$c")
+    val out = assetPaths(am, src).mapNotNull { rel ->
+      val asset = "$src/$rel"
+      val target = File(files, rel)
+      target.parentFile?.mkdirs()
+      runCatching { am.open(asset).use { i -> target.outputStream().use { i.copyTo(it) } } }
+        .onFailure { Log.w(TAG, "$asset: ${it.message}"); target.delete() }
+        .getOrNull()?.let { rel to target }
     }
-    if (am.list(src).orEmpty().isNotEmpty()) copy(src, "")
     dst.mkdirs()
     stamp.writeText(app)
     return out
@@ -174,21 +187,32 @@ object ModCatalog {
 }
 
 /**
- * One disc's choices: its mods on or off, its cheats on or off, by name. In
- * one JSON file ("<game>/mod/<id>" or "<game>/cheat/<name>" -> true) both
- * processes read afresh and write whole, renamed into place, as Controllers:
- * the game's menu toggles cheats in its own process, and shared preferences
- * served the Mods screen its cached copy, whose next toggle wrote the
- * game's changes away.
+ * One disc's choices. Mod and cheat flags keep their Boolean entries. A file
+ * preference maps its normalized path to the enabled package to use. Both
+ * processes read the latest file, and writers lock the whole read/modify/write.
  */
 class ModChoices(context: Context, private val game: String) {
   private val file = File(context.filesDir, FILE)
   private val app = context.applicationContext
 
   fun mod(id: String) = read().optBoolean("$game/mod/$id", false)
-  fun setMod(id: String, on: Boolean) = write("$game/mod/$id", on)
+  fun setMod(id: String, on: Boolean) = write("$game/mod/$id", true.takeIf { on })
   fun cheat(name: String) = read().optBoolean("$game/cheat/$name", false)
-  fun setCheat(name: String, on: Boolean) = write("$game/cheat/$name", on)
+  fun setCheat(name: String, on: Boolean) = write("$game/cheat/$name", true.takeIf { on })
+  fun setFile(path: String, id: String?) = write("$game/file/$path", id)
+
+  internal class Snapshot(private val game: String, private val data: JSONObject) {
+    fun mod(id: String) = data.optBoolean("$game/mod/$id", false)
+    fun cheat(name: String) = data.optBoolean("$game/cheat/$name", false)
+    val files: Map<String, String> = buildMap {
+      val prefix = "$game/file/"
+      data.keys().forEach { key ->
+        if (key.startsWith(prefix)) (data.opt(key) as? String)?.let { put(key.removePrefix(prefix), it) }
+      }
+    }
+  }
+
+  internal fun snapshot() = Snapshot(game, read())
 
   private fun read(): JSONObject = synchronized(LOCK) {
     if (!file.exists()) {
@@ -203,13 +227,21 @@ class ModChoices(context: Context, private val game: String) {
     }
   }
 
-  private fun write(key: String, on: Boolean) {
+  private fun write(key: String, value: Any?) {
     synchronized(LOCK) {
-      val o = read()
-      if (on) o.put(key, true) else o.remove(key)
-      val tmp = File(file.parentFile, "$FILE.${android.os.Process.myPid()}.tmp")
-      tmp.writeText(o.toString())
-      tmp.renameTo(file)
+      RandomAccessFile(File(file.parentFile, "$FILE.lock"), "rw").use { lockFile ->
+        lockFile.channel.lock().use {
+          val o = read()
+          if (value == null) o.remove(key) else o.put(key, value)
+          val tmp = File(file.parentFile, "$FILE.${android.os.Process.myPid()}.tmp")
+          try {
+            tmp.writeText(o.toString())
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+          } finally {
+            tmp.delete()
+          }
+        }
+      }
     }
   }
 
@@ -217,6 +249,16 @@ class ModChoices(context: Context, private val game: String) {
     const val NAME = "per_game_mods"
     private const val FILE = "mod_choices.json"
     private val LOCK = Any()
+    private val GAME_KEY = Regex("[0-9A-Fa-f]{8}\\.[0-9]+")
+
+    internal fun validFileEntry(key: String, value: Any): Boolean {
+      val rest = key.substringAfter('/', "")
+      if (!rest.startsWith("file/") || !GAME_KEY.matches(key.substringBefore('/'))) return false
+      val path = rest.removePrefix("file/")
+      return value is String && value.isNotBlank() && value.length <= 512 &&
+        value.none { it.isISOControl() || it == '/' || it == '\\' } &&
+        path.none { it.isISOControl() } && path.split('/').none { it == "." || it == ".." } && ModFiles.key(path) == path
+    }
   }
 }
 
@@ -232,13 +274,14 @@ object ModRun {
   fun write(context: Context, gameKey: String): Pair<File, List<CheatInfo>>? {
     val game = ModCatalog.load(context, gameKey)
     if (game.isEmpty) return null
-    val choices = ModChoices(context, gameKey)
+    val choices = ModChoices(context, gameKey).snapshot()
     val lines = mutableListOf<String>()
     val on = game.mods.filter { choices.mod(it.id) }
-    for (mod in on) {
-      for ((disc, file) in ModCatalog.extract(context, gameKey, mod.id)) {
-        lines += "file\t${disc.replace('/', '\\')}\t${file.absolutePath}"
-      }
+    val files = on.flatMap { mod ->
+      ModCatalog.extract(context, gameKey, mod.id).map { (disc, file) -> ModFile(mod, disc, file) }
+    }
+    for (entry in ModFiles.apply(files, choices.files)) {
+      lines += "file\t${entry.path.replace('/', '\\')}\t${entry.value.absolutePath}"
     }
     for (mod in game.mods) {
       // a mod that is off too: a savestate saved with it on gets the disc's bytes back
@@ -247,7 +290,7 @@ object ModRun {
     }
     on.maxOfOrNull { it.refresh }?.takeIf { it > 0 }?.let { lines += "refresh\t$it" }
     for (c in game.cheats) {
-      lines += "cheat\t${if (choices.cheat(c.name)) 1 else 0}\t${if (c.once) 1 else 0}\t${c.name}"
+      lines += "cheat\t${if (!c.once && choices.cheat(c.name)) 1 else 0}\t${if (c.once) 1 else 0}\t${c.name}"
       for (l in c.code) lines += "code\t$l"
     }
     val file = File(context.filesDir, "native/mods.txt")

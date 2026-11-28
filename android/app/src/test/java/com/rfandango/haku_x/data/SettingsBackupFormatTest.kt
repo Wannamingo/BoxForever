@@ -12,7 +12,9 @@ class SettingsBackupFormatTest {
       "x1box_prefs" to mapOf("app_theme" to "dark", "frame_rate_limit" to 120, "render_scale_fraction" to 1.5f,
         "console_clock_offset" to 123456789012L, "show_fps" to false, "upscale_filter" to "fsr", "aspect_ratio" to "21:9"),
       "per_game_settings" to mapOf("12345678.1/fps_limit" to "60", "12345678.1/upscale" to "fsr",
-        "12345678.1/aspect" to "16:10", "path:folder/game/render_scale" to "2.5", "path:folder/game/aspect" to "3:2"),
+        "12345678.1/aspect" to "16:10", "path:folder/game/render_scale" to "2.5", "path:folder/game/aspect" to "3:2",
+        "12345678.1/gpu_driver" to "system", "path:folder/game/gpu_driver" to "Unified-0.5.2.zip",
+        "12345678.1/gyroscope_mode" to "steering", "12345678.1/gyroscope_sensitivity" to "150"),
       "library_ui" to mapOf("covers" to true, "cover_size" to 2),
     ),
     SettingsBackupFormat.files.associateWith { name -> when (name) {
@@ -67,6 +69,15 @@ class SettingsBackupFormatTest {
     }
     val root = root(); root.getJSONObject("preferences").getJSONObject("per_game_settings").put("12345678.1/render_scale", "99")
     rejects(root)
+  }
+
+  @Test fun driverOverrideMustBeAPackageIdAndGyroscopeValuesMustBeSupported() {
+    for ((key, value) in listOf("gpu_driver" to "../driver.zip", "gpu_driver" to "content://driver.zip",
+      "gyroscope_mode" to "unknown", "gyroscope_sensitivity" to "300")) {
+      val root = root()
+      root.getJSONObject("preferences").getJSONObject("per_game_settings").put("12345678.1/$key", value)
+      rejects(root)
+    }
   }
 
   @Test fun malformedControlGeometryAndOpacityAreRejectedBeforeRestore() {

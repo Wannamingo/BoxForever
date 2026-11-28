@@ -14,7 +14,7 @@ import java.util.Locale
 
 /** Running-game conveniences, kept separate from emulation/pause ownership. */
 class GameExperience(private val activity: NativeCoreActivity, private val capture: ((Bitmap?) -> Unit) -> Unit,
-  private val action: (HotkeyAction) -> Unit) {
+  private val action: (HotkeyAction) -> Unit, private val loupe: (deviceId: Int, held: Boolean) -> Unit) {
   var options = ExperienceOptions(); private set
   private var bindings = emptyMap<HotkeyAction, Int>()
   private class Keys { val gate = HotkeyGate(); var modifier: KeyEvent? = null; var forwarded = false }
@@ -61,9 +61,12 @@ class GameExperience(private val activity: NativeCoreActivity, private val captu
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_UP) {
       session.modifier = null; session.forwarded = false
     }
+    result.loupeHeld?.let { if (!it || !event.isCanceled) loupe(event.deviceId, it) }
     if (!event.isCanceled) result.action?.let(action)
     return result.consume
   }
+
+  fun forgetKeys(deviceId: Int) { keys.remove(deviceId) }
 
   fun clearKeys(forward: (KeyEvent) -> Unit) {
     for (session in keys.values) {

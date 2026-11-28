@@ -82,19 +82,29 @@ object StickTransform {
   }
 }
 
-enum class HotkeyAction { MENU, SCREENSHOT, QUICK_SAVE, QUICK_LOAD, SAVE_MENU, LOAD_MENU, MOVIE_ASPECT }
+enum class HotkeyAction { MENU, SCREENSHOT, QUICK_SAVE, QUICK_LOAD, SAVE_MENU, LOAD_MENU, MOVIE_ASPECT, SAVE_VIDEO_REPLAY, LOUPE }
 
 /** Select is deferred until we know whether the press is a shortcut or Xbox Back. */
 class HotkeyGate {
-  data class Result(val consume: Boolean, val action: HotkeyAction? = null, val flushModifier: Boolean = false)
+  data class Result(val consume: Boolean, val action: HotkeyAction? = null,
+    val flushModifier: Boolean = false, val loupeHeld: Boolean? = null)
   private var modifierDown = false
   private var modifierForwarded = false
   private var used = false
+  private var loupeKey: Int? = null
   private val consumed = mutableSetOf<Int>()
   private val actions = mutableMapOf<Int, HotkeyAction>()
 
   fun event(code: Int, down: Boolean, repeat: Boolean, bindings: Map<HotkeyAction, Int>): Result {
-    if (!down && consumed.remove(code)) return Result(true, actions.remove(code))
+    if (code in consumed) {
+      if (down) return Result(true)
+      consumed.remove(code)
+      if (loupeKey == code) {
+        loupeKey = null
+        return Result(true, loupeHeld = false)
+      }
+      return Result(true, actions.remove(code))
+    }
     if (code == MODIFIER) {
       if (down) {
         if (!modifierDown || !repeat) { modifierDown = true; modifierForwarded = false; used = false }
@@ -103,12 +113,18 @@ class HotkeyGate {
       val flush = modifierDown && !used && !modifierForwarded
       val consume = !modifierForwarded && !flush
       modifierDown = false
-      return Result(consume, flushModifier = flush)
+      val stopLoupe = loupeKey != null
+      loupeKey = null
+      return Result(consume, flushModifier = flush, loupeHeld = if (stopLoupe) false else null)
     }
     if (modifierDown && down) {
       val action = bindings.entries.firstOrNull { it.value == code && code != 0 }?.key
-      if (action != null && !modifierForwarded) {
+      if (action != null && !modifierForwarded && (action != HotkeyAction.LOUPE || !repeat)) {
         consumed += code; used = true
+        if (action == HotkeyAction.LOUPE) {
+          loupeKey = code
+          return Result(true, loupeHeld = true)
+        }
         if (!repeat) actions[code] = action
         return Result(true)
       }
@@ -120,6 +136,6 @@ class HotkeyGate {
     return Result(false)
   }
 
-  fun clear() { modifierDown = false; modifierForwarded = false; used = false; consumed.clear(); actions.clear() }
+  fun clear() { modifierDown = false; modifierForwarded = false; used = false; loupeKey = null; consumed.clear(); actions.clear() }
   companion object { const val MODIFIER = 109 /* KEYCODE_BUTTON_SELECT */ }
 }

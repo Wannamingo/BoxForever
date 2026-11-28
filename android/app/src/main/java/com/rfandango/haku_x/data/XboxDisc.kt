@@ -3,7 +3,6 @@ package com.rfandango.haku_x.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
@@ -146,11 +145,10 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
     fun <T> open(context: Context, uri: Uri, use: (XboxDisc) -> T): T? {
       return try {
         val (source, raw) = GameSources.metadata(context, uri) ?: return null
-        context.contentResolver.openFileDescriptor(source, "r")?.use { pfd ->
-          FileInputStream(pfd.fileDescriptor).use { fis ->
-            val ch = fis.channel
-            if (raw) use(XboxDisc(ch, 0, true)) else partitionOf(ch)?.let { use(XboxDisc(ch, it)) }
-          }
+        val fd = if (raw) GameSources.openRaw(context, source) else GameSources.openImage(context, GameDocuments.stat(context, source))
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { fis ->
+          val ch = fis.channel
+          if (raw) use(XboxDisc(ch, 0, true)) else partitionOf(ch)?.let { use(XboxDisc(ch, it)) }
         }
       } catch (_: Exception) {
         null

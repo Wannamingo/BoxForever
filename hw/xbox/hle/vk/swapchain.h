@@ -23,6 +23,8 @@ int hle_present_shader_mode(void);
 enum { HLE_SHADER_PENDING, HLE_SHADER_ACTIVE, HLE_SHADER_FALLBACK };
 /* May be read by the Android UI. Reports the latest successful game presentation. */
 int hle_present_shader_status(void);
+/* Maps a point in the logical Android surface to the original source frame. */
+bool hle_present_game_point(float x, float y, float *u, float *v);
 void hle_present_set_picture(int brightness, int contrast, int saturation, int gamma, int sharpness);
 void hle_present_set_framing(int left, int right, int top, int bottom, int zoom, int shift_x, int shift_y);
 
@@ -50,6 +52,7 @@ bool hle_present_frame(uint32_t *w, uint32_t *h, bool *horplus);
  * gamma ramp, and presented. fxaa: FXAA over each new frame first; average:
  * false samples a frame larger than its place bilinearly too (comparisons).
  * key: what hle_present_unchanged compares next. */
-void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key);
+void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key,
+                     bool loupe, float pan_x, float pan_y);
 
 #endif

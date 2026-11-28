@@ -205,6 +205,24 @@ static void test_toggles_and_once(void)
     nc_cheat_set(1, true);
     nc_cheats_run(&k_mem);
     HT_EQ_U32(g_mem[1], 1);                    /* turned on again: once more */
+    g_mem[1] = 0;
+    nc_cheat_trigger(1);
+    nc_cheat_trigger(0);
+    nc_cheats_run(&k_mem);
+    HT_EQ_U32(g_mem[1], 1);
+    HT_EQ_U32(g_mem[0], 0);
+    g_mem[1] = 0;
+    nc_cheats_run(&k_mem);
+    HT_EQ_U32(g_mem[1], 0);
+    unsigned depth = 0;
+    char error[64];
+    HT_CHECK(nc_cheat_validate_line("if8 [0x10000] == 1", &depth, error, sizeof(error)));
+    HT_EQ_U32(depth, 1);
+    HT_CHECK(!nc_cheat_validate_line("end garbage", &depth, error, sizeof(error)));
+    HT_EQ_U32(depth, 1);
+    HT_CHECK(!nc_cheat_validate_line("w8 0x10000 256", &depth, error, sizeof(error)));
+    HT_CHECK(nc_cheat_validate_line("end", &depth, error, sizeof(error)));
+    HT_EQ_U32(depth, 0);
     nc_cheat_set(0, true);
     HT_CHECK(nc_cheat_on(0));
     nc_cheats_run(&k_mem);

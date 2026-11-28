@@ -5,6 +5,7 @@
 #include "native/core/options.h"
 #include "native/core/core.h"
 #include "native/core/mods.h"
+#include "native/core/xcheat.h"
 #include "native/hle/hle_native.h"
 #include "native/kernel/kernel.h"
 #include "native/net/net.h"
@@ -40,11 +41,15 @@ bool nc_option(NcOptions *o, const char *arg)
         o->fps_limit = n > 0 && n <= 240 ? (unsigned)n : 0;
     } else if (!strcmp(arg, "relaunch")) {
         nc_core_set_relaunch(true);
+    } else if (!strcmp(arg, "dash")) {
+        nc_core_set_dashboard(true);            /* no disc: the disc argument is "none" */
     } else if ((v = value(arg, "loadstate="))) {
         nc_core_set_loadstate(v);
         nc_log("hakuX-app", "savestate %s", v);
     } else if ((v = value(arg, "mods="))) {
         nc_mods_set_manifest(v);                /* read as the disc opens */
+    } else if ((v = value(arg, "xtrainer="))) {
+        nc_xcheat_configure(v);
     } else if ((v = value(arg, "version="))) {
         nc_state_set_core_version(v);
     } else if ((v = value(arg, "scale="))) {
@@ -62,6 +67,8 @@ bool nc_option(NcOptions *o, const char *arg)
         o->async_pipe = atoi(v) != 0;
     } else if ((v = value(arg, "prebuild="))) {
         o->prebuild = atoi(v) != 0;
+    } else if ((v = value(arg, "lightgun="))) {
+        setenv("NC_TOUCH_LIGHT_GUN", v, 1);
     } else if ((v = value(arg, "pads="))) {
         setenv("NC_PAD_MASK", v, 1);            /* read by the USB at boot (ohci.c) */
     } else if ((v = value(arg, "video="))) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## BoxForever 2.0.0
+
+Adds CCI, video replay, an in-game magnifier, mod conflict selection, per-game drivers,
+gyroscope controls, touch Light Gun and offline cheats. Includes game compatibility
+fixes, experimental Insignia support and a selectable Unified 0.5.15 G52 driver.
+
+[Release notes in Russian and English](releases/2.0.0.md)
+
 ## BoxForever 1.1.0
 
 - Bundle MaliSX2 0.6.1 and Unified 0.5.1. List both drivers, System Vulkan, and ZIP import on every model.

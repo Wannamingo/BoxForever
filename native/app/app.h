@@ -42,6 +42,7 @@ void nc_present_set_upscale(int mode);
 /* User picture controls in percent; 100 preserves the existing output. On the window thread. */
 void nc_present_set_picture(int brightness, int contrast, int saturation, int gamma, int sharpness);
 /* Thread-safe pending output framing, applied on the presenter thread. Crop percentages per edge. */
+void nc_present_set_loupe(bool enabled, int x, int y);
 void nc_present_set_framing(int left, int right, int top, int bottom, int zoom, int shift_x, int shift_y);
 void nc_audio_set_volume(int percent, bool muted);
 /* Frames the title presented per second over the last half second, their

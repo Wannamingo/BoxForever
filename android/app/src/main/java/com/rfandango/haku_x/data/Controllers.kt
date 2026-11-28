@@ -187,7 +187,19 @@ class PadState {
     is Binding.Axis -> if (b.axis in axes.indices) axes[b.axis] * b.dir else 0f
   }
 
-  fun compute(p: PadProfile, out: PadOut = PadOut()): PadOut {
+  fun compute(p: PadProfile, out: PadOut = PadOut(), suppressLeftStick: Boolean = false): PadOut {
+    // A stick axis (or key) mapped to an extra Xbox input must be suppressed there too.
+    val captured = if (suppressLeftStick) p.bind[XInput.LS_X].orEmpty() + p.bind[XInput.LS_Y].orEmpty()
+      else emptyList()
+    fun inputValue(binding: Binding): Float {
+      val blocked = captured.any {
+        when (binding) {
+          is Binding.Key -> it == binding
+          is Binding.Axis -> it is Binding.Axis && it.axis == binding.axis
+        }
+      }
+      return if (blocked) 0f else value(binding)
+    }
     out.buttons = 0
     out.analog.fill(0)
     val sticks = FloatArray(4)
@@ -196,14 +208,14 @@ class PadState {
       if (input.stick) {
         var v = 0f
         for (b in list) {
-          val x = value(b)
+          val x = inputValue(b)
           if (kotlin.math.abs(x) > kotlin.math.abs(v)) v = x
         }
         sticks[when (input) { XInput.LS_X -> 0; XInput.LS_Y -> 1; XInput.RS_X -> 2; else -> 3 }] = v
         continue
       }
       var v = 0f
-      for (b in list) v = maxOf(v, value(b))
+      for (b in list) v = maxOf(v, inputValue(b))
       val bit = PadOut.DIGITAL[input]
       if (bit != null) {
         if (v >= p.threshold) out.buttons = out.buttons or bit

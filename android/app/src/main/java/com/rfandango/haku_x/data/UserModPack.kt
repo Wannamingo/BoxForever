@@ -27,7 +27,44 @@ object UserModPack {
 
   fun cheats(root: File, key: String): List<CheatInfo> {
     if (!KEY.matches(key)) return emptyList()
-    return File(directory(root, key), "cheats.txt").takeIf { it.isFile }?.let { ModCatalog.parseCheats(it.readText().removePrefix("\uFEFF")) }.orEmpty()
+    val dir = directory(root, key)
+    return listOf("cheats.txt", "manual-cheats.txt").flatMap { filename ->
+      File(dir, filename).takeIf { it.isFile }
+        ?.let { ModCatalog.parseCheats(it.readText().removePrefix("\uFEFF")) }.orEmpty()
+    }
+  }
+
+  fun addCheat(root: File, key: String, name: String, code: String, once: Boolean) {
+    require(name.isNotBlank() && name.toByteArray().size <= 63 &&
+      name.none { it.isISOControl() || it in "[]#;" }) { "Invalid cheat name" }
+    val normalized = code.lineSequence().mapIndexedNotNull { index, raw ->
+      val line = raw.substringBefore('#').trim()
+      if (line.isEmpty()) return@mapIndexedNotNull null
+      require(line.length <= 256 && line.all { it.code in 32..126 } &&
+        '[' != line.first() && line != "once" && !line.startsWith("note", ignoreCase = true)) {
+        "Line ${index + 1}: invalid instruction"
+      }
+      val op = line.substringBefore(' ')
+      require(op in setOf("w8", "w16", "w32", "wf", "if8", "if16", "if32", "iff", "else", "end")) {
+        "Line ${index + 1}: unsupported instruction"
+      }
+      index + 1 to line
+    }.toList()
+    require(normalized.size <= 256) { "Maximum 256 instructions per rule" }
+    require(normalized.any { it.second.startsWith("w") }) { "Enter a write instruction" }
+    validateInstructions(normalized, CheatRuleValidator::validateInstruction)
+    val section = "[$name]\n" + (if (once) "once\n" else "") +
+      normalized.joinToString("\n") { it.second } + "\n"
+    val dir = directory(root, key).apply { mkdirs() }
+    val target = File(dir, "manual-cheats.txt")
+    val text = (if (target.isFile) target.readText() + "\n" else "") + section
+    require(text.toByteArray().size <= MAX_TEXT) { "Cheat text is too large" }
+    val tmp = File(dir, ".cheats-${UUID.randomUUID()}")
+    try {
+      tmp.writeText(text)
+      java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+        java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+    } finally { tmp.delete() }
   }
 
   fun files(root: File, key: String, id: String): List<Pair<String, File>> {
@@ -150,19 +187,37 @@ object UserModPack {
     require(cheats.isNotEmpty() && cheats.map { it.name }.distinct().size == cheats.size) { "Expected unique [Cheat name] sections" }
     for (cheat in cheats) {
       require(cheat.name.isNotBlank() && cheat.code.isNotEmpty()) { "Empty cheat" }
-      val branches = mutableListOf<Boolean>()
-      for (line in cheat.code) {
-        val op = line.substringBefore(' ')
-        when (op) {
-          "if8", "if16", "if32", "iff" -> { require(branches.size < 8); branches += false }
-          "else" -> { require(branches.isNotEmpty() && !branches.last()); branches[branches.lastIndex] = true }
-          "end" -> { require(branches.isNotEmpty()); branches.removeAt(branches.lastIndex) }
-          "w8", "w16", "w32", "wf" -> require(line.count { it == ' ' } >= 2) { "Invalid cheat write" }
-          else -> error("Unsupported cheat instruction: $op")
-        }
-      }
-      require(branches.isEmpty()) { "Unclosed cheat condition" }
+      validateInstructions(cheat.code.mapIndexed { index, line -> index + 1 to line })
     }
+  }
+
+  private fun validateInstructions(
+    lines: List<Pair<Int, String>>,
+    checkSyntax: ((String, Int) -> String?)? = null,
+  ) {
+    val branches = mutableListOf<Pair<Int, Boolean>>()
+    for ((number, line) in lines) {
+      val op = line.substringBefore(' ')
+      val error = "Line $number: invalid $op instruction"
+      checkSyntax?.invoke(line, branches.size)?.let { error("Line $number: $it") }
+      when (op) {
+        "if8", "if16", "if32", "iff" -> {
+          require(branches.size < 8 && line.count { it == ' ' } >= 3) { error }
+          branches += number to false
+        }
+        "else" -> {
+          require(line == "else" && branches.isNotEmpty() && !branches.last().second) { error }
+          branches[branches.lastIndex] = branches.last().first to true
+        }
+        "end" -> {
+          require(line == "end" && branches.isNotEmpty()) { error }
+          branches.removeAt(branches.lastIndex)
+        }
+        "w8", "w16", "w32", "wf" -> require(line.count { it == ' ' } >= 2) { error }
+        else -> error(error)
+      }
+    }
+    require(branches.isEmpty()) { "Line ${branches.last().first}: unclosed condition" }
   }
 
   private fun replace(target: File, next: File, old: File) {

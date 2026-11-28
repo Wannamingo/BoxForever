@@ -1630,6 +1630,19 @@ static bool sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
         cpuid(f);
         nc_frame_set_eip(f, eip + size);
         break;
+    case NC_SYSOP_RDMSR: {
+        const uint32_t msr = nc_frame_gpr(f, NC_ECX);
+        if (msr != 0x2Au) {
+            nc_kernel_request_stop(k, f, "rdmsr %08x at %08x", msr, eip);
+            break;
+        }
+        /* EBL_CR_POWERON: ratio code 4 in bits 25:22 selects 5.5 on
+         * the Xbox's Coppermine. Setup Assistant reads this at startup. */
+        nc_frame_set_gpr(f, NC_EAX, 4u << 22);
+        nc_frame_set_gpr(f, NC_EDX, 0);
+        nc_frame_set_eip(f, eip + size);
+        break;
+    }
     case NC_SYSOP_IN:
     case NC_SYSOP_OUT:
         port_io(f, insn, size, op == NC_SYSOP_OUT);

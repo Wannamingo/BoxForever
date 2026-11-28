@@ -47,6 +47,7 @@ object GameSources {
     if (!doc.directory) {
       val ext = doc.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
       if (ext !in imageExtensions) throw IOException(context.getString(R.string.game_source_pick_image))
+      validateImage(context, doc)
       return Result.Ready(original)
     }
     progress(Progress())
@@ -66,7 +67,7 @@ object GameSources {
       for (child in children) {
         val name = if (path.isEmpty()) child.name else "$path/${child.name}"
         if (child.directory) find(child, name, depth + 1)
-        else if (child.name.substringAfterLast('.', "").lowercase(Locale.ROOT) in imageExtensions) {
+        else if (!CciDisc.isContinuation(child.name) && child.name.substringAfterLast('.', "").lowercase(Locale.ROOT) in imageExtensions) {
           candidates += child; labels[child.uri.toString()] = name
         }
       }
@@ -76,6 +77,7 @@ object GameSources {
     val chosen = candidates.firstOrNull { it.uri.toString() == selection } ?: candidates.singleOrNull()
     if (chosen == null) return Result.Choose(candidates.map { Choice(labels.getValue(it.uri.toString()), it.uri.toString()) }.sortedBy { it.label })
     if (chosen.directory) FolderDisc.prepare(context, chosen.uri, cancelled) { progress(Progress(it.toLong())) }
+    if (!chosen.directory) validateImage(context, chosen)
     check()
     FolderDisc.write(redirect(context, original), JSONObject().put("source", original.toString()).put("target", chosen.uri.toString()))
     return Result.Ready(original)
@@ -94,8 +96,23 @@ object GameSources {
   fun open(context: Context, uri: Uri): ParcelFileDescriptor {
     val target = resolve(context, uri)
     val doc = GameDocuments.stat(context, target)
-    return if (doc.directory) FolderDisc.open(context, target) else
-      context.contentResolver.openFileDescriptor(target, "r")
-        ?: throw IOException(context.getString(R.string.game_source_cannot_open))
+    return if (doc.directory) FolderDisc.open(context, target) else openImage(context, doc)
+  }
+
+  internal fun openImage(context: Context, doc: GameDocuments.Doc): ParcelFileDescriptor =
+    if (CciDisc.isCci(doc)) CciDisc.open(context, doc) else openRaw(context, doc.uri)
+
+  internal fun openRaw(context: Context, uri: Uri): ParcelFileDescriptor =
+    context.contentResolver.openFileDescriptor(uri, "r")
+      ?: throw IOException(context.getString(R.string.game_source_cannot_open))
+
+  private fun validateImage(context: Context, doc: GameDocuments.Doc) {
+    if (!CciDisc.isCci(doc)) return
+    openImage(context, doc).use { descriptor ->
+      ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(descriptor.fileDescriptor)).use {
+        if (XboxDisc.partitionOf(it.channel) == null)
+          throw IOException(context.getString(R.string.cci_bad_part, doc.name))
+      }
+    }
   }
 }

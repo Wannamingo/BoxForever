@@ -115,15 +115,16 @@ static unsigned arm_release(const HleDriver *d)
     return *p == 'p' && release < 1000 ? release : 0;
 }
 
-static bool arm_before_r40(const HleDriver *d)
-{
-    const unsigned release = arm_release(d);
-    return release > 0 && release < 40;
-}
-
 static bool g57_arm_r40(const HleDriver *d)
 {
     return arm_release(d) == 40 && strstr(d->props.deviceName, "Mali-G57") != NULL;
+}
+
+static bool arm_needs_counter_wait(const HleDriver *d)
+{
+    const unsigned release = arm_release(d);
+    return (release > 0 && release < 40) ||
+           (g57_arm_r40(d) && !strncmp(d->drv.driverInfo, "v1.r40p0-", 9));
 }
 
 /* Seen on (driver, version, what showed it). */
@@ -176,8 +177,9 @@ static const HleQuirk k_quirks[] = {
     { HLE_QUIRK_ROP_PASS_SPLIT, "rop_pass_split", malisx2_023 },
     /* The reported W-buffer hang was on G57 under the Arm r40 driver. */
     { HLE_QUIRK_NO_WBUF, "no_wbuf", g57_arm_r40 },
-    /* Older Arm host waits can lose the device while the counter still works. */
-    { HLE_QUIRK_NO_SEM_WAIT, "no_sem_wait", arm_before_r40 },
+    /* Older Arm host waits can lose the device while the counter still works.
+     * Also observed at Kung Fu Chaos startup on the stock RG476H Mali-G57 r40p0. */
+    { HLE_QUIRK_NO_SEM_WAIT, "no_sem_wait", arm_needs_counter_wait },
 };
 
 static uint32_t g_defaults;

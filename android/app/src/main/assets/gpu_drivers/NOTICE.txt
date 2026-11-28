@@ -9,3 +9,6 @@ Unified 0.5.1 G52 Border Lab for Android ARM64.
 Official archive: https://github.com/Wannamingo/Unified/releases/tag/v0.5.1
 Source: https://github.com/Wannamingo/Unified/tree/v0.5.1
 Original notices, license texts and source patches are inside the archive.
+
+Unified 0.5.15 G52 Index Arena for Android ARM64 API 31 (experimental).
+The driver archive contains its source changes, build settings, and license notices.

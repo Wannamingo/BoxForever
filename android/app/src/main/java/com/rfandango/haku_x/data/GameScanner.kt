@@ -97,6 +97,7 @@ object GameScanner {
           // An Xbox game is one card, not every nested resource/default.xbe inside it.
           continue
         }
+        val names = entries.mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
         for (entry in entries) {
             val (childId, name, mime, size, modified) = entry
             if (mime == Document.MIME_TYPE_DIR) {
@@ -106,7 +107,8 @@ object GameScanner {
               }
               continue
             }
-            if (mime.isNullOrEmpty() || !isSupported(name)) {
+            if (mime.isNullOrEmpty() || !isSupported(name) ||
+              (CciDisc.isContinuation(name) && name.substringBeforeLast('.').substringBeforeLast('.').lowercase(Locale.ROOT) + ".1.cci" in names)) {
               continue
             }
             games += Game(
@@ -154,6 +156,7 @@ object GameScanner {
   private fun toTitle(fileName: String, brackets: Boolean = false, stripExtension: Boolean = true): String {
     val lower = fileName.lowercase(Locale.ROOT)
     val name = when {
+      stripExtension && lower.endsWith(".1.cci") -> fileName.dropLast(".1.cci".length)
       stripExtension && lower.endsWith(".xiso.iso") -> fileName.dropLast(".xiso.iso".length)
       stripExtension && fileName.contains('.') -> fileName.substringBeforeLast('.')
       else -> fileName

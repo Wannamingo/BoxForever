@@ -1,0 +1,16 @@
+BoxForever's offline Xbox trainer collection
+
+Source: xbased v1.2.16
+https://github.com/crazyriddler/xbased/tree/v1.2.16/cheats
+https://github.com/crazyriddler/xbased/blob/v1.2.16/README.md#thanks
+
+These original Xbox trainer files were collected by xbased from the
+Xbox Original ETM Trainers collection at https://archive.org/details/ETMTrainers.
+Credits belong to the original trainer authors, including xboxtrainers.net,
+Team Evox-T, Team Xored, Angelfly, k_away, Hitman, RoBoZeO, Falcon3, Thatguy,
+and Xor. The in-game list shows the author text embedded in each trainer.
+
+BoxForever's trainer reader and guest setup are adapted from xbased
+(crazyriddler and contributors, GPL-3.0-or-later). The guest helper routines
+come from XBMC4Xbox and the loader contributed by Team Xored (GPL-2.0-or-later).
+Each catalog binary and its embedded credits are carried unmodified.

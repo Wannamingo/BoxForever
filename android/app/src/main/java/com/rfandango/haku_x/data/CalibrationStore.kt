@@ -76,12 +76,13 @@ class CalibrationStore(private val context: Context) {
   }
   fun configurationKey(game:String):String {
     val options=ExperienceStore(context).effective(game)
-    val run = RunSettings(AppPrefs(context), GameOverrides(context, game))
+    val overrides = GameOverrides(context, game)
+    val run = RunSettings(AppPrefs(context), overrides)
     val horPlus = if (run.horPlusActive) when (run.aspectRatio) {
       "3:2", "16:10", "21:9" -> "|horplus=${run.aspectRatio}"
       else -> "|horplus"
     } else ""
-    return digest(deviceKey(context)+"|aniso="+options[ExperienceSetting.ANISOTROPY]+"|movie="+options[ExperienceSetting.MOVIE_ASPECT]+
+    return digest(deviceKey(context, overrides.gpuDriver)+"|aniso="+options[ExperienceSetting.ANISOTROPY]+"|movie="+options[ExperienceSetting.MOVIE_ASPECT]+
       "|"+options.dynamicArgument()+
       PostShaders.calibrationSuffix(options) + horPlus)
   }
@@ -98,14 +99,15 @@ class CalibrationStore(private val context: Context) {
       j.getString("game").takeIf { alive }
     }.getOrNull()
     fun digest(value: String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-    fun deviceKey(context: Context): String {
+    fun deviceKey(context: Context, gameDriver: String? = null): String {
       GpuDriverHelper.init(context)
-      val driver=GpuDriverHelper.getActiveDriver()
-      val library=driver?.libraryName?.let { File(GpuDriverHelper.driverInstallDir,it) }
+      val driver = if (gameDriver == null) GpuDriverHelper.getActiveDriver() else GpuDriverHelper.getGameDriver(gameDriver)
+      val file = if (gameDriver == null) driver?.libraryName?.let { File(GpuDriverHelper.driverInstallDir, it) }
+                 else driver?.path?.let(::File)
       @Suppress("DEPRECATION") val version=context.packageManager.getPackageInfo(context.packageName,0).versionCode
       return digest(listOf(Build.FINGERPRINT,Build.MODEL,Build.HARDWARE,
         if (Build.VERSION.SDK_INT>=31) Build.SOC_MODEL else "",version,driver?.name,driver?.driverVersion,
-        library?.length(),library?.lastModified()).joinToString("|"))
+        file?.length(),file?.lastModified()).joinToString("|"))
     }
     private fun graphics(v: GraphicsOptions)=JSONObject().put("scale",v.scale).put("fxaa",v.fxaa).put("upscale",v.upscale).put("fps",v.fpsLimit)
     private fun graphics(j: JSONObject)=GraphicsOptions(j.getDouble("scale").toFloat(),j.getBoolean("fxaa"),j.getString("upscale"),j.getInt("fps"))

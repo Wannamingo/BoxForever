@@ -28,6 +28,15 @@ enum class GameSetting(val key: String) {
   VIDEO_1080I("1080i"),
   PAL60("pal60"),
   AV_PACK("av_pack"),
+  TOUCH_LIGHT_GUN("touch_light_gun"),
+}
+
+enum class GyroscopeMode(val id: String) {
+  OFF("off"), STEERING("steering"), AIMING("aiming");
+
+  companion object {
+    fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: OFF
+  }
 }
 
 /**
@@ -74,14 +83,49 @@ class GameOverrides(context: Context, val game: String) {
     putString(key(GameSetting.FPS_LIMIT), options.fpsLimit.toString())
   }
 
-  fun clear() = sp.edit { GameSetting.entries.forEach { remove(key(it)) } }
+  private val driverKey get() = "$game/$GPU_DRIVER_KEY"
+  var gpuDriver: String?
+    get() = sp.getString(driverKey, null)
+    set(value) = sp.edit(commit = true) {
+      if (value == null) remove(driverKey) else putString(driverKey, value)
+    }
 
-  val isEmpty: Boolean get() = GameSetting.entries.none { sp.contains(key(it)) }
+  private val gyroModeKey get() = "$game/$GYROSCOPE_MODE_KEY"
+  private val gyroSensitivityKey get() = "$game/$GYROSCOPE_SENSITIVITY_KEY"
+
+  var gyroscopeMode: GyroscopeMode
+    get() = GyroscopeMode.fromId(sp.getString(gyroModeKey, null))
+    set(value) = sp.edit(commit = true) {
+      if (value == GyroscopeMode.OFF) remove(gyroModeKey) else putString(gyroModeKey, value.id)
+    }
+
+  var gyroscopeSensitivity: Int
+    get() = sp.getString(gyroSensitivityKey, null)?.toIntOrNull()
+      ?.takeIf { it in GYROSCOPE_SENSITIVITIES } ?: 100
+    set(value) = sp.edit(commit = true) {
+      if (value == 100) remove(gyroSensitivityKey) else putString(gyroSensitivityKey, value.toString())
+    }
+
+  fun clear(includeOtherSettings: Boolean = true) = sp.edit(commit = true) {
+    GameSetting.entries.forEach { remove(key(it)) }
+    if (includeOtherSettings) {
+      remove(driverKey)
+      remove(gyroModeKey)
+      remove(gyroSensitivityKey)
+    }
+  }
+
+  val isEmpty: Boolean get() = !sp.contains(driverKey) && !sp.contains(gyroModeKey) &&
+    !sp.contains(gyroSensitivityKey) && GameSetting.entries.none { sp.contains(key(it)) }
 
   private fun key(setting: GameSetting) = "$game/${setting.key}"
 
   companion object {
     const val NAME = "per_game_settings"
+    const val GPU_DRIVER_KEY = "gpu_driver"
+    const val GYROSCOPE_MODE_KEY = "gyroscope_mode"
+    const val GYROSCOPE_SENSITIVITY_KEY = "gyroscope_sensitivity"
+    val GYROSCOPE_SENSITIVITIES = listOf(50, 75, 100, 125, 150, 200)
     private const val PATH = "path:"
 
     /**

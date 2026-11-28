@@ -33,8 +33,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 50
-    versionName = if (boxForeverBridge) "1.9.1" else "1.1.0"
+    versionCode = if (boxForeverBridge) 42 else 51
+    versionName = if (boxForeverBridge) "1.9.1" else "2.0.0"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
 
     ndk {

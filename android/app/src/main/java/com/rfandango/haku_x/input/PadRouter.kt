@@ -30,6 +30,7 @@ class PadRouter(
   private val context: Context,
   private val send: (player: Int, out: PadOut) -> Unit,
   private val rumbleOf: (player: Int) -> Int,
+  private val onLoupeStick: (x: Int, y: Int) -> Unit,
 ) {
   private var config = Controllers.load(context)
   private val states = HashMap<Int, PadState>()
@@ -38,6 +39,26 @@ class PadRouter(
   var assignment: Map<Int, Int> = emptyMap()
     private set
   private val out = PadOut()
+  private val loupeStick = LoupeStickCapture()
+
+  fun captureLoupe(deviceId: Int): Boolean {
+    val player = assignment[deviceId] ?: return false
+    val device = InputDevice.getDevice(deviceId) ?: return false
+    if (!loupeStick.capture(deviceId)) return false
+    publish(deviceId, player, states.getOrPut(deviceId) { PadState() }, profile(device))
+    return true
+  }
+
+  fun releaseLoupe(deviceId: Int) {
+    loupeStick.release(deviceId)
+  }
+
+  private fun publish(id: Int, player: Int, state: PadState, profile: PadProfile) {
+    state.compute(profile, out)
+    if (loupeStick.owns(id)) onLoupeStick(out.lx, out.ly)
+    if (loupeStick.blocks(id, out.lx, out.ly)) state.compute(profile, out, suppressLeftStick = true)
+    send(player, out)
+  }
 
   /** The configuration again (the settings or the menu changed it). */
   fun reload() {
@@ -53,13 +74,14 @@ class PadRouter(
     motors.clear()
     val ids = devices.map { it.id }.toSet()
     states.keys.retainAll(ids)
+    loupeStick.retain(assignment.keys)
     for (p in 0 until Controllers.PLAYERS) {
       if (p !in assignment.values) send(p, PadOut())
     }
     for ((id, p) in assignment) {
       val st = states[id] ?: continue
       val d = InputDevice.getDevice(id) ?: continue
-      send(p, st.compute(profile(d), out))
+      publish(id, p, st, profile(d))
     }
   }
 
@@ -82,7 +104,7 @@ class PadRouter(
     if (!bound && e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) return false     /* the menu's (the activity) */
     val st = states.getOrPut(d.id) { PadState() }
     if (st.onKey(e)) {
-      assignment[d.id]?.let { send(it, st.compute(p, out)) }
+      assignment[d.id]?.let { publish(d.id, it, st, p) }
     }
     return true
   }
@@ -94,7 +116,7 @@ class PadRouter(
     if (!Controllers.isGameController(d) || e.actionMasked != MotionEvent.ACTION_MOVE) return false
     val st = states.getOrPut(d.id) { PadState() }
     st.onMotion(e)
-    assignment[d.id]?.let { send(it, st.compute(profile(d), out)) }
+    assignment[d.id]?.let { publish(d.id, it, st, profile(d)) }
     return true
   }
 

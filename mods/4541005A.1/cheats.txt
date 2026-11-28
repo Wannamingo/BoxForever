@@ -1,0 +1,21 @@
+# Need for Speed Underground 2, Xbox NTSC-U executable.
+# The ETM guard identifies the executable; 0x405364 is the career bank balance.
+# Address reference: NFSU:2 (USA) +10 by dootdoo/Evox-T.
+# These rules update the balance in guest RAM.
+
+[Keep at least $50,000]
+note: Replenishes career cash below $50,000 while enabled. Turning it off stops replenishment and leaves the current balance.
+if32 0x10114 == 0x41724013
+  if32 0x405364 < 50000
+    w32 0x405364 50000
+  end
+end
+
+[Top up to $100,000]
+note: Raises career cash to $100,000 once if the balance is lower.
+once
+if32 0x10114 == 0x41724013
+  if32 0x405364 < 100000
+    w32 0x405364 100000
+  end
+end

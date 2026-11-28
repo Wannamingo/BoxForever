@@ -20,6 +20,7 @@ import java.util.zip.ZipFile
  * the name of its package beside it (PACKAGE_MARKER). An empty driverInstallDir: the system driver.
  */
 object GpuDriverHelper {
+  const val SYSTEM_DRIVER = "system"
   private const val TAG = "GpuDriverHelper"
   private const val META_JSON = "meta.json"
   /** In driverInstallDir: the file name of the package the driver came from. */
@@ -44,7 +45,13 @@ object GpuDriverHelper {
     "6bea07de12cf0ee325987525461d692a5cb738d322a69c7fcc906e4557a3ae35",
     UNIFIED_MARKER,
   )
-  private val bundles = listOf(maliSX2, unified)
+  private val unifiedIndexArena = BundledDriver(
+    "Unified-0.5.15-G52-Index-Arena.zip",
+    "hakux-bundled-unified-0.5.15-g52-index-arena.zip",
+    "0b20cf6d47684a1551d574c6b18a76d245fd2c1901ab9d43ae47292440d112ec",
+    "bundled:unified:0.5.15-g52-index-arena:07cd5f8d5970",
+  )
+  private val bundles = listOf(maliSX2, unified, unifiedIndexArena)
   private var bundledPrepared = false
 
   private lateinit var appContext: Context
@@ -111,8 +118,11 @@ object GpuDriverHelper {
   private fun bundleFor(file: File): BundledDriver? = bundles.firstOrNull { it.file.absolutePath == file.absolutePath }
 
   fun isBundledDriver(file: File): Boolean = bundleFor(file) != null
-  private fun packageId(file: File): String = bundleFor(file)?.marker ?: file.name
+  fun packageId(file: File): String = bundleFor(file)?.marker ?: file.name
   fun isBundledInUse(): Boolean = bundles.any { isInUse(it.file) }
+
+  fun validGameDriverId(id: String): Boolean = id == SYSTEM_DRIVER ||
+    (id.length <= 255 && id.matches(Regex("(?:[A-Za-z0-9._-]+\\.zip|bundled:[A-Za-z0-9:._-]+)")))
 
   private fun isAdreno(): Boolean = File("/dev/kgsl-3d0").exists()
 
@@ -282,10 +292,12 @@ object GpuDriverHelper {
    * The stored package put in use: unpacked beside the one in use, which it replaces only once it is
    * whole (a package that fails to unpack leaves the driver in use as it was).
    */
-  fun useDriver(driverZip: File): Boolean {
+  fun useDriver(driverZip: File): Boolean =
+    installDriver(driverZip, File(driverInstallDir), packageId(driverZip))
+
+  private fun installDriver(driverZip: File, installDir: File, marker: String): Boolean {
     val meta = readMetadata(driverZip) ?: return false
     if (packageError(driverZip, meta) != null) return false
-    val installDir = File(driverInstallDir)
     val newDir = File(installDir.parentFile, installDir.name + ".new")
     newDir.deleteRecursively()
     newDir.mkdirs()
@@ -307,7 +319,7 @@ object GpuDriverHelper {
           }
         }
       }
-      File(newDir, PACKAGE_MARKER).writeText(packageId(driverZip))
+      File(newDir, PACKAGE_MARKER).writeText(marker)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to extract driver", e)
       newDir.deleteRecursively()
@@ -354,9 +366,36 @@ object GpuDriverHelper {
 
   fun getInstalledDriverName(): String? = getActiveDriver()?.name
 
-  fun getInstalledDriverLibrary(): String? = getActiveDriver()
-    ?.takeIf(::canLoadDriver)
-    ?.libraryName
+  data class LaunchDriver(val directory: String, val library: String, val bundled: Boolean)
+
+  fun getGameDriver(id: String): DriverMetadata? {
+    if (id == SYSTEM_DRIVER || !validGameDriverId(id)) return null
+    val file = bundles.firstOrNull { it.marker == id }?.file
+      ?: id.takeIf { it.endsWith(".zip") && ':' !in it && it != "driver_tmp.zip" }
+        ?.let { File(driverStorageDir, it) }
+      ?: return null
+    return readMetadata(file)?.takeIf(::canLoadDriver)
+  }
+
+  @Synchronized
+  fun driverForGame(override: String?): LaunchDriver? {
+    if (override == null) {
+      val library = getActiveDriver()?.takeIf(::canLoadDriver)?.libraryName ?: return null
+      return LaunchDriver(driverInstallDir, library, isBundledInUse())
+    }
+    if (override == SYSTEM_DRIVER) return null
+    val meta = getGameDriver(override) ?: return null
+    val zip = File(checkNotNull(meta.path))
+    val library = checkNotNull(meta.libraryName)
+    val installDir = File(appContext.cacheDir, "game_gpu_driver")
+    // The native process has its own install directory. Updating the global choice
+    // in the main process must never replace a game's extracted driver.
+    val hash = runCatching { BundledDriverArchive.sha256(zip) }.getOrNull() ?: return null
+    val installedHash = runCatching { File(installDir, PACKAGE_MARKER).readText() }.getOrNull()
+    if ((installedHash != hash || !File(installDir, library).isFile) &&
+        !installDriver(zip, installDir, hash)) return null
+    return LaunchDriver(installDir.absolutePath + "/", library, isBundledDriver(zip))
+  }
 
   /**
    * The stored package is the driver in use: by the package name the install keeps, else (a driver

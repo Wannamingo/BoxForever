@@ -1,8 +1,8 @@
 # Building hakuX
 
 The BoxForever release uses `-PhakuxApplicationId=com.rfandango.haku_x.debug`
-and the same signing certificate as HakuX-Mali 1.9. This checkout builds
-BoxForever 1.0 (Android version code 43). Add `-PboxForeverBridge=true` to
+and the BoxForever release signing lineage. This checkout builds
+BoxForever 2.0.0 (Android version code 51). Add `-PboxForeverBridge=true` to
 build the transition release 1.9.1 (version code 42) for the legacy updater.
 
 The app (this directory) builds no native code itself: it packs the native
@@ -40,6 +40,7 @@ libraries in, then build the APK.
 | `SDL3` | release-3.4.18 |
 | `adrenotools` | 8fae8ce, with `tools/native/adrenotools-kgsl-context-priority.patch` applied (`git apply`): the KGSL draw context priority hook |
 | `root/subprojects/nv2a_vsh_cpu` | 561fe80 |
+| `libslirp` | 4.9.7 ([upstream source](https://gitlab.freedesktop.org/slirp/libslirp/-/tree/v4.9.7)), unmodified: the network's NAT (`native/net/nat.c`) |
 
 ## Steps
 
