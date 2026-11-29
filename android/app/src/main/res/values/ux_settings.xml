@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ux_more">More</string>
+  <string name="ux_basics">Basics</string>
+  <string name="ux_all_settings">All settings</string>
+  <string name="ux_details">Details</string>
+  <string name="ux_folder_count">Game folders: %1$d</string>
+  <string name="ux_slot_edit">Edit slot</string>
+  <string name="ux_slot_name">Slot name</string>
+  <string name="ux_slot_protect">Protect from changes</string>
+  <string name="ux_slot_protected">%1$s · Protected</string>
+  <string name="ux_slot_blocked">Turn off slot protection before replacing or deleting this state.</string>
+  <string name="ux_slot_skip_protected">%1$d protected slots will be kept.</string>
+  <string name="ux_media">Screenshots and clips</string>
+  <string name="ux_media_empty">No screenshots or clips saved for this game.</string>
+  <string name="ux_media_open">Open</string>
+  <string name="ux_media_share">Share</string>
+  <string name="ux_media_unavailable">This file is no longer available.</string>
+  <string name="ux_media_clip">Video clip</string>
+  <string name="ux_media_screen">Screenshot</string>
+  <string name="ux_loupe_search_path">Controls · Assign Select + button</string>
+  <string name="ux_clip_search_path">Pause · Video replay · Android 10 or later</string>
+  <string name="ux_gun_search_path">Game settings · Controls · Restart required</string>
+  <string name="ux_clip_command">Save the last 20 seconds in game</string>
+  <string name="ux_clip_closed">Start a game. Open Pause, then More, and enable video replay.</string>
+  <string name="ux_clip_enable_hint">Enable video replay now to start buffering your game.</string>
+  <string name="ux_overrides">Changed for this game</string>
+  <string name="ux_overrides_empty">This game has no overrides.</string>
+  <string name="ux_value_chosen">Chosen: %1$s</string>
+  <string name="ux_value_live">Now: %1$s</string>
+  <string name="ux_value_next">Next launch: %1$s</string>
+  <string name="ux_auto_source">Automatic performance: %1$s</string>
+  <string name="ux_scope_no_global">Default: %1$s</string>
+  <string name="ux_picture_preview">Adjust picture</string>
+  <string name="ux_picture_before">Hold for Before</string>
+  <string name="ux_picture_apply">Apply</string>
+  <string name="ux_picture_value">%1$s: %2$d%%</string>
+  <string name="ux_overlay_button_count">Visible buttons in the layout: %1$d</string>
+  <string name="ux_basics_help">The graphics profile sets resolution, anti-aliasing, scaling and the FPS limit. Aspect ratio changes how the frame fits the display. Open All settings for per-feature controls.</string>
+  <string name="library_source_offline">Storage unavailable</string>
+  <string name="library_source_offline_hint">Check the storage for this game, then refresh the library.</string>
+</resources>

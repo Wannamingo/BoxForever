@@ -1,5 +1,9 @@
 package com.rfandango.haku_x.ui.settings
 
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItem
@@ -23,6 +27,24 @@ internal fun IntSettingSlider(title: String, value: Int, range: IntRange, label:
     Slider(value = draft, onValueChange = { draft = it },
       onValueChangeFinished = { onChange(draft.roundToInt().coerceIn(range)) },
       valueRange = range.first.toFloat()..range.last.toFloat(), steps = ((range.last - range.first) / step - 1).coerceAtLeast(0),
-      modifier = Modifier.padding(horizontal = 24.dp).semantics { contentDescription = title })
+      modifier = Modifier.padding(horizontal = 24.dp).semantics { contentDescription = title }
+        .onPreviewKeyEvent { event ->
+          val direction = when (event.nativeKeyEvent.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            else -> 0
+          }
+          if (direction == 0) false
+          else {
+            if (event.type == KeyEventType.KeyDown) {
+              val next = (draft.roundToInt() + direction * step).coerceIn(range)
+              if (next != draft.roundToInt()) {
+                draft = next.toFloat()
+                onChange(next)
+              }
+            }
+            true
+          }
+        })
   }
 }

@@ -2,7 +2,7 @@
 
 The BoxForever release uses `-PhakuxApplicationId=com.rfandango.haku_x.debug`
 and the BoxForever release signing lineage. This checkout builds
-BoxForever 2.0.0 (Android version code 51). Add `-PboxForeverBridge=true` to
+BoxForever 2.1.0 (Android version code 52). Add `-PboxForeverBridge=true` to
 build the transition release 1.9.1 (version code 42) for the legacy updater.
 
 The app (this directory) builds no native code itself: it packs the native

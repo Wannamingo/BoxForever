@@ -295,7 +295,9 @@ fun HddScreen(onBack: () -> Unit, vm: HddViewModel = viewModel()) {
             trailingContent = {
               DeleteButton(onClick = {
                 confirm = Confirm(R.string.hdd_states_delete,
-                                  context.getString(R.string.hdd_states_delete_desc, names[id] ?: s.key)) { vm.delete(s.dir) }
+                                  context.getString(R.string.hdd_states_delete_desc, names[id] ?: s.key) +
+                                    if (s.protectedSlots == 0) "" else "\n" +
+                                      context.getString(R.string.ux_slot_skip_protected, s.protectedSlots)) { vm.delete(s.dir) }
               })
             },
           )

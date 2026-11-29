@@ -255,6 +255,15 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
     nc_present_set_framing(v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
 }
 
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetPicture(
+    JNIEnv *env, jclass cls, jintArray values)
+{
+    if (!values || (*env)->GetArrayLength(env, values) != 5) return;
+    jint v[5];
+    (*env)->GetIntArrayRegion(env, values, 0, 5, v);
+    if (!(*env)->ExceptionCheck(env)) nc_present_set_picture(v[0], v[1], v[2], v[3], v[4]);
+}
+
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetLoupe(
     JNIEnv *env, jclass cls, jboolean enabled, jint x, jint y)
 {
@@ -797,6 +806,8 @@ EXPORT int SDL_main(int argc, char *argv[])
             char tail;
             if (sscanf(argv[i] + 8, "%d,%d,%d,%d,%d%c", &b, &c, &s, &g, &sharpness, &tail) == 5) {
                 nc_present_set_picture(b, c, s, g, sharpness);
+                nc_log("hakuX-app", "picture: brightness %d%%, contrast %d%%, saturation %d%%, gamma %d%%, SGSR %d%%",
+                       b, c, s, g, sharpness);
             } else {
                 nc_log("hakuX-app", "invalid picture controls: keeping original output");
             }

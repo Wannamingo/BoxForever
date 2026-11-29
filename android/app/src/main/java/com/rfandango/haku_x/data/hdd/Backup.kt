@@ -159,10 +159,22 @@ object Backup {
       val i = info ?: throw IOException("not a hakuX backup")
       for ((d, t) in dirTimes.asReversed()) d.setLastModified(t)
 
-      swap(File(native, "hdd"), File(tmp, "hdd").apply { mkdirs() }) { old, cur ->
-        if (!i.caches) for (c in old.listFiles().orEmpty()) if (isCache(c.name)) c.renameTo(File(cur, c.name))
+      fun restoreDisk() {
+        swap(File(native, "hdd"), File(tmp, "hdd").apply { mkdirs() }) { old, cur ->
+          if (!i.caches) for (c in old.listFiles().orEmpty()) if (isCache(c.name)) c.renameTo(File(cur, c.name))
+        }
       }
-      if (i.states) swap(File(native, "states"), File(tmp, "states").apply { mkdirs() })
+      if (i.states) {
+        val states = File(native, "states")
+        com.rfandango.haku_x.data.SaveStateStore.locked(states) {
+          if (states.listFiles().orEmpty().any { it.isDirectory &&
+              com.rfandango.haku_x.data.SaveStateStore.protectedCount(it) > 0 }) {
+            throw IOException("The backup would replace protected save slots")
+          }
+          restoreDisk()
+          swap(states, File(tmp, "states").apply { mkdirs() })
+        }
+      } else restoreDisk()
     } finally {
       tmp.deleteRecursively()
     }

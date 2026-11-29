@@ -555,6 +555,12 @@ int hle_vk_init(void)
     vkGetPhysicalDeviceFormatProperties(v->phys, VK_FORMAT_R16G16_SSCALED, &fp);
     c->sscaled = fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT;
     caps_override(c);
+    /* RG476H: the stock r40p0 driver shows white holes in Psychonauts'
+     * foliage with EDS1. Use pipeline state and keep dynamic rendering. */
+    if (c->eds1 && hle_vk_psychonauts_stock_g57(v->phys, &v->props)) {
+        c->eds1 = false;
+        hle_log("hakuX-hle-back", "Psychonauts: using static EDS1 state on stock Mali-G57 r40p0");
+    }
     c->fbfetch = c->fbfetch && c->dyn_render;  /* local read is dynamic rendering's */
     c->cbc_any = c->cbc_any && c->cbc;
     if (!c->bindless) {                 /* the draw sets' arrays, by the push block's index */

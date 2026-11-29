@@ -89,7 +89,13 @@ enum {
     /* Select topology at pipeline creation on drivers that misrender strips
      * with vkCmdSetPrimitiveTopologyEXT. Chosen when the draw backend starts. */
     HLE_QUIRK_STATIC_PRIMITIVE_TOPOLOGY = 1u << 15,
+    /* Use the vertex bindings' pipeline strides without disabling other dynamic states. */
+    HLE_QUIRK_STATIC_VERTEX_STRIDE = 1u << 16,
+    HLE_QUIRK_OMIT_UNUSED_DEPTH = 1u << 17,
 };
+
+bool hle_vk_psychonauts_stock_g57(VkPhysicalDevice phys,
+                                   const VkPhysicalDeviceProperties *props);
 
 extern uint32_t g_hle_quirks;
 

@@ -55,6 +55,8 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
   val store = remember(key, game.uri) { SaveStateStore(context, key, game.uri.toString()) }
   var launch by remember { mutableStateOf(false) }
   var states by remember { mutableStateOf(false) }
+  var media by remember { mutableStateOf(false) }
+  if (media) GameMediaDialog(key) { media = false }
   var coverRevision by remember { mutableIntStateOf(0) }
   var resumeRevision by remember { mutableIntStateOf(0) }
   LifecycleResumeEffect(Unit) { resumeRevision++; onPauseOrDispose {} }
@@ -130,6 +132,7 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
         enabled = id != null && !busy) { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
       Section(stringResource(R.string.game_details_library))
       ActionItem(stringResource(R.string.ui_library_set_cover), null, null) { pickCover.launch(arrayOf("image/*")) }
+      ActionItem(stringResource(R.string.ux_media), null, null) { media = true }
       if (presentation.coverFile(game, disc).isFile) ActionItem(stringResource(R.string.ui_library_remove_cover), null, null) {
         scope.launch { withContext(Dispatchers.IO) { presentation.coverFile(game, disc).delete() }; coverRevision++ }
       }

@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 /** The UI owns the switch. One worker owns both codecs and the replay clock. */
 @Keep
-internal class GameVideoReplay(context: Context, private val gameSurface: () -> SurfaceView?) {
+internal class GameVideoReplay(context: Context, private val gameKey: String, private val gameSurface: () -> SurfaceView?) {
   private val app = context.applicationContext
   private val main = Handler(Looper.getMainLooper())
   private val thread = HandlerThread("BoxForever video replay").apply { start() }
@@ -358,6 +358,9 @@ internal class GameVideoReplay(context: Context, private val gameSurface: () -> 
         resolver.delete(uri, null, null)
         throw e
       }
+      runCatching {
+        com.rfandango.haku_x.data.GameMediaStore(app).use { it.add(gameKey, uri, "video/mp4") }
+      }.onFailure { android.util.Log.w(TAG, "Could not index replay", it) }
     } finally {
       tmp.delete()
     }

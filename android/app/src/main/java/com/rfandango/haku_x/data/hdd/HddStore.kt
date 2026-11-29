@@ -29,7 +29,7 @@ class HddStore(context: Context) {
 
   class Cache(val part: Int, val drive: String, val size: Long, val files: Int, val formatted: Boolean)
 
-  class States(val dir: File, val key: String, val slots: Int, val size: Long)
+  class States(val dir: File, val key: String, val slots: Int, val size: Long, val protectedSlots: Int)
 
   class Usage(val saves: Long, val titleData: Long, val system: Long, val caches: Long, val states: Long)
 
@@ -75,12 +75,15 @@ class HddStore(context: Context) {
 
   fun delete(dir: File) {
     require(dir.canonicalPath.startsWith(native.canonicalPath + File.separator)) { "outside the native core's storage" }
-    dir.deleteRecursively()
+    if (dir.canonicalFile.parentFile == states.canonicalFile) {
+      com.rfandango.haku_x.data.SaveStateStore.clearUnprotected(dir)
+    } else dir.deleteRecursively()
   }
 
   /** The savestates kept per game (SaveStateStore's folders). */
   fun states(): List<States> = (states.listFiles() ?: emptyArray()).filter { it.isDirectory }.map {
-    States(it, it.name, it.listFiles()?.count { f -> f.name.endsWith(".hxs") } ?: 0, sizeOf(it))
+    States(it, it.name, it.listFiles()?.count { f -> f.name.endsWith(".hxs") } ?: 0, sizeOf(it),
+      com.rfandango.haku_x.data.SaveStateStore.protectedCount(it))
   }.filter { it.slots > 0 || it.size > 0 }.sortedByDescending { it.size }
 
   /** Copies of the disk earlier test builds left beside the one in use (hdd-*): nothing reads them. */

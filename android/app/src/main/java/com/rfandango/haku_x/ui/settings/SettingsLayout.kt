@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -46,7 +47,8 @@ enum class SettingsCategory(val label: Int) {
   SYSTEM(R.string.ui_category_system), APP(R.string.ui_category_app),
 }
 
-data class SettingsEntry(val title: Int, val category: SettingsCategory, val aliases: String = "")
+data class SettingsEntry(val title: Int, val category: SettingsCategory, val aliases: String = "",
+                         val path: Int? = null)
 private data class SettingsJump(val title: Int, val generation: Int)
 private val LocalSettingsJump = staticCompositionLocalOf<SettingsJump?> { null }
 
@@ -63,6 +65,10 @@ fun SettingsLayout(
   otherScopeLabel: String? = null,
   onOtherScope: (() -> Unit)? = null,
   actions: @Composable RowScope.() -> Unit = {},
+  showBasics: Boolean = false,
+  onShowBasics: ((Boolean) -> Unit)? = null,
+  basics: @Composable (ColumnScope.() -> Unit)? = null,
+  onSearchNavigation: (() -> Unit)? = null,
   content: @Composable ColumnScope.(SettingsCategory) -> Unit,
 ) {
   var selected by rememberSaveable { mutableStateOf(categories.first().name) }
@@ -100,6 +106,7 @@ fun SettingsLayout(
       if (event.type != KeyEventType.KeyDown) false else when (event.nativeKeyEvent.keyCode) {
         KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> {
           val direction = if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
+          onShowBasics?.invoke(false)
           select(categories[(categories.indexOf(category) + direction + categories.size) % categories.size]); true
         }
         KeyEvent.KEYCODE_BUTTON_Y -> { toggleSearch(); true }
@@ -110,6 +117,9 @@ fun SettingsLayout(
       if (!searching) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(scopeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.padding(vertical = 12.dp))
+        if (!showBasics && onShowBasics != null) TextButton(onClick = { onShowBasics(true) }) {
+          Text(stringResource(R.string.ux_basics))
+        }
         if (onOtherScope != null && otherScopeLabel != null) TextButton(onClick = onOtherScope) { Text(otherScopeLabel) }
       }
       if (searching) OutlinedTextField(query, { query = it }, singleLine = true,
@@ -117,7 +127,7 @@ fun SettingsLayout(
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus() }),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus))
-      if (!searching) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (!searching && !showBasics) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (tab in categories) FilterChip(category == tab, onClick = { select(tab) }, label = { Text(stringResource(tab.label)) })
       }
       if (searching) {
@@ -125,14 +135,21 @@ fun SettingsLayout(
           if (matches.isEmpty()) item { Text(stringResource(R.string.ui_search_empty), Modifier.padding(16.dp)) }
           items(matches, key = { it.first.title }) { (entry, label) ->
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-              ListItem(headlineContent = { Text(label) }, supportingContent = { Text(stringResource(entry.category.label)) },
+              ListItem(headlineContent = { Text(label) }, supportingContent = {
+                Text(stringResource(entry.path ?: entry.category.label))
+              },
                 modifier = Modifier.clickable {
                   selected = entry.category.name; closeSearch()
+                  onShowBasics?.invoke(false)
+                  onSearchNavigation?.invoke()
                   generation++; jump = SettingsJump(entry.title, generation)
                 })
             }
           }
         }
+      } else if (showBasics && basics != null) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp), content = basics)
       } else key(category.name) {
         val scroll = scrollStates.getValue(category)
         CompositionLocalProvider(LocalSettingsJump provides jump) {
@@ -158,14 +175,29 @@ fun SettingsGroup(shown: Boolean, content: @Composable ColumnScope.() -> Unit) {
   }
 }
 
+// Search can be selected by touch, then activated with the gamepad's A button.
+internal fun Modifier.settingsActionFocus(focus: FocusRequester, activate: () -> Unit): Modifier =
+  focusProperties { canFocus = true }.focusRequester(focus).onPreviewKeyEvent { event ->
+    val key = event.nativeKeyEvent
+    if (key.keyCode != KeyEvent.KEYCODE_BUTTON_A) false else {
+      if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) activate()
+      true
+    }
+  }
+
 @Composable
-fun SettingsTarget(title: Int, content: @Composable () -> Unit) {
+fun SettingsTarget(title: Int, focusTarget: FocusRequester? = null, content: @Composable () -> Unit) {
   val jump = LocalSettingsJump.current
   val selected = jump?.title == title
   val requester = remember { BringIntoViewRequester() }
   val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
   LaunchedEffect(selected, jump?.generation, keyboardOpen) {
-    if (selected && !keyboardOpen) { withFrameNanos { }; requester.bringIntoView() }
+    if (selected && !keyboardOpen) {
+      withFrameNanos { }
+      val focused = focusTarget?.requestFocus() == true
+      requester.bringIntoView()
+      if (!focused) focusTarget?.requestFocus()
+    }
   }
   val shape = RoundedCornerShape(16.dp)
   Box(Modifier.fillMaxWidth().bringIntoViewRequester(requester).clip(shape)

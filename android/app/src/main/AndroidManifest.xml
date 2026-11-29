@@ -24,6 +24,21 @@
     android:supportsRtl="true"
     android:theme="@style/Theme.HakuX">
 
+    <provider
+      android:name=".data.GameSettingsProvider"
+      android:authorities="${applicationId}.game-settings"
+      android:exported="false" />
+
+    <provider
+      android:name="androidx.core.content.FileProvider"
+      android:authorities="${applicationId}.game-media"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/game_media_paths" />
+    </provider>
+
     <!-- The app's screens (Compose) and the entry for frontends' launches.
          singleTop: a frontend's launch while the library is open comes to
          it (onNewIntent); Android would otherwise only bring it forward

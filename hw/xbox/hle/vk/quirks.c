@@ -120,6 +120,27 @@ static bool g57_arm_r40(const HleDriver *d)
     return arm_release(d) == 40 && strstr(d->props.deviceName, "Mali-G57") != NULL;
 }
 
+static bool psychonauts_g57_stock_r40p0(const HleDriver *d)
+{
+    return g_hle.title.xbe.title_id == 0x4D4A0012u &&
+           g57_arm_r40(d) && !strncmp(d->drv.driverInfo, "v1.r40p0-", 9);
+}
+
+bool hle_vk_psychonauts_stock_g57(VkPhysicalDevice phys,
+                                   const VkPhysicalDeviceProperties *props)
+{
+    if (g_hle.title.xbe.title_id != 0x4D4A0012u || props->apiVersion < VK_API_VERSION_1_2) {
+        return false;
+    }
+    HleDriver d = {
+        .props = *props,
+        .drv = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES } };
+    VkPhysicalDeviceProperties2 p2 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &d.drv };
+    vkGetPhysicalDeviceProperties2(phys, &p2);
+    return psychonauts_g57_stock_r40p0(&d);
+}
+
 static bool arm_needs_counter_wait(const HleDriver *d)
 {
     const unsigned release = arm_release(d);
@@ -177,6 +198,8 @@ static const HleQuirk k_quirks[] = {
     { HLE_QUIRK_ROP_PASS_SPLIT, "rop_pass_split", malisx2_023 },
     /* The reported W-buffer hang was on G57 under the Arm r40 driver. */
     { HLE_QUIRK_NO_WBUF, "no_wbuf", g57_arm_r40 },
+    { HLE_QUIRK_STATIC_VERTEX_STRIDE, "static_vertex_stride", psychonauts_g57_stock_r40p0 },
+    { HLE_QUIRK_OMIT_UNUSED_DEPTH, "omit_unused_depth", psychonauts_g57_stock_r40p0 },
     /* Older Arm host waits can lose the device while the counter still works.
      * Also observed at Kung Fu Chaos startup on the stock RG476H Mali-G57 r40p0. */
     { HLE_QUIRK_NO_SEM_WAIT, "no_sem_wait", arm_needs_counter_wait },

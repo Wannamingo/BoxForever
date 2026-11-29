@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
@@ -62,9 +63,15 @@ class PauseMenu(private val context: Context, gameTitle: String?, actions: List<
         text = item.first; isAllCaps = false; textSize = 16f; gravity = Gravity.CENTER_VERTICAL or Gravity.START
         minHeight = dp(48); setPadding(dp(16), dp(8), dp(16), dp(8)); setTextColor(menuTextColor)
         background = background(if (dark) Color.rgb(30, 43, 32) else Color.rgb(230, 240, 228), if (index == 0) accent else Color.TRANSPARENT)
+        isFocusableInTouchMode = true
+        // Take focus on press so the normal Button click still runs on release.
+        setOnTouchListener { button, event ->
+          if (event.actionMasked == MotionEvent.ACTION_DOWN) button.requestFocus()
+          false
+        }
         setOnFocusChangeListener { _, focused ->
           background = background(if (focused) (if (dark) Color.rgb(48, 77, 35) else Color.rgb(201, 231, 184))
-            else if (dark) Color.rgb(30, 43, 32) else Color.rgb(230, 240, 228), if (focused || index == 0) accent else Color.TRANSPARENT)
+            else if (dark) Color.rgb(30, 43, 32) else Color.rgb(230, 240, 228), if (focused) accent else Color.TRANSPARENT)
         }
         setOnClickListener { onAction?.invoke(item.second) }
       }
@@ -75,7 +82,7 @@ class PauseMenu(private val context: Context, gameTitle: String?, actions: List<
     }
   }
 
-  fun attach(dialog: AlertDialog) {
+  fun attach(dialog: AlertDialog, back: (() -> Unit)? = null) {
     dialog.window?.apply {
       setBackgroundDrawableResource(android.R.color.transparent)
       setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
@@ -91,10 +98,19 @@ class PauseMenu(private val context: Context, gameTitle: String?, actions: List<
           }
           true
         }
-        KeyEvent.KEYCODE_BUTTON_B -> { if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.dismiss(); true }
+        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            back?.invoke()
+            dialog.dismiss()
+          }
+          true
+        }
         else -> false
       }
     }
-    buttons.firstOrNull()?.requestFocus()
+    buttons.firstOrNull()?.let { first ->
+      first.requestFocus()
+      first.post { if (dialog.isShowing && dialog.currentFocus !in buttons) first.requestFocus() }
+    }
   }
 }

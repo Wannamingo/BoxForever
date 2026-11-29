@@ -101,6 +101,8 @@ void nc_present_set_framing(int left, int right, int top, int bottom, int zoom, 
 
 /* One atomic snapshot for the present key and the sampling rectangle. */
 static uint64_t g_loupe;
+static uint64_t g_picture_request;
+static uint64_t g_picture_applied; /* presentation thread */
 #define LOUPE_ACTIVE (1ull << 32)
 
 void nc_present_set_loupe(bool enabled, int x, int y)
@@ -158,9 +160,12 @@ void nc_present_set_upscale(int mode)
 
 void nc_present_set_picture(int brightness, int contrast, int saturation, int gamma, int sharpness)
 {
-    hle_present_set_picture(brightness, contrast, saturation, gamma, sharpness);
-    nc_log("hakuX-app", "picture: brightness %d%%, contrast %d%%, saturation %d%%, gamma %d%%, SGSR %d%%",
-           brightness, contrast, saturation, gamma, sharpness);
+    const uint64_t values = (uint64_t)(uint8_t)brightness
+                          | (uint64_t)(uint8_t)contrast << 8
+                          | (uint64_t)(uint8_t)saturation << 16
+                          | (uint64_t)(uint8_t)gamma << 24
+                          | (uint64_t)(uint8_t)sharpness << 32;
+    __atomic_store_n(&g_picture_request, values, __ATOMIC_RELEASE);
 }
 
 void nc_present_set_aspect(NcAspect mode)
@@ -307,8 +312,14 @@ bool nc_present_frame(struct ANativeWindow *win)
     const int upscale = g_dbg.upscale < 0 ? g_upscale : g_dbg.upscale;
     const int shader = hle_present_shader_mode();
     const uint64_t loupe = __atomic_load_n(&g_loupe, __ATOMIC_RELAXED);
+    const uint64_t picture = __atomic_load_n(&g_picture_request, __ATOMIC_ACQUIRE);
+    if (picture != g_picture_applied) {
+        hle_present_set_picture((uint8_t)picture, (uint8_t)(picture >> 8), (uint8_t)(picture >> 16),
+                                (uint8_t)(picture >> 24), (uint8_t)(picture >> 32));
+        g_picture_applied = picture;
+    }
     /* what places and filters the frame, beside it and the window */
-    const uint64_t key = (loupe * 0xd6e8feb86659fd93ull) ^ ((uint64_t)hle_present_shader_generation()*0x9e3779b97f4a7c15ull) ^ ((uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
+    const uint64_t key = (picture * 0xa0761d6478bd642full) ^ (loupe * 0xd6e8feb86659fd93ull) ^ ((uint64_t)hle_present_shader_generation()*0x9e3779b97f4a7c15ull) ^ ((uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
                          (uint64_t)g_widescreen << 5 | (uint64_t)(uint32_t)g_aspect << 8 | (uint64_t)shader << 12 |
                          (uint64_t)g_movie_w<<24 | (uint64_t)g_movie_h<<40);
     if (shader != 4 && hle_present_unchanged(win, key)) {

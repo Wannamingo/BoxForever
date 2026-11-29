@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,6 +60,8 @@ fun LoadStatesDialog(
   val context = LocalContext.current
   var slots by remember { mutableStateOf(store.saved()) }
   var deleting by remember { mutableStateOf<Int?>(null) }
+  var editing by remember { mutableStateOf<Int?>(null) }
+  var revision by remember { mutableStateOf(0) }
   val format = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
   val shown = rememberFocusOnShow()
 
@@ -82,14 +85,23 @@ fun LoadStatesDialog(
             ) {
               Thumbnail(store, slot)
               Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(SaveStateStore.label(context, slot), style = MaterialTheme.typography.titleSmall)
+                val meta = remember(slot, revision) { store.metadata(slot) }
+                Text(meta.label(context, slot), style = MaterialTheme.typography.titleSmall)
                 Text(
                   format.format(Date(store.state(slot).lastModified())),
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-              DeleteButton(onClick = { deleting = slot })
+              if (slot in 1..SaveStateStore.SLOTS) {
+                androidx.compose.material3.IconButton(onClick = { editing = slot }) {
+                  androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Default.Edit,
+                    stringResource(R.string.ux_slot_edit),
+                  )
+                }
+              }
+              if (!remember(slot, revision) { store.metadata(slot).isProtected }) DeleteButton(onClick = { deleting = slot })
             }
           }
         }
@@ -99,14 +111,42 @@ fun LoadStatesDialog(
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
   )
 
+  editing?.let { slot ->
+    val metadata = remember(slot) { store.metadata(slot) }
+    var name by remember(slot) { mutableStateOf(metadata.name) }
+    var protect by remember(slot) { mutableStateOf(metadata.isProtected) }
+    AlertDialog(
+      onDismissRequest = { editing = null },
+      title = { Text(stringResource(R.string.ux_slot_edit)) },
+      text = {
+        Column {
+          androidx.compose.material3.OutlinedTextField(name, { name = it.take(80) },
+            label = { Text(stringResource(R.string.ux_slot_name)) }, singleLine = true)
+          com.rfandango.haku_x.ui.common.SwitchItem(
+            title = stringResource(R.string.ux_slot_protect), summary = "", checked = protect,
+            onChange = { protect = it },
+          )
+        }
+      },
+      confirmButton = { TextButton(onClick = {
+        if (runCatching { store.setMetadata(slot, name, protect) }.getOrDefault(false)) revision++
+        else android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_SHORT).show()
+        editing = null
+      }) { Text(stringResource(android.R.string.ok)) } },
+      dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(android.R.string.cancel)) } },
+    )
+  }
   deleting?.let { slot ->
     ConfirmDialog(
       title = stringResource(R.string.state_delete_title),
       text = stringResource(R.string.state_delete_message, slot),
       confirm = stringResource(R.string.common_delete),
       onConfirm = {
-        store.delete(slot)
+        if (!store.delete(slot)) {
+          android.widget.Toast.makeText(context, R.string.ux_slot_blocked, android.widget.Toast.LENGTH_SHORT).show()
+        }
         slots = store.saved()
+        revision++
         deleting = null
       },
       onDismiss = { deleting = null },

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ux_more">Ещё</string>
+  <string name="ux_basics">Основные</string>
+  <string name="ux_all_settings">Все настройки</string>
+  <string name="ux_details">Подробнее</string>
+  <string name="ux_folder_count">Папок с играми: %1$d</string>
+  <string name="ux_slot_edit">Настроить слот</string>
+  <string name="ux_slot_name">Имя слота</string>
+  <string name="ux_slot_protect">Защитить от изменений</string>
+  <string name="ux_slot_protected">%1$s · Защищён</string>
+  <string name="ux_slot_blocked">Снимите защиту слота, прежде чем перезаписывать или удалять сохранение.</string>
+  <string name="ux_slot_skip_protected">Защищённые слоты будут сохранены: %1$d.</string>
+  <string name="ux_media">Снимки и клипы</string>
+  <string name="ux_media_empty">Для этой игры ещё нет снимков и клипов.</string>
+  <string name="ux_media_open">Открыть</string>
+  <string name="ux_media_share">Поделиться</string>
+  <string name="ux_media_unavailable">Этот файл больше недоступен.</string>
+  <string name="ux_media_clip">Видеоклип</string>
+  <string name="ux_media_screen">Снимок экрана</string>
+  <string name="ux_loupe_search_path">Управление · Назначить Select + кнопка</string>
+  <string name="ux_clip_search_path">Пауза · Видеоповторы · Android 10 или новее</string>
+  <string name="ux_gun_search_path">Настройки игры · Управление · Нужен перезапуск</string>
+  <string name="ux_clip_command">Сохранить последние 20 секунд в игре</string>
+  <string name="ux_clip_closed">Запустите игру. Откройте «Пауза → Ещё» и включите видеоповторы.</string>
+  <string name="ux_clip_enable_hint">Включите видеоповторы, чтобы начать запись игрового видео.</string>
+  <string name="ux_overrides">Изменено для этой игры</string>
+  <string name="ux_overrides_empty">Для этой игры нет переопределений.</string>
+  <string name="ux_value_chosen">Выбрано: %1$s</string>
+  <string name="ux_value_live">Сейчас: %1$s</string>
+  <string name="ux_value_next">При следующем запуске: %1$s</string>
+  <string name="ux_auto_source">Автоматический подбор: %1$s</string>
+  <string name="ux_scope_no_global">По умолчанию: %1$s</string>
+  <string name="ux_picture_preview">Настроить изображение</string>
+  <string name="ux_picture_before">Удерживайте для «До»</string>
+  <string name="ux_picture_apply">Применить</string>
+  <string name="ux_picture_value">%1$s: %2$d%%</string>
+  <string name="ux_overlay_button_count">Видимых кнопок в раскладке: %1$d</string>
+  <string name="ux_basics_help">Профиль определяет разрешение, сглаживание, фильтр и лимит FPS. Пропорции задают размещение кадра на экране. Отдельные параметры доступны во всех настройках.</string>
+  <string name="library_source_offline">Накопитель недоступен</string>
+  <string name="library_source_offline_hint">Проверьте накопитель с этой игрой и обновите библиотеку.</string>
+</resources>

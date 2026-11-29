@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.rfandango.haku_x.R
@@ -67,7 +68,12 @@ internal val ExperienceIndex = ExperienceSetting.entries.filter { it != Experien
   SettingsEntry(experienceLabel(it), experienceCategory(it), it.key.replace('_', ' ') +
     if (it in PostShaders.allFields) " shader mask crt lcd oled pixels scanline glow blur curvature шейдер маска пиксели строки свечение размытие выпуклость" else "")
 } + listOf(SettingsEntry(R.string.exp_hotkeys, SettingsCategory.CONTROLS, "hotkey shortcut screenshot quick save сочетания снимок быстрое сохранение"),
-  SettingsEntry(R.string.exp_profiles, SettingsCategory.APP, "profile export import copy профиль экспорт импорт копировать"))
+  SettingsEntry(R.string.exp_profiles, SettingsCategory.APP, "profile export import copy профиль экспорт импорт копировать"),
+  SettingsEntry(R.string.exp_key_loupe, SettingsCategory.CONTROLS, "loupe zoom magnifier лупа увеличение кнопка",
+    R.string.ux_loupe_search_path),
+  SettingsEntry(R.string.replay_save, SettingsCategory.CONTROLS, "video replay clip shortcut клип видеоповтор сочетание",
+    R.string.ux_loupe_search_path),
+  replayCommandEntry)
 
 @Composable
 internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, gameKey: String? = null, autoOnly: Boolean = false) {
@@ -250,10 +256,17 @@ private fun shortcutLabel(code: Int): String {
     SettingsTarget(R.string.exp_hotkeys) {
       Column { Section(stringResource(R.string.exp_hotkeys)); Hint(stringResource(R.string.exp_hotkeys_desc)) }
     }
-    for (action in HotkeyAction.entries) ListItem(headlineContent = { Text(stringResource(hotkeyLabel(action))) },
-      supportingContent = { Text(if (bindings[action] == null || bindings[action] == 0) stringResource(R.string.exp_unassigned)
-        else shortcutLabel(bindings.getValue(action))) },
-      modifier = Modifier.clickable { editing = action })
+    for (action in HotkeyAction.entries) {
+      val focus = remember(action) { FocusRequester() }
+      val edit = { editing = action }
+      SettingsTarget(hotkeyLabel(action), focus) {
+        ListItem(headlineContent = { Text(stringResource(hotkeyLabel(action))) },
+          supportingContent = { Text(if (bindings[action] == null || bindings[action] == 0) stringResource(R.string.exp_unassigned)
+            else shortcutLabel(bindings.getValue(action))) },
+          modifier = Modifier.settingsActionFocus(focus, edit).clickable(onClick = edit))
+      }
+    }
+    ReplaySearchRow()
   }
   editing?.let { action -> ChoiceDialog(title = stringResource(hotkeyLabel(action)),
     options = listOf(0 to stringResource(R.string.exp_unassigned)) + ExperienceStore.HOTKEY_KEYS.map {

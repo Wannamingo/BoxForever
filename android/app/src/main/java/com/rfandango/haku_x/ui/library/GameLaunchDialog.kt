@@ -47,6 +47,7 @@ internal fun GameLaunchDialog(
   onLaunch: (Game) -> Unit,
   onLoadState: (Game, SaveStateStore, Int) -> Unit,
   onDismiss: () -> Unit,
+  resolveDisc: (suspend (Game) -> DiscInfo?)? = null,
 ) {
   val context = LocalContext.current
   val configuration = LocalConfiguration.current
@@ -60,7 +61,9 @@ internal fun GameLaunchDialog(
   LaunchedEffect(game.uri, key) {
     val result = withContext(Dispatchers.IO) {
       runCatching {
-        val states = SaveStateStore(context, key, game.uri.toString())
+        val identified = disc ?: resolveDisc?.invoke(game)
+        val matchedKey = GameOverrides.gameKey(identified?.titleId ?: 0L, identified?.version ?: 0L, game.relativePath)
+        val states = SaveStateStore(context, matchedKey, game.uri.toString())
         states to states.latest()
       }
     }
@@ -91,7 +94,7 @@ internal fun GameLaunchDialog(
             val locale = configuration.locales[0]
             val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale).format(Date(saved.modifiedAt))
             Text(
-              stringResource(R.string.library_launch_last_detail, SaveStateStore.label(context, saved.slot), date),
+              stringResource(R.string.library_launch_last_detail, saved.metadata.label(context, saved.slot), date),
               style = MaterialTheme.typography.bodySmall,
             )
           }

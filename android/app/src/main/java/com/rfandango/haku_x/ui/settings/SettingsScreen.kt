@@ -76,6 +76,14 @@ fun SettingsScreen(
   val previous by produceState(false) { value = withContext(Dispatchers.IO) { PreviousVersion(context).find() != null } }
   val scope = rememberCoroutineScope()
 
+  var showBasics by remember { mutableStateOf(prefs.showBasicSettings) }
+  var showBasicsHelp by remember { mutableStateOf(false) }
+  var layoutRevision by remember { mutableIntStateOf(0) }
+  androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+    layoutRevision++
+    onPauseOrDispose {}
+  }
+  val sound = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
   var folders by remember { mutableStateOf(prefs.gamesFolders) }
   var replacing by remember { mutableStateOf<Uri?>(null) }     /* the folder a pick replaces; null: adds */
   var removing by remember { mutableStateOf<Uri?>(null) }
@@ -143,11 +151,55 @@ fun SettingsScreen(
       }
     }
   }
+  fun selectBasics(value: Boolean) {
+    prefs.showBasicSettings = value
+    showBasics = value
+  }
+  fun applyProfile(profile: com.rfandango.haku_x.data.GraphicsProfile) {
+    prefs.applyGraphicsProfile(profile)
+    scale = prefs.renderScale
+    fxaa = prefs.fxaa
+    upscale = prefs.upscaleFilter
+    frameRateLimit = prefs.frameRateLimit
+  }
   SettingsLayout(
     title = stringResource(R.string.settings_title), onBack = onBack, snackbar = snackbar,
     entries = GlobalSettingsIndex,
     otherScopeLabel = stringResource(R.string.ui_scope_game), onOtherScope = onGameSettings,
     actions = { RestartGameAction() },
+    showBasics = showBasics,
+    onShowBasics = ::selectBasics,
+    basics = {
+      Section(stringResource(R.string.ux_basics))
+      GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
+        compact = true, onApply = ::applyProfile)
+      ListItem(headlineContent = { Text(stringResource(R.string.settings_aspect)) },
+        supportingContent = { Text(stringResource(aspectLabel(aspect))) },
+        modifier = Modifier.clickable { aspectDialog = true })
+      val volumeField = com.rfandango.haku_x.data.ExperienceSetting.VOLUME
+      var volume by remember { mutableIntStateOf(sound.effective()[volumeField]) }
+      IntSettingSlider(stringResource(experienceLabel(volumeField)), volume, 0..100, { "$it%" }, step = 5) {
+        runCatching { sound.set(volumeField, it) }.onSuccess { _ -> volume = it }
+          .onFailure { snackbar.notify(scope, context.getString(R.string.extra_save_failed)) }
+      }
+      val visibleButtons by produceState<Int?>(null, layoutRevision) {
+        value = withContext(Dispatchers.IO) {
+          val metrics = context.resources.displayMetrics
+          com.rfandango.haku_x.overlay.OverlayStore.load(context, metrics.widthPixels.toFloat(),
+            metrics.heightPixels.toFloat()).controls.values.count { it.visible }
+        }
+      }
+      ListItem(headlineContent = { Text(stringResource(R.string.settings_overlay)) },
+        supportingContent = { Text(visibleButtons?.let { stringResource(R.string.ux_overlay_button_count, it) }
+          ?: stringResource(R.string.settings_overlay_desc)) },
+        modifier = Modifier.clickable(onClick = onEditControls))
+      ListItem(headlineContent = { Text(stringResource(R.string.settings_section_games)) },
+        supportingContent = { Text(if (folders.isEmpty()) stringResource(R.string.ux_folder_count, 0)
+          else folders.joinToString("\n") { Storage.folderLabel(context, it) }) },
+        modifier = Modifier.clickable { replacing = null; pickFolder.launch(folders.lastOrNull()) })
+      androidx.compose.material3.Button(onClick = { selectBasics(false) }) { Text(stringResource(R.string.ux_all_settings)) }
+      androidx.compose.material3.TextButton(onClick = { showBasicsHelp = true }) { Text(stringResource(R.string.ux_details)) }
+    },
   ) { category ->
     if (category == SettingsCategory.GRAPHICS) Hint(stringResource(R.string.game_restart_graphics_hint))
     if (category == SettingsCategory.DISPLAY) Hint(stringResource(R.string.game_restart_fps_hint))
@@ -386,10 +438,8 @@ fun SettingsScreen(
     }
     SettingsGroup(category == SettingsCategory.GRAPHICS) {
       Section(stringResource(R.string.settings_section_graphics))
-      GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit)) { profile ->
-        prefs.applyGraphicsProfile(profile)
-        scale = prefs.renderScale; fxaa = prefs.fxaa; upscale = prefs.upscaleFilter; frameRateLimit = prefs.frameRateLimit
-      }
+      GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
+        onApply = ::applyProfile)
       SettingsTarget(R.string.settings_scale) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_scale)) },
@@ -515,6 +565,14 @@ fun SettingsScreen(
     ExperienceSettingsSection(category)
   }
 
+  if (showBasicsHelp) androidx.compose.material3.AlertDialog(
+    onDismissRequest = { showBasicsHelp = false },
+    title = { Text(stringResource(R.string.ux_basics)) },
+    text = { Text(stringResource(R.string.ux_basics_help)) },
+    confirmButton = { androidx.compose.material3.TextButton(onClick = { showBasicsHelp = false }) {
+      Text(stringResource(android.R.string.ok))
+    } },
+  )
   if (uiLanguageDialog) {
     ChoiceDialog(
       title = stringResource(R.string.ui_app_language),

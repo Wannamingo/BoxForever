@@ -6,9 +6,18 @@
 
 BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based on hakuX. The app requires an ARM64 device running Android 9 or later. [Upstream hakuX](https://github.com/rfandango/hakuX)
 
-**[Download APK 2.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk)** · [Release and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.0.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 2.1.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.1.0/BoxForever-2.1.0-release.apk)** · [Release and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.1.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-## What's new in BoxForever 2.0.0
+## What's new in BoxForever 2.1.0
+
+- Browse, search, and launch games while the library is scanning.
+- Find common actions on the first pause screen and common settings in Basics. Search goes directly to supported actions, and the per-game screen distinguishes applied changes from those awaiting a restart.
+- Name and protect manual save-state slots, open screenshots and clips from game details, and compare gamma and contrast on a paused frame.
+- Fixes *Psychonauts* rendering in the tested scenes on the stock Mali-G57 r40p0 driver.
+
+[Full 2.1.0 release notes](releases/2.1.0.md#english)
+
+## Features introduced in BoxForever 2.0.0
 
 - **CCI on microSD.** Open single-file and split images directly.
 - **Video replay and magnifier.** Save the last 20 seconds as a 720p/30 MP4 with game audio. Hold Select + R3 to zoom in 2× and pan with the left stick.
@@ -33,7 +42,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 2.0.0 source is available under the `boxforever-v2.0.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
+The 2.1.0 source is available under the `boxforever-v2.1.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
 
 ## License and credits
 

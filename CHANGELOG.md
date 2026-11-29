@@ -1,5 +1,13 @@
 # Changelog
 
+## BoxForever 2.1.0
+
+Keeps the library usable while scanning, adds a shorter pause menu and a Basics
+screen, expands per-game settings and action search, and adds protected save slots,
+on-frame picture previews, and per-game media. Includes Psychonauts graphics fixes.
+
+[Release notes in Russian and English](releases/2.1.0.md)
+
 ## BoxForever 2.0.0
 
 Adds CCI, video replay, an in-game magnifier, mod conflict selection, per-game drivers,

@@ -37,6 +37,10 @@ class AppPrefs(context: Context) {
       gamesFolders = listOfNotNull(value) + gamesFolders.drop(1)
     }
 
+  var showBasicSettings: Boolean
+    get() = sp.getBoolean("show_basic_settings", true)
+    set(value) = sp.edit { putBoolean("show_basic_settings", value) }
+
   var setupComplete: Boolean
     get() = sp.getBoolean(KEY_SETUP_COMPLETE, false)
     set(value) = sp.edit { putBoolean(KEY_SETUP_COMPLETE, value) }

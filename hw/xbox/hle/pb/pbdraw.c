@@ -3468,6 +3468,22 @@ static void draw_arrays(void)
 /* The draw gathered since SET_BEGIN_END. */
 static void draw(void)
 {
+    /* An empty linear surface clip covers no pixels. sync_rt() can leave
+     * the previous target and viewport bound when the new clip is empty.
+     * Psychonauts temporarily sets a zero-height clip when compositing its
+     * scene. Rasterizing that draw overwrites the texture it is sampling. */
+    const bool swizzled = ((R(NV097_SET_SURFACE_FORMAT) >> 8) & 0xF) == 2;
+    const uint32_t clip_x = R(NV097_SET_SURFACE_CLIP_HORIZONTAL);
+    const uint32_t clip_y = R(NV097_SET_SURFACE_CLIP_VERTICAL);
+    if (!swizzled && (!(clip_x >> 16) || !(clip_y >> 16))) {
+        static unsigned logged;
+        if (logged < 4) {
+            logged++;
+            hle_log("hakuX-hle-pb", "draw clipped by an empty linear surface (clip %08x %08x)",
+                    clip_x, clip_y);
+        }
+        return;
+    }
     sync_rt();
     if (!g_pd.rt && !g_pd.ds) {
         skip(SK_DRAW_NO_TARGET);

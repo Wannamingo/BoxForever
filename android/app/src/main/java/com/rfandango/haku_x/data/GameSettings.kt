@@ -75,6 +75,11 @@ class GameOverrides(context: Context, val game: String) {
     if (value == null) remove(key(setting)) else putString(key(setting), value)
   }
 
+  internal fun setPicturePreview(contrast: Int, gamma: Int): Boolean = sp.edit()
+    .putString(key(GameSetting.CONTRAST), PictureControl.CONTRAST.sanitize(contrast).toString())
+    .putString(key(GameSetting.GAMMA), PictureControl.GAMMA.sanitize(gamma).toString())
+    .commit()
+
   fun applyGraphicsProfile(profile: GraphicsProfile) = sp.edit {
     val options = profile.options
     putString(key(GameSetting.RENDER_SCALE), RenderScale.format(options.scale))

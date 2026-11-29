@@ -15,6 +15,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.rfandango.haku_x.GpuDriverHelper
@@ -91,6 +94,19 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
   var editing by remember { mutableStateOf<Overridable?>(null) }
   var driverChoice by remember(gameKey) { mutableStateOf(overrides.gpuDriver) }
   var resetting by remember { mutableStateOf(false) }
+  var changedOnly by remember(gameKey) { mutableStateOf(false) }
+  var activeGame by remember(gameKey) { mutableStateOf(false) }
+  val session by produceState<com.rfandango.haku_x.data.ActiveGameSettings.Session?>(null, gameKey) {
+    val store = com.rfandango.haku_x.data.ActiveGameSettings(context)
+    while (true) {
+      val (active, confirmed) = withContext(Dispatchers.IO) {
+        (com.rfandango.haku_x.data.CalibrationStore.activeGame(context) == gameKey) to store.read(gameKey)
+      }
+      activeGame = active
+      value = confirmed
+      kotlinx.coroutines.delay(700)
+    }
+  }
   var experienceRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
   fun category(section: Int) = when (section) {
     R.string.settings_section_display -> SettingsCategory.DISPLAY
@@ -105,7 +121,9 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     entries = SECTIONS.flatMap { (section, items) -> items.map { item ->
       SettingsEntry(item.title, category(section), GlobalSettingsIndex.firstOrNull { it.title == item.title }?.aliases.orEmpty())
     } } + listOf(
-      SettingsEntry(R.string.game_light_gun, SettingsCategory.CONTROLS, "light gun touchscreen"),
+      SettingsEntry(R.string.game_light_gun, SettingsCategory.CONTROLS,
+        "light gun touchscreen aim reticle прицел оружие световой пистолет", R.string.ux_gun_search_path),
+      replayCommandEntry,
       SettingsEntry(R.string.game_gyro_mode, SettingsCategory.CONTROLS, "gyro motion tilt steering aiming"),
       SettingsEntry(R.string.game_gyro_sensitivity, SettingsCategory.CONTROLS),
     ) + GlobalSettingsIndex.filter { it.title in listOf(R.string.extra_profile, R.string.settings_gpu_driver_title) ||
@@ -119,10 +137,70 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     otherScopeLabel = stringResource(R.string.ui_scope_global), onOtherScope = onOpenGlobal,
     actions = {
       RestartGameAction(gameKey)
+      TextButton(onClick = { changedOnly = !changedOnly }) {
+        Text(stringResource(if (changedOnly) R.string.ux_all_settings else R.string.ux_overrides))
+      }
       TextButton(
         onClick = { resetting = true },
         enabled = true,
       ) { Text(stringResource(R.string.game_settings_reset)) }
+    },
+    showBasics = changedOnly,
+    onSearchNavigation = { changedOnly = false },
+    basics = {
+      val experience = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
+      val ownExperience = remember(experienceRevision) { experience.own(gameKey) }
+      val sharedExperience = remember(experienceRevision) { experience.effective() }
+      val options = SECTIONS.flatMap { it.second }
+      val ownValues = values.filterValues { it != null }
+      val gyroMode = overrides.gyroscopeMode
+      val gyroSensitivity = overrides.gyroscopeSensitivity
+      Section(stringResource(R.string.ux_overrides))
+      if (!activeGame) Hint(stringResource(R.string.settings_applies_next_start))
+      if (ownValues.isEmpty() && driverChoice == null && ownExperience.isEmpty() &&
+          gyroMode == GyroscopeMode.OFF && gyroSensitivity == 100) Hint(stringResource(R.string.ux_overrides_empty))
+
+      driverChoice?.let { chosen ->
+        GpuDriverHelper.init(context)
+        val selectedDriver = GpuDriverHelper.getGameDriver(chosen)
+        val useSystem = stringResource(R.string.settings_gpu_driver_system)
+        val shown = if (chosen == GpuDriverHelper.SYSTEM_DRIVER) useSystem else selectedDriver?.name ?: chosen
+        val shared = GpuDriverHelper.getActiveDriver()?.name ?: useSystem
+        val live = session?.driver
+        val selectedLibrary = selectedDriver?.libraryName ?: GpuDriverHelper.SYSTEM_DRIVER.takeIf { chosen == it }
+        OverrideSummary(stringResource(R.string.settings_gpu_driver_title), shown, shared,
+          live?.let { if (it == GpuDriverHelper.SYSTEM_DRIVER) useSystem else if (it == selectedLibrary) shown else it },
+          live != null && selectedLibrary != live)
+      }
+      for ((field, chosen) in ownValues) {
+        if (chosen == null) continue
+        val item = options.firstOrNull { it.setting == field }
+        val control = PictureControl.entries.firstOrNull { it.setting == field }
+        val live = session?.values?.get(field.key)
+        if (item != null) {
+          val automatic = session?.automatic == true &&
+            field in setOf(GameSetting.RENDER_SCALE, GameSetting.FPS_LIMIT, GameSetting.FXAA, GameSetting.UPSCALE)
+          OverrideSummary(stringResource(item.title), item.label(chosen), item.label(item.global(prefs)),
+            live?.let { item.label(it) }, live != null && live != chosen, automatic)
+        } else if (control != null) {
+          OverrideSummary(stringResource(pictureLabel(control)), "$chosen%", "${prefs.picture(control)}%",
+            live?.let { "$it%" }, live != null && live != chosen)
+        } else if (field == GameSetting.TOUCH_LIGHT_GUN) {
+          OverrideSummary(stringResource(R.string.game_light_gun), onOff(chosen), onOff("false"),
+            live?.let { onOff(it) }, live != null && live != chosen)
+        }
+      }
+      if (gyroMode != GyroscopeMode.OFF) OverrideSummary(
+        stringResource(R.string.game_gyro_mode), stringResource(gyroscopeModeLabel(gyroMode)),
+        stringResource(gyroscopeModeLabel(GyroscopeMode.OFF)), null, false,
+      )
+      if (gyroSensitivity != 100) OverrideSummary(
+        stringResource(R.string.game_gyro_sensitivity), "$gyroSensitivity%", "100%", null, false,
+      )
+      for ((setting, choice) in ownExperience) OverrideSummary(
+        stringResource(experienceLabel(setting)), experienceValue(setting, choice),
+        experienceValue(setting, sharedExperience[setting]), null, false,
+      )
     },
   ) { selected ->
     if (selected == SettingsCategory.GRAPHICS) androidx.compose.runtime.key(experienceRevision) {
@@ -133,17 +211,22 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     if (selected == SettingsCategory.DISPLAY) Hint(stringResource(R.string.game_restart_fps_hint))
     SettingsGroup(selected == SettingsCategory.CONTROLS) {
       androidx.compose.runtime.key(gameKey, experienceRevision) { GameGyroscopeRows(overrides) }
-      SettingsTarget(R.string.game_light_gun) {
+      ReplaySearchRow(gameKey)
+      val gunFocus = remember { FocusRequester() }
+      SettingsTarget(R.string.game_light_gun, gunFocus) {
         val enabled = values[GameSetting.TOUCH_LIGHT_GUN] == "true"
+        val updateGun: (Boolean) -> Unit = { value ->
+          overrides[GameSetting.TOUCH_LIGHT_GUN] = value.toString()
+          values[GameSetting.TOUCH_LIGHT_GUN] = value.toString()
+        }
         ListItem(
           headlineContent = { Text(stringResource(R.string.game_light_gun)) },
           supportingContent = { Text(stringResource(R.string.game_light_gun_description)) },
           trailingContent = {
-            androidx.compose.material3.Switch(enabled, onCheckedChange = { value ->
-              overrides[GameSetting.TOUCH_LIGHT_GUN] = value.toString()
-              values[GameSetting.TOUCH_LIGHT_GUN] = value.toString()
-            })
+            androidx.compose.material3.Switch(enabled, onCheckedChange = null)
           },
+          modifier = Modifier.settingsActionFocus(gunFocus) { updateGun(!enabled) }
+            .toggleable(enabled, role = Role.Switch, onValueChange = updateGun),
         )
       }
     }
@@ -221,6 +304,26 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
       onDismiss = { editing = null },
     )
   }
+}
+
+@Composable
+private fun experienceValue(setting: com.rfandango.haku_x.data.ExperienceSetting, value: Int) =
+  if (setting.minimum == 0 && setting.maximum == 1) onOff((value != 0).toString())
+  else value.toString()
+
+@Composable
+private fun OverrideSummary(
+  title: String, chosen: String, global: String, live: String?, pending: Boolean, automatic: Boolean = false,
+) {
+  ListItem(headlineContent = { Text(title) }, supportingContent = {
+    androidx.compose.foundation.layout.Column {
+      Text(stringResource(R.string.game_settings_global, global))
+      Text(stringResource(R.string.ux_value_chosen, chosen), color = MaterialTheme.colorScheme.primary)
+      if (live != null) Text(stringResource(R.string.ux_value_live, live))
+      if (automatic && live != null) Text(stringResource(R.string.ux_auto_source, live))
+      if (pending && !automatic) Text(stringResource(R.string.ux_value_next, chosen))
+    }
+  })
 }
 
 private fun gyroscopeModeLabel(mode: GyroscopeMode) = when (mode) {

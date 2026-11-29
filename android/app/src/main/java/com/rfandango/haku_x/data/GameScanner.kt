@@ -33,11 +33,27 @@ object GameScanner {
    * other) is listed once: its document is the same, its URIs (one per
    * folder) are not. Blocking.
    */
-  fun scan(context: Context, folders: List<Uri>): List<Game> {
-    val seen = HashSet<String>()
-    return folders.flatMap { scan(context, it) }
-      .filter { seen.add(documentId(it.uri)) }
-      .sortedBy { it.title.lowercase(Locale.ROOT) }
+  fun scan(context: Context, folders: List<Uri>): List<Game> = scanCatalog(context, folders).games
+
+  data class Catalog(val games: List<Game>, val incompleteFolders: Set<Uri>)
+
+  fun scanCatalog(context: Context, folders: List<Uri>, checkActive: () -> Unit = {},
+    onGames: (List<Game>) -> Unit = {}): Catalog {
+    val seen = HashSet<Pair<String?, String>>()
+    val games = ArrayList<Game>()
+    val incomplete = HashSet<Uri>()
+    for (folder in folders) {
+      checkActive()
+      val complete = scanFolder(context, folder, checkActive) { candidates ->
+        val batch = candidates.filter { seen.add(it.uri.authority to documentId(it.uri)) }
+        if (batch.isNotEmpty()) {
+          games.addAll(batch)
+          onGames(batch)
+        }
+      }
+      if (!complete) incomplete.add(folder)
+    }
+    return Catalog(games.sortedBy { it.title.lowercase(Locale.ROOT) }, incomplete)
   }
 
   private fun documentId(uri: Uri): String =
@@ -61,7 +77,10 @@ object GameScanner {
    * provider again for each child's name, type, type and size: 38 games
    * took the Odin 270 ms). The URIs are DocumentFile's.
    */
-  fun scan(context: Context, folder: Uri): List<Game> {
+  fun scan(context: Context, folder: Uri): List<Game> = scan(context, listOf(folder))
+
+  private fun scanFolder(context: Context, folder: Uri, checkActive: () -> Unit,
+    onGames: (List<Game>) -> Unit): Boolean {
     val rootId = try {
       if (DocumentsContract.isDocumentUri(context, folder)) {
         DocumentsContract.getDocumentId(folder)
@@ -69,19 +88,28 @@ object GameScanner {
         DocumentsContract.getTreeDocumentId(folder)
       }
     } catch (_: IllegalArgumentException) {
-      return emptyList()
+      return false
     }
     val stack = ArrayDeque<Pair<String, String>>()
     stack.add(rootId to "")
 
-    val games = ArrayList<Game>()
+    var complete = true
+    val visited = HashSet<String>()
     while (stack.isNotEmpty()) {
+      checkActive()
       val (id, prefix) = stack.removeLast()
+      if (!visited.add(id)) continue
+      val batch = ArrayList<Game>()
       try {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, id)
         data class Child(val id: String, val name: String, val mime: String?, val size: Long, val modified: Long)
         val entries = ArrayList<Child>()
-        context.contentResolver.query(children, CHILD_COLUMNS, null, null, null)?.use { c ->
+        val cursor = context.contentResolver.query(children, CHILD_COLUMNS, null, null, null)
+        if (cursor == null) {
+          complete = false
+          continue
+        }
+        cursor.use { c ->
           while (c.moveToNext()) {
             val childId = c.getString(0) ?: continue
             val name = c.getString(1) ?: continue
@@ -93,12 +121,12 @@ object GameScanner {
         if (executable != null) {
           val uri = DocumentsContract.buildDocumentUriUsingTree(folder, id)
           val name = prefix.trimEnd('/').substringAfterLast('/').ifEmpty { GameDocuments.stat(context, uri).name }
-          games += Game(toTitle(name, stripExtension = false), uri, prefix.trimEnd('/').ifEmpty { name }, executable.size, folder, GameKind.FOLDER, executable.modified)
-          // An Xbox game is one card, not every nested resource/default.xbe inside it.
-          continue
-        }
-        val names = entries.mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
-        for (entry in entries) {
+          batch += Game(toTitle(name, stripExtension = false), uri, prefix.trimEnd('/').ifEmpty { name }, executable.size, folder, GameKind.FOLDER, executable.modified)
+        } else {
+          val names = entries.mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
+          val images = entries.filter { !it.mime.isNullOrEmpty() && it.mime != Document.MIME_TYPE_DIR }
+            .mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
+          for (entry in entries) {
             val (childId, name, mime, size, modified) = entry
             if (mime == Document.MIME_TYPE_DIR) {
               // Converted dumps wait in their own folder, out of the library.
@@ -111,7 +139,10 @@ object GameScanner {
               (CciDisc.isContinuation(name) && name.substringBeforeLast('.').substringBeforeLast('.').lowercase(Locale.ROOT) + ".1.cci" in names)) {
               continue
             }
-            games += Game(
+            val lower = name.lowercase(Locale.ROOT)
+            if (lower.endsWith(".iso") && !lower.endsWith(".xiso.iso") &&
+              lower.removeSuffix(".iso") + ".xiso.iso" in images) continue
+            batch += Game(
               title = toTitle(name),
               uri = DocumentsContract.buildDocumentUriUsingTree(folder, childId),
               relativePath = prefix + name,
@@ -119,21 +150,15 @@ object GameScanner {
               folder = folder,
               modified = modified,
             )
+          }
         }
       } catch (_: Exception) {
-        // a folder that can't be listed now (its card out) is left out
+        complete = false
       }
+      checkActive()
+      if (batch.isNotEmpty()) onGames(batch)
     }
-
-    // A raw .iso with a converted .xiso.iso beside it is shown once.
-    val paths = games.mapTo(HashSet()) { it.relativePath.lowercase(Locale.ROOT) }
-    games.removeAll { game ->
-      val lower = game.relativePath.lowercase(Locale.ROOT)
-      lower.endsWith(".iso") && !lower.endsWith(".xiso.iso") &&
-        paths.contains(lower.substringBeforeLast(".iso") + ".xiso.iso")
-    }
-    games.sortBy { it.title.lowercase(Locale.ROOT) }
-    return games
+    return complete
   }
 
   private fun isSupported(name: String): Boolean {

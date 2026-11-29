@@ -14,13 +14,17 @@ import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.DiscInfoCache
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameScanner
+import com.rfandango.haku_x.data.LibraryCatalog
 import com.rfandango.haku_x.data.Storage
+import com.rfandango.haku_x.data.XboxDisc
 import com.rfandango.haku_x.data.XisoConverter
 import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.data.hdd.HddStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,13 +45,15 @@ data class DashboardInstall(
 
 data class LibraryState(
   val folderReady: Boolean = false,
-  /** Refreshing, behind the loading dialog: the list stays empty until it's done. */
+  /** Folder enumeration and disc metadata are refreshed in the background. */
   val loading: Boolean = false,
   /** While loading: the discs not read before (0 while the folder is listed), and how many are read. */
   val toRead: Int = 0,
   val read: Int = 0,
   /** By title: the disc's own, else the file's name. */
   val games: List<Game> = emptyList(),
+  val unavailableGames: Set<Uri> = emptySet(),
+  val unavailableFolders: Set<Uri> = emptySet(),
   val query: String = "",
   /** What the discs read so far say (ID, regions, icon), by the game's URI. */
   val info: Map<Uri, DiscInfo> = emptyMap(),
@@ -78,8 +84,9 @@ data class LibraryState(
       .groupBy { info.getValue(it.uri).release to it.kind }
       .values
       .mapTo(HashSet()) { same ->
-        val xisos = same.filter { !info.getValue(it.uri).isFullDump }
-        xisos.ifEmpty { same }.minBy { it.relativePath.substringAfterLast('/').lowercase(Locale.ROOT) }.uri
+        val accessible = same.filter { it.uri !in unavailableGames }.ifEmpty { same }
+        val xisos = accessible.filter { !info.getValue(it.uri).isFullDump }
+        xisos.ifEmpty { accessible }.minBy { it.relativePath.substringAfterLast('/').lowercase(Locale.ROOT) }.uri
       }
     return games.filter { (info[it.uri]?.titleId ?: 0L) == 0L || it.uri in chosen }
   }
@@ -121,6 +128,7 @@ data class Conversion(
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
   private val prefs = AppPrefs(app)
   private val discInfo = DiscInfoCache(app)
+  private val catalog = LibraryCatalog(app)
   private val hddRoot = HddStore(app).root
   private var scanJob: Job? = null
 
@@ -133,7 +141,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
   /** Back on screen: the games folders may have changed in the settings, the dashboard come or gone (Hard disk). */
   fun onResume() {
-    if (prefs.gamesFolders != scannedFolders) {
+    if (prefs.gamesFolders != scannedFolders || _state.value.unavailableFolders.isNotEmpty() && !_state.value.loading) {
       refresh()
     }
     _state.update { it.copy(dashboard = Dashboard.installed(hddRoot)) }
@@ -170,51 +178,116 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
   private var scannedFolders: List<Uri> = emptyList()
 
-  /**
-   * Lists the games folders again, behind the loading dialog: no game shows
-   * until every disc is known. Discs read before come from the cache; the
-   * others are read one by one. A folder that can't be read now (its card
-   * out) is left out until it can.
-   */
   fun refresh() {
-    val app = getApplication<Application>()
     val folders = prefs.gamesFolders
     scannedFolders = folders
-    scanJob?.cancel()
+    val previous = scanJob
+    previous?.cancel()
+    _state.update { it.copy(loading = true, toRead = 0, read = 0) }
     scanJob = viewModelScope.launch {
-      _state.update {
-        it.copy(loading = true, toRead = 0, read = 0, games = emptyList(), info = emptyMap(), icons = emptyMap())
+      // An older SAF query may still be returning. Wait before writing the same catalog/cache.
+      previous?.join()
+      try {
+        withContext(Dispatchers.IO) { scan(folders) }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        Log.w("hakuX-library", "Could not refresh game catalog", error)
+      } finally {
+        if (currentCoroutineContext().isActive) _state.update { it.copy(loading = false) }
       }
-      val ready = withContext(Dispatchers.IO) { folders.filter { Storage.isFolderReady(app, it) } }
-      if (ready.isEmpty()) {
-        _state.update { it.copy(folderReady = false, loading = false) }
-        return@launch
+    }
+  }
+
+  private suspend fun scan(folders: List<Uri>) {
+    val context = currentCoroutineContext()
+    val app = getApplication<Application>()
+    val previous = _state.value
+    val originals = (catalog.read(folders.toSet()) + previous.games.filter { it.folder in folders })
+      .associateByTo(LinkedHashMap()) { it.uri }
+    val games = LinkedHashMap(originals)
+    val info = HashMap(previous.info.filterKeys(games::containsKey))
+    val icons = HashMap(previous.icons.filterKeys(games::containsKey))
+    val offline = previous.unavailableGames.filterTo(HashSet(), games::containsKey)
+    val unavailable = HashSet(previous.unavailableFolders.intersect(folders.toSet()))
+    var ready = previous.folderReady
+
+    fun publish() {
+      context.ensureActive()
+      val titles = sorted(games.values.map { game -> info[game.uri]?.title?.let { game.copy(title = it) } ?: game })
+      val discInfo = info.toMap()
+      val covers = icons.toMap()
+      val unavailableGames = offline.toSet()
+      val unavailableFolders = unavailable.toSet()
+      _state.update { it.copy(games = titles, info = discInfo, icons = covers, folderReady = ready,
+        unavailableGames = unavailableGames, unavailableFolders = unavailableFolders) }
+    }
+
+    // Render the last library immediately; cached disc IDs fill in without opening any image.
+    publish()
+    for (game in games.values) {
+      context.ensureActive()
+      if (game.uri !in info) discInfo.cached(game)?.let { info[game.uri] = it }
+    }
+    icons.putAll(loadIcons(info.filterKeys { it !in icons }))
+    publish()
+    val readable = folders.filter { folder ->
+      context.ensureActive()
+      runCatching { Storage.isFolderReady(app, folder) }.getOrDefault(false)
+    }
+    ready = readable.isNotEmpty()
+    unavailable.clear()
+    unavailable.addAll(folders - readable.toSet())
+    offline.clear()
+    games.values.filter { it.folder in unavailable }.forEach { offline.add(it.uri) }
+    publish()
+
+    val started = SystemClock.elapsedRealtime()
+    val found = GameScanner.scanCatalog(app, readable, context::ensureActive) { batch ->
+      for (game in batch) {
+        val old = games.put(game.uri, game)
+        offline.remove(game.uri)
+        if (old == null || old.sizeBytes != game.sizeBytes || old.modified != game.modified) {
+          info.remove(game.uri)
+          icons.remove(game.uri)
+          discInfo.cached(game)?.let { read ->
+            info[game.uri] = read
+            icons.putAll(loadIcons(mapOf(game.uri to read)))
+          }
+        }
       }
-      _state.update { it.copy(folderReady = true) }
-      val t0 = SystemClock.elapsedRealtime()
-      val games = withContext(Dispatchers.IO) { GameScanner.scan(app, ready) }
-      Log.i("hakuX-library", "scan: ${games.size} games in ${ready.size} folders, ${SystemClock.elapsedRealtime() - t0} ms")
-      val info = withContext(Dispatchers.IO) {
-        games.mapNotNull { g -> discInfo.cached(g)?.let { g.uri to it } }.toMap(HashMap())
+      publish()
+    }
+    unavailable.addAll(found.incompleteFolders)
+    val seen = found.games.mapTo(HashSet()) { it.uri }
+    games.entries.removeAll { (uri, game) -> uri !in seen && game.folder !in unavailable }
+    games.values.filter { it.uri !in seen }.forEach { offline.add(it.uri) }
+    info.keys.retainAll(games.keys)
+    icons.keys.retainAll(games.keys)
+    publish()
+    Log.i("hakuX-library", "scan: ${found.games.size} games in ${readable.size} folders, ${SystemClock.elapsedRealtime() - started} ms")
+    val pending = found.games.filter { it.uri !in info }
+    _state.update { it.copy(toRead = pending.size) }
+    for ((index, game) in pending.withIndex()) {
+      context.ensureActive()
+      runCatching { discInfo.read(game) }.getOrNull()?.let { read ->
+        info[game.uri] = read
+        icons.putAll(loadIcons(mapOf(game.uri to read)))
       }
-      if (games.isNotEmpty()) {
-        withContext(Dispatchers.IO) { discInfo.retainOnly(games) }
-      }
-      val toRead = games.filter { it.uri !in info }
-      _state.update { it.copy(toRead = toRead.size) }
-      toRead.forEachIndexed { i, game ->
-        withContext(Dispatchers.IO) { discInfo.read(game) }?.let { info[game.uri] = it }
-        _state.update { it.copy(read = i + 1) }
-      }
-      val icons = withContext(Dispatchers.IO) { loadIcons(info) }
-      _state.update { s ->
-        s.copy(
-          loading = false,
-          games = sorted(games.map { g -> info[g.uri]?.title?.let { g.copy(title = it) } ?: g }),
-          info = info.toMap(),
-          icons = icons,
-        )
-      }
+      publish()
+      _state.update { it.copy(read = index + 1) }
+    }
+    context.ensureActive()
+    runCatching { catalog.write(_state.value.games) }
+      .onFailure { Log.w("hakuX-library", "Could not store game catalog", it) }
+    if (unavailable.isEmpty() && games.isNotEmpty()) discInfo.retainOnly(games.values.toList())
+  }
+
+  /** Resolve the chosen game without waiting behind the rest of the metadata scan. */
+  internal suspend fun resolveDisc(game: Game): DiscInfo? = _state.value.info[game.uri] ?: withContext(Dispatchers.IO) {
+    val app = getApplication<Application>()
+    discInfo.cached(game) ?: XboxDisc.open(app, game.uri) {
+      DiscInfo(it.titleName, it.titleId, it.version, it.regions, it.partitionOffset, null)
     }
   }
 

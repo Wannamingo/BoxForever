@@ -6,9 +6,18 @@
 
 BoxForever (ранее HakuX-Mali) — эмулятор первой Xbox для Android на основе hakuX. Для установки требуется устройство ARM64 с Android 9 или новее. [Исходный hakuX](https://github.com/rfandango/hakuX)
 
-**[Скачать APK 2.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk)** · [Релиз и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.0.0) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 2.1.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.1.0/BoxForever-2.1.0-release.apk)** · [Релиз и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.1.0) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
-## Новое в BoxForever 2.0.0
+## Новое в BoxForever 2.1.0
+
+- Библиотека, поиск и запуск игр доступны во время сканирования.
+- Пауза открывается с основными командами, а общие настройки можно показать коротким списком. Поиск ведёт к конкретным действиям, профиль игры показывает действующие и ожидающие перезапуска параметры.
+- Ручные слоты поддерживают имена и защиту от записи. В карточке игры можно открыть снимки и клипы. В паузе можно сравнить гамму и контраст на остановленном кадре.
+- Исправлена отрисовка *Psychonauts* в проверенных сценах на штатном Mali-G57 r40p0.
+
+[Полный список изменений 2.1.0](releases/2.1.0.md#русский)
+
+## Возможности из BoxForever 2.0.0
 
 - **CCI с microSD.** Обычные и разделённые образы читаются напрямую.
 - **Видеоповторы и лупа.** Сохраняйте последние 20 секунд игры в галерею как MP4 720p/30 со звуком. Чтобы увеличить кадр вдвое и перемещать видимую область стиком, удерживайте Select + R3.
@@ -33,7 +42,7 @@ BoxForever (ранее HakuX-Mali) — эмулятор первой Xbox для
 
 ## Сборка и исходники
 
-Исходники 2.0.0 доступны по тегу `boxforever-v2.0.0` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](android/README.md)
+Исходники 2.1.0 доступны по тегу `boxforever-v2.1.0` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](android/README.md)
 
 ## Лицензия и авторство
 

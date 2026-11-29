@@ -12,12 +12,15 @@ import com.rfandango.haku_x.data.GraphicsProfile
 import com.rfandango.haku_x.ui.common.ChoiceDialog
 
 @Composable
-internal fun GraphicsProfileRow(options: GraphicsOptions, onApply: (GraphicsProfile) -> Unit) {
+internal fun GraphicsProfileRow(options: GraphicsOptions, compact: Boolean = false, onApply: (GraphicsProfile) -> Unit) {
   var choosing by remember { mutableStateOf(false) }
   val current = GraphicsProfile.matching(options)
   SettingsTarget(R.string.extra_profile) {
     ListItem(headlineContent = { Text(stringResource(R.string.extra_profile)) },
-      supportingContent = { Text(stringResource(profileLabel(current)) + ". " + stringResource(R.string.extra_profile_desc)) },
+      supportingContent = {
+        val label = stringResource(profileLabel(current))
+        Text(if (compact) label else label + ". " + stringResource(R.string.extra_profile_desc))
+      },
       modifier = Modifier.clickable { choosing = true })
   }
   if (choosing) ChoiceDialog<GraphicsProfile?>(

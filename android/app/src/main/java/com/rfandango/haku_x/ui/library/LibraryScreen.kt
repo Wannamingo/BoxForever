@@ -131,11 +131,19 @@ fun LibraryScreen(
   vm: LibraryViewModel = viewModel(),
 ) {
   val state by vm.state.collectAsStateWithLifecycle()
+  val visibleGames = remember(state.games, state.info, state.query, state.unavailableGames) { state.visibleGames }
   val context = LocalContext.current
   val presentation = remember { LibraryPresentation(context) }
   var covers by remember { mutableStateOf(presentation.covers) }
   var coverSize by remember { mutableIntStateOf(presentation.coverSize) }
   val coverRevision = 0
+  var detailsRequest by remember { mutableStateOf<Game?>(null) }
+  LaunchedEffect(detailsRequest) {
+    val game = detailsRequest ?: return@LaunchedEffect
+    val disc = vm.resolveDisc(game)
+    detailsRequest = null
+    onOpenGame(game, disc)
+  }
   var showCoverSize by remember { mutableStateOf(false) }
   if (showCoverSize) com.rfandango.haku_x.ui.common.ChoiceDialog(
     title = stringResource(R.string.ui_library_cover_size),
@@ -164,7 +172,7 @@ fun LibraryScreen(
         Image(painterResource(R.drawable.bf_library_icon), null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
           Text(stringResource(R.string.ui_library_title), style = MaterialTheme.typography.titleLarge)
-          Text(pluralStringResource(R.plurals.ui_library_count, state.visibleGames.size, state.visibleGames.size), style = MaterialTheme.typography.bodySmall,
+          Text(pluralStringResource(R.plurals.ui_library_count, visibleGames.size, visibleGames.size), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = { covers = !covers; presentation.covers = covers }, modifier = Modifier.semantics {
@@ -203,35 +211,41 @@ fun LibraryScreen(
           Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title))
         }
       }
-      // The pull's indicator follows the refresh (under the loading dialog):
-      // it only goes once isRefreshing has been true.
+      if (state.loading) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+          Text(if (state.toRead > 0) stringResource(R.string.library_loading_discs, state.read, state.toRead)
+            else stringResource(R.string.library_loading_games), style = MaterialTheme.typography.bodySmall)
+          if (state.toRead > 0) androidx.compose.material3.LinearProgressIndicator(
+            progress = { state.read.toFloat() / state.toRead }, modifier = Modifier.fillMaxWidth())
+          else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+      }
       PullToRefreshBox(
         isRefreshing = state.loading,
         onRefresh = vm::refresh,
         modifier = Modifier.fillMaxSize().padding(top = 12.dp),
       ) {
-        val games = state.visibleGames
         when {
+          visibleGames.isNotEmpty() -> GameList(visibleGames, state.info, state.icons, state.unavailableGames,
+            onLaunch, { game, disc ->
+              if (disc == null && state.loading) detailsRequest = game else {
+                detailsRequest = null
+                onOpenGame(game, disc)
+              }
+            }, onLoadState, vm::resolveDisc, covers, coverSize, presentation, coverRevision,
+            if (state.query.isBlank()) presentation.recent.mapNotNull { uri -> visibleGames.firstOrNull { it.uri.toString() == uri } } else emptyList(),
+          )
           state.loading -> Unit
           !state.folderReady -> Message(stringResource(R.string.library_no_folder)) {
             TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_games_folder_title)) }
           }
-          games.isEmpty() -> Message(stringResource(R.string.library_empty_games))
-          else -> GameList(games, state.info, state.icons, onLaunch, onOpenGame, onLoadState,
-            covers, coverSize, presentation, coverRevision,
-            if (state.query.isBlank()) presentation.recent.mapNotNull { uri -> games.firstOrNull { it.uri.toString() == uri } } else emptyList(),
-          )
+          else -> Message(stringResource(R.string.library_empty_games))
         }
       }
     }
   }
 
-  val conversion = state.conversion
-  when {
-    conversion != null -> ConversionDialog(conversion, vm)
-    // The refresh after a conversion shows once its dialog is closed.
-    state.loading -> LoadingDialog(state.read, state.toRead)
-  }
+  state.conversion?.let { ConversionDialog(it, vm) }
   if (updateDialog) {
     update?.let { UpdateDialog(it, onDismiss = { updateDialog = false }) }
   }
@@ -305,9 +319,11 @@ private fun GameList(
   games: List<Game>,
   info: Map<Uri, DiscInfo>,
   icons: Map<Uri, ImageBitmap>,
+  unavailable: Set<Uri>,
   onLaunch: (Game) -> Unit,
   onOpenGame: (Game, DiscInfo?) -> Unit,
   onLoadState: (Game, SaveStateStore, Int) -> Unit,
+  resolveDisc: suspend (Game) -> DiscInfo?,
   covers: Boolean,
   coverSize: Int,
   presentation: LibraryPresentation,
@@ -315,8 +331,9 @@ private fun GameList(
   recent: List<Game>,
 ) {
   var launchFor by remember { mutableStateOf<Game?>(null) }
+  var unavailableGame by remember { mutableStateOf<Game?>(null) }
   fun launchGame(game: Game) {
-    launchFor = game
+    if (game.uri in unavailable) unavailableGame = game else launchFor = game
   }
   val haptics = LocalHapticFeedback.current
   // One column in portrait, two side by side in landscape.
@@ -354,6 +371,7 @@ private fun GameList(
               GameCover(game, info[game.uri], icons[game.uri], presentation, coverRevision, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
               Text(game.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp))
+              if (game.uri in unavailable) OfflineGameLabel()
             }
           }
         }
@@ -395,6 +413,7 @@ private fun GameList(
             Column(Modifier.weight(1f).padding(start = if (covers) 0.dp else 12.dp, end = 4.dp)) {
               Text(game.title, style = titleStyle, maxLines = if (covers) 2 else if (landscape) 1 else 3, overflow = TextOverflow.Ellipsis)
               if (disc != null && disc.titleId != 0L) IdLine(disc, idStyle)
+              if (game.uri in unavailable) OfflineGameLabel()
               Text(if (game.kind == com.rfandango.haku_x.data.GameKind.FOLDER) stringResource(R.string.game_format_folder)
                 else game.relativePath.substringAfterLast('.', "ISO").uppercase(java.util.Locale.ROOT), style = idStyle)
             }
@@ -404,10 +423,16 @@ private fun GameList(
       }
     }
   }
+  unavailableGame?.let { game ->
+    AlertDialog(onDismissRequest = { unavailableGame = null }, title = { Text(game.title) },
+      text = { Text(stringResource(R.string.library_source_offline_hint)) },
+      confirmButton = { TextButton(onClick = { unavailableGame = null }) { Text(stringResource(android.R.string.ok)) } })
+  }
   launchFor?.let { game ->
     GameLaunchDialog(
       game = game,
       disc = info[game.uri],
+      resolveDisc = resolveDisc,
       onLaunch = onLaunch,
       onLoadState = onLoadState,
       onDismiss = { launchFor = null },
@@ -641,20 +666,9 @@ private fun SearchDecoration(
 
 /** The library refreshing: the folder listed, then the discs not read before. */
 @Composable
-private fun LoadingDialog(read: Int, toRead: Int) {
-  AlertDialog(
-    onDismissRequest = {},
-    properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-    title = { Text(stringResource(R.string.library_loading_games)) },
-    text = {
-      // Listing the folder: how many discs there are isn't known yet.
-      ProgressBlock(
-        fractionOf(read.toLong(), toRead.toLong()),
-        if (toRead > 0) stringResource(R.string.library_loading_discs, read, toRead) else null,
-      )
-    },
-    confirmButton = {},
-  )
+private fun OfflineGameLabel() {
+  Text(stringResource(R.string.library_source_offline), style = MaterialTheme.typography.labelSmall,
+    color = MaterialTheme.colorScheme.error)
 }
 
 @Composable

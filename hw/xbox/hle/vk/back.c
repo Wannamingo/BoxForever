@@ -85,7 +85,8 @@ static struct {
     unsigned cur;
     bool recording;
     uint32_t rt, ds;
-    bool pass_open;
+    bool pass_open, pass_omit_depth, pass_restricted;
+    VkRect2D pass_area;
     uint64_t zeq_wgen;          /* the depth buffer's wgen at the open pass's last
                                    depth read barrier (hle_draw_zeq); 0 none yet */
     bool pend_clear;
@@ -683,14 +684,23 @@ uint64_t hle_back_breaks;
  * (hle_draw_lrz_off; true when not known) */
 static HleRopPass g_rop_pass;
 
-static bool open_pass(bool lrz_off)
+static bool open_pass(bool lrz_off, bool omit_depth, const VkRect2D *area)
 {
     hle_back_breaks++;
     HleVkSurf *rt = hle_surf_get(g_back.rt), *ds = hle_surf_get(g_back.ds);
     if (rt && !hle_surf_ensure(rt)) {
         rt = NULL;
     }
-    if (ds && !hle_surf_ensure(ds)) {
+    omit_depth = omit_depth && rt && ds;
+    if (omit_depth) {
+        static bool logged;
+        if (!logged) {
+            logged = true;
+            hle_log("hakuX-hle-back", "colour-only pass: rt %u ds %u unused, %ux%u",
+                    g_back.rt, g_back.ds, rt->w, rt->h);
+        }
+        ds = NULL;
+    } else if (ds && !hle_surf_ensure(ds)) {
         ds = NULL;
     }
     if (!rt && !ds) {
@@ -797,13 +807,15 @@ static bool open_pass(bool lrz_off)
             da.loadOp = sa.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         }
     }
+    const bool restricted = omit_depth && area;
     VkRenderingInfo ri = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-        .renderArea = { { 0, 0 }, { w, h } }, .layerCount = 1,
+        .renderArea = restricted ? *area : (VkRect2D){ { 0, 0 }, { w, h } }, .layerCount = 1,
         .colorAttachmentCount = rt ? 1 : 0, .pColorAttachments = rt ? &ca : NULL,
         .pDepthAttachment = ds ? &da : NULL, .pStencilAttachment = stencil ? &sa : NULL };
     vis_reset_ahead(cb);
-    pt_pass_begin(cb, w, h, rt ? (int)rt->fmt : -1, ds != NULL, pf);
+    pt_pass_begin(cb, ri.renderArea.extent.width, ri.renderArea.extent.height,
+                  rt ? (int)rt->fmt : -1, ds != NULL, pf);
     T.vkCmdBeginRendering(cb, &ri);
     if (in_pass_clear) {
         VkClearAttachment za = { .aspectMask = in_pass_clear,
@@ -812,6 +824,18 @@ static bool open_pass(bool lrz_off)
         T.vkCmdClearAttachments(cb, 1, &za, 1, &zr);
     }
     g_back.pass_open = true;
+    g_back.pass_omit_depth = omit_depth;
+    g_back.pass_restricted = restricted;
+    g_back.pass_area = ri.renderArea;
+    if (restricted) {
+        static bool logged_display, logged_antialias;
+        bool *logged = rt->d.w == g_back.disp_w ? &logged_display : &logged_antialias;
+        if (!*logged) {
+            *logged = true;
+            hle_log("hakuX-hle-back", "small render area: rt %u %ux%u of %ux%u",
+                    g_back.rt, ri.renderArea.extent.width, ri.renderArea.extent.height, w, h);
+        }
+    }
     g_back.zeq_wgen = 0;
     g_back.pend_clear = false;
     return true;
@@ -847,7 +871,7 @@ static void close_pass_why(unsigned why)
     hle_rop_pass_reset(&g_rop_pass);
     hle_back_breaks++;
     if (!g_back.pass_open && g_back.pend_clear) {
-        open_pass(false);                     /* clear-only pass: loadOp=CLEAR */
+        open_pass(false, false, NULL);              /* clear-only pass: loadOp=CLEAR */
     }
     if (g_back.pass_open) {
         vis_pass_end(g_back.fr[g_back.cur].cb);
@@ -1745,13 +1769,20 @@ static void cmd_clear(const HleCmdClear *c)
     if (!flags) {
         return;
     }
+    if (g_back.pass_open && g_back.pass_omit_depth) {
+        if (g_back.pass_restricted || (flags & (HLE_CLEAR_ZBUFFER | HLE_CLEAR_STENCIL))) {
+            close_pass();
+        } else {
+            ds = NULL;     /* masked colour clear must match the open pipeline */
+        }
+    }
     if ((flags & HLE_CLEAR_TARGET) == HLE_CLEAR_TARGET && !c->nrects) {
         rt->horplus_world_frame = 0;
     }
     if ((flags & HLE_CLEAR_TARGET) && (flags & HLE_CLEAR_TARGET) != HLE_CLEAR_TARGET) {
         /* a channel subset: drawn through the write mask, the rest as usual */
         uint32_t rest = flags & ~HLE_CLEAR_TARGET;
-        if (!g_back.pass_open && !open_pass(true)) {
+        if (!g_back.pass_open && !open_pass(true, false, NULL)) {
             return;
         }
         if (clear_masked(c, rt, ds, flags)) {
@@ -1800,7 +1831,7 @@ static void cmd_clear(const HleCmdClear *c)
         g_back.pend_clear = true;
         return;
     }
-    if (!g_back.pass_open && !open_pass(true)) {
+    if (!g_back.pass_open && !open_pass(true, false, NULL)) {
         return;
     }
     VkClearAttachment at[2];
@@ -2666,6 +2697,13 @@ uint64_t hle_back_submits(void)
     return g_back.st.submits;
 }
 
+static bool area_contains(VkRect2D area, VkRect2D clip)
+{
+    return clip.offset.x >= area.offset.x && clip.offset.y >= area.offset.y &&
+           (int64_t)clip.offset.x + clip.extent.width <= (int64_t)area.offset.x + area.extent.width &&
+           (int64_t)clip.offset.y + clip.extent.height <= (int64_t)area.offset.y + area.extent.height;
+}
+
 static void dispatch(const HleCmdHdr *h)
 {
     const void *p = hle_cmd_payload(h);
@@ -2744,6 +2782,34 @@ static void dispatch(const HleCmdHdr *h)
         hle_draw_cmd_tex(p, cb_get());
         break;
     case HLE_OP_DRAW: {
+        bool omit_depth = false;
+        const VkRect2D *area = NULL;
+        VkRect2D clip = {0};
+        if (g_hle_rscale > HLE_SCALE_NATIVE && hle_quirk(HLE_QUIRK_OMIT_UNUSED_DEPTH) &&
+            g_hvk.caps.dyn_render && g_hle_gpucut != 3 && !g_vis.active &&
+            !g_pix.active && hle_draw_depth_unused()) {
+            HleVkSurf *rt = hle_surf_get(g_back.rt), *ds = hle_surf_get(g_back.ds);
+            /* Omit only when the depth attachment does not limit the area.
+             * Start a normal pass if a pending clear needs depth or stencil. */
+            omit_depth = rt && ds && ds->layout != VK_IMAGE_LAYOUT_UNDEFINED &&
+                         ds->w >= rt->w && ds->h >= rt->h &&
+                         !(g_back.pend_clear && (g_back.pend_flags & (HLE_CLEAR_ZBUFFER | HLE_CLEAR_STENCIL)));
+            if (omit_depth && !g_back.pend_clear && !g_hle_gpucut && !rt->general &&
+                rt->layout != VK_IMAGE_LAYOUT_UNDEFINED && rt->d.w >= g_back.disp_w &&
+                rt->d.h == g_back.disp_h) {
+                /* The small scene composites and scratch draws only touch their
+                 * NV2A clip. Preserve the whole target for bigger draws. */
+                clip = hle_draw_scissor(&g_back.vp, rt);
+                uint64_t pixels = (uint64_t)clip.extent.width * clip.extent.height;
+                if (pixels && pixels * 4 <= (uint64_t)rt->w * rt->h) {
+                    area = &clip;
+                }
+            }
+        }
+        if (g_back.pass_open && g_back.pass_omit_depth &&
+            (!omit_depth || (g_back.pass_restricted && (!area || !area_contains(g_back.pass_area, clip))))) {
+            close_pass();
+        }
         /* a draw reading the target it renders: the pass renders in
          * RENDERING_LOCAL_READ (reopened once when it was not) */
         unsigned fb = hle_draw_fb_stages(p, g_back.rt);
@@ -2781,9 +2847,9 @@ static void dispatch(const HleCmdHdr *h)
         }
         if (g_hle_gpucut == 3) {
             if (!g_back.pass_open) {
-                open_pass(true);        /* debug: the passes alone, no draw state */
+                open_pass(true, false, NULL); /* debug: the passes alone, no draw state */
             }
-        } else if (g_back.pass_open || open_pass(hle_draw_lrz_off())) {
+        } else if (g_back.pass_open || open_pass(hle_draw_lrz_off(), omit_depth, area)) {
             vis_draw(g_back.fr[g_back.cur].cb);
             VkImageView zv = zds ? hle_zread_depth_view(zds) : VK_NULL_HANDLE;
             if (fbrt || zv) {
@@ -2796,7 +2862,8 @@ static void dispatch(const HleCmdHdr *h)
                 g_pt.fb++;
             }
             g_hle_zeq = zv ? zq : 0;
-            hle_draw_cmd_draw(p, g_back.fr[g_back.cur].cb, g_back.rt, g_back.ds, &g_back.vp,
+            hle_draw_cmd_draw(p, g_back.fr[g_back.cur].cb, g_back.rt,
+                              g_back.pass_omit_depth ? 0 : g_back.ds, &g_back.vp,
                               g_back.disp_w, g_back.disp_h);
             if(__atomic_load_n(&g_dynamic_config,__ATOMIC_ACQUIRE))g_dynamic_scene_draws+=hle_draw_scene3d(p);
             if(hle_back_movie_tracking_on()) {

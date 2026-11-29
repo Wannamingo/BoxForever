@@ -57,12 +57,19 @@ class SaveStates(
     )
     adapter.dialog = dialog
     /* a controller's X (or Delete) deletes the slot it's on: the row's delete button takes no focus */
-    if (!save) {
-      dialog.listView.setOnKeyListener { list, code, e ->
-        val i = (list as AdapterView<*>).selectedItemPosition
-        if (code !in DELETE_KEYS || i == AdapterView.INVALID_POSITION) return@setOnKeyListener false
-        if (e.action == KeyEvent.ACTION_UP) adapter.delete(adapter.getItem(i))
-        true
+    dialog.listView.setOnKeyListener { list, code, event ->
+      val index = (list as AdapterView<*>).selectedItemPosition
+      if (index == AdapterView.INVALID_POSITION) return@setOnKeyListener false
+      when {
+        code == KeyEvent.KEYCODE_BUTTON_Y -> {
+          if (event.action == KeyEvent.ACTION_UP) adapter.edit(adapter.getItem(index))
+          true
+        }
+        !save && code in DELETE_KEYS -> {
+          if (event.action == KeyEvent.ACTION_UP) adapter.delete(adapter.getItem(index))
+          true
+        }
+        else -> false
       }
     }
   }
@@ -75,7 +82,11 @@ class SaveStates(
         .setCancelable(false)
     )
     Thread {
-      val err = NativeCoreActivity.nativeSaveState(store.state(slot).absolutePath)
+      val err = runCatching {
+        store.writeIfUnprotected(slot) {
+          NativeCoreActivity.nativeSaveState(store.state(slot).absolutePath).orEmpty()
+        } ?: activity.getString(R.string.ux_slot_blocked)
+      }.getOrElse { it.message ?: activity.getString(R.string.state_save_failed_title) }.ifEmpty { null }
       activity.runOnUiThread {
         if (err != null) {
           progress.dismiss()
@@ -135,8 +146,8 @@ class SaveStates(
         .setTitle(R.string.state_delete_title)
         .setMessage(activity.getString(R.string.state_delete_message, slot))
         .setPositiveButton(R.string.state_delete) { _, _ ->
-          store.delete(slot)
-          onDeleted()
+          if (store.delete(slot)) onDeleted()
+          else Toast.makeText(activity, R.string.ux_slot_blocked, Toast.LENGTH_SHORT).show()
         }
         .setNegativeButton(android.R.string.cancel, null)
     )
@@ -175,12 +186,21 @@ class SaveStates(
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         setPadding(dp(16), 0, 0, 0)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        text = SaveStateStore.label(activity, slot) + "\n" +
+        text = store.metadata(slot).label(activity, slot) + "\n" +
           if (file.exists()) format.format(Date(file.lastModified())) else activity.getString(R.string.state_empty)
       }
       row.addView(image)
       row.addView(text)
-      if (deletable) {
+      if (file.isFile && slot in 1..SaveStateStore.SLOTS) {
+        row.addView(ImageView(activity).apply {
+          setImageResource(android.R.drawable.ic_menu_edit)
+          contentDescription = activity.getString(R.string.ux_slot_edit)
+          setPadding(pad, pad, pad, pad)
+          isFocusable = false
+          setOnClickListener { edit(slot) }
+        })
+      }
+      if (deletable && !store.metadata(slot).isProtected) {
         row.addView(ImageView(activity).apply {
           setImageResource(android.R.drawable.ic_menu_delete)
           contentDescription = activity.getString(R.string.state_delete)
@@ -192,7 +212,38 @@ class SaveStates(
       return row
     }
 
+    fun edit(slot: Int) {
+      if (slot !in 1..SaveStateStore.SLOTS || !store.state(slot).isFile) return
+      val current = store.metadata(slot)
+      val name = android.widget.EditText(activity).apply {
+        hint = activity.getString(R.string.ux_slot_name)
+        setSingleLine(true)
+        filters = arrayOf(android.text.InputFilter.LengthFilter(80))
+        setText(current.name)
+      }
+      val protect = android.widget.CheckBox(activity).apply {
+        text = activity.getString(R.string.ux_slot_protect)
+        isChecked = current.isProtected
+      }
+      val fields = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(8), dp(16), 0)
+        addView(name)
+        addView(protect)
+      }
+      showDialog(AlertDialog.Builder(activity).setTitle(R.string.ux_slot_edit).setView(fields)
+        .setPositiveButton(android.R.string.ok) { _, _ ->
+          if (runCatching { store.setMetadata(slot, name.text.toString(), protect.isChecked) }.getOrDefault(false)) {
+            notifyDataSetChanged()
+          } else Toast.makeText(activity, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
+        }.setNegativeButton(android.R.string.cancel, null))
+    }
+
     fun delete(slot: Int) {
+      if (store.metadata(slot).isProtected) {
+        Toast.makeText(activity, R.string.ux_slot_blocked, Toast.LENGTH_SHORT).show()
+        return
+      }
       confirmDelete(slot) {
         slots.remove(slot)
         if (slots.isEmpty()) dialog?.dismiss() else notifyDataSetChanged()

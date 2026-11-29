@@ -83,7 +83,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private val temperatures by lazy { HudTemperatureMonitor(applicationContext) }
   private val fpsHandler = Handler(Looper.getMainLooper())
   private val loupe = GameLoupe { enabled, x, y -> nativeSetLoupe(enabled, x, y) }
-  private val experience by lazy { GameExperience(this, ::captureFrame, ::runHotkey, ::setLoupeHeld) }
+  private val experience by lazy { GameExperience(this, gameKey(), ::captureFrame, ::runHotkey, ::setLoupeHeld) }
   private var videoReplay: GameVideoReplay? = null
   private var exitSaving = false
   private val calibration by lazy {
@@ -108,6 +108,20 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       if(com.rfandango.haku_x.data.CalibrationStore(this@NativeCoreActivity).measured(gameKey())==null) beginCalibration()
     }
   }
+  private var replayRequested = false
+
+  private fun handleReplayRequest() {
+    if (!replayRequested || activityPaused) return
+    replayRequested = false
+    if (calibration.active || calibration.trial || relaunchStarted || fatalShown) return
+    if (videoReplay?.enabled == true) saveVideoReplay()
+    else showMenuDialog(AlertDialog.Builder(this)
+      .setTitle(R.string.replay_enable)
+      .setMessage(R.string.ux_clip_enable_hint)
+      .setPositiveButton(R.string.replay_enable) { _, _ -> toggleVideoReplay() }
+      .setNegativeButton(android.R.string.cancel, null))
+  }
+
   override fun onNewIntent(next: Intent) {
     val originalIntent=intent
     super.onNewIntent(next)
@@ -119,6 +133,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         Log.i(TAG, "restart requested from settings; current emulator settings will be read again")
         restartGame()
       }
+      return
+    }
+    if (next.getStringExtra(GameRestart.EXTRA_REPLAY) == gameKey()) {
+      replayRequested = true
+      fpsHandler.post(::handleReplayRequest)
       return
     }
     if(next.getStringExtra(GameCalibration.EXTRA_REQUEST)==gameKey()) calibrationRequested=true
@@ -336,6 +355,22 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   override fun getLibraries(): Array<String> = arrayOf("SDL3", "hakuxcore")
 
+  private val activeSettings by lazy { com.rfandango.haku_x.data.ActiveGameSettings(this) }
+  @Volatile private var launchSettings: com.rfandango.haku_x.data.ActiveGameSettings.Session? = null
+  private val publishSettings = object : Runnable {
+    override fun run() {
+      if (fatalShown || relaunchStarted) return
+      if (GameCalibration.isTrial(this@NativeCoreActivity)) return
+      val settings = launchSettings
+      if (settings == null || !nativeGetFrameShown()) {
+        fpsHandler.postDelayed(this, 250)
+        return
+      }
+      runCatching { activeSettings.publish(gameKey(), settings) }
+        .onFailure { Log.w(TAG, "Could not publish active game settings", it) }
+    }
+  }
+
   override fun getArguments(): Array<String> {
     val args = mutableListOf(discArg, hddDir().absolutePath)
     /* the dashboard: C:\xboxdash.xbe with no disc (discArg "none") */
@@ -443,6 +478,38 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       android.util.Log.i("hakuX-app", "GPU driver package: " + if (driver.bundled) "bundled" else "imported")
       args += "vkdriver=${driver.directory}|${driver.library}|${GpuDriverHelper.hookLibDir}"
     }
+    if (!GameCalibration.isTrial(this)) {
+      val applied = mutableMapOf(
+        GameSetting.FPS_LIMIT.key to (automatic?.fpsLimit ?: settings.frameRateLimit).toString(),
+        GameSetting.FXAA.key to (automatic?.fxaa ?: settings.fxaa).toString(),
+        GameSetting.UPSCALE.key to (automatic?.upscale ?: settings.upscaleFilter),
+        GameSetting.ASPECT.key to settings.aspectRatio,
+        GameSetting.UNCAPPED.key to settings.uncapped.toString(),
+        GameSetting.HORPLUS.key to horPlus.toString(),
+        GameSetting.ASYNC_SHADERS.key to settings.asyncShaders.toString(),
+        GameSetting.PREBUILD_SHADERS.key to settings.prebuildShaders.toString(),
+        GameSetting.SCREEN_FORMAT.key to settings.screenFormat,
+        GameSetting.LANGUAGE.key to settings.language,
+        GameSetting.AV_PACK.key to settings.avPack,
+        GameSetting.VIDEO_480P.key to settings.video480p.toString(),
+        GameSetting.VIDEO_720P.key to settings.video720p.toString(),
+        GameSetting.VIDEO_1080I.key to settings.video1080i.toString(),
+        GameSetting.PAL60.key to settings.pal60.toString(),
+        GameSetting.TOUCH_LIGHT_GUN.key to touchLightGun.toString(),
+      )
+      if (!extra.enabled(com.rfandango.haku_x.data.ExperienceSetting.DYNAMIC)) {
+        applied[GameSetting.RENDER_SCALE.key] =
+          com.rfandango.haku_x.data.RenderScale.format(automatic?.scale ?: settings.renderScale)
+      }
+      for (control in com.rfandango.haku_x.data.PictureControl.entries) {
+        applied[control.setting.key] = settings.picture(control).toString()
+      }
+      launchSettings = com.rfandango.haku_x.data.ActiveGameSettings.Session(
+        applied,
+        if (GpuDriverHelper.hasRuntimeDriverOverride()) null else driver?.library ?: GpuDriverHelper.SYSTEM_DRIVER,
+        automatic != null,
+      )
+    }
     return args.toTypedArray()
   }
 
@@ -461,6 +528,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (AppPrefs(this).networkMode == AppPrefs.NET_LAN) {
       multicastLock = Network.multicastLock(this)
     }
+    fpsHandler.post(publishSettings)
     setupOnScreenController()
     mLayout?.addView(calibration.view, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT).apply {
       addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);addRule(RelativeLayout.CENTER_HORIZONTAL)
@@ -537,7 +605,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       Toast.makeText(this, R.string.replay_requires_android10, Toast.LENGTH_SHORT).show()
       return
     }
-    val replay = videoReplay ?: GameVideoReplay(this) {
+    val replay = videoReplay ?: GameVideoReplay(this, gameKey()) {
       mSurface.takeIf { nativeGetFrameShown() }
     }.also { videoReplay = it }
     replay.toggle(replayPlaying())
@@ -560,10 +628,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * emulation stops while one is open. The next one opens before the one
    * chosen from closes, so the game stays stopped from one to the next.
    */
-  private fun showMenuDialog(b: AlertDialog.Builder): AlertDialog {
+  private fun showMenuDialog(b: AlertDialog.Builder): AlertDialog = showMenuDialog(b) {}
+
+  private fun showMenuDialog(b: AlertDialog.Builder, cleanup: () -> Unit): AlertDialog {
     menuDialogs++
     syncPause()
     b.setOnDismissListener {
+      cleanup()
       menuDialogs--
       syncPause()
     }
@@ -651,6 +722,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     activityPaused = false
     syncPause() /* where it stopped (onPause), unless the menu is open */
+    handleReplayRequest()
     hideSystemBars()
     val prefs = getSharedPreferences("x1box_prefs", Context.MODE_PRIVATE)
     hudOptions = com.rfandango.haku_x.data.HudPreferences(this).read(prefs.getBoolean("show_fps", true))
@@ -723,6 +795,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onDestroy() {
+    fpsHandler.removeCallbacks(publishSettings)
+    activeSettings.clear()
     stopLoupe()
     videoReplay?.close()
     videoReplay = null
@@ -1187,15 +1261,20 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val shown = onScreenControlsShown()
     /* savestates: push-buffer mode only (native/state) */
     val states = nativeStatesAvailable()
-    val items = mutableListOf<Pair<String, () -> Unit>>(
-      getString(R.string.overlay_menu_resume) to {},
-      getString(R.string.ui_pause_settings) to {
+    val primary = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.overlay_menu_resume) to {})
+    if (states) {
+      primary += getString(R.string.overlay_menu_save_state) to { saveStates.showSlots(save = true) }
+      primary += getString(R.string.overlay_menu_load_state) to { saveStates.showSlots(save = false) }
+    }
+    primary += getString(R.string.ui_pause_settings) to {
         val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
         startActivity(Intent(this, LauncherActivity::class.java).apply {
           putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_KEY, gameKey())
           putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
         })
-      },
+    }
+    val items = mutableListOf<Pair<String, () -> Unit>>(
+      getString(android.R.string.cancel) to ::showMenu,
       getString(R.string.game_restart) to ::confirmRestartGame,
       getString(R.string.overlay_menu_edit) to ::editControls,
       getString(if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show) to ::toggleControls,
@@ -1204,12 +1283,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     gyroscope?.takeIf { it.available && it.mode == GyroscopeMode.STEERING }?.let { controller ->
       items += getString(R.string.game_gyro_recenter) to controller::recenter
     }
+    if (nativeGetFrameShown()) items += getString(R.string.ux_picture_preview) to ::showPicturePreview
     items += getString(R.string.shader_title) to ::showPostShaders
-    if (states) {
-      items += getString(R.string.cal_title) to ::beginCalibration
-      items += getString(R.string.overlay_menu_save_state) to { saveStates.showSlots(save = true) }
-      items += getString(R.string.overlay_menu_load_state) to { saveStates.showSlots(save = false) }
-    }
+    if (states) items += getString(R.string.cal_title) to ::beginCalibration
     if (runCheats.isNotEmpty() || trainerRelease != null || CheatHints.forGame(this, gameKey()).isNotEmpty()) {
       items += getString(R.string.overlay_menu_cheats) to ::showCheats
     }
@@ -1218,15 +1294,37 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (Build.VERSION.SDK_INT >= 29) {
       val replayEnabled = videoReplay?.enabled == true
       items += getString(if (replayEnabled) R.string.replay_disable else R.string.replay_enable) to ::toggleVideoReplay
-      if (replayEnabled) items += getString(R.string.replay_save) to ::saveVideoReplay
+      if (replayEnabled) primary += getString(R.string.replay_save) to ::saveVideoReplay
     }
     items += getString(R.string.renderer_movie_toggle) to { runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT) }
     items += getString(exit) to ::requestExitGame
     val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
+    primary += getString(R.string.ux_more) to { showPausePanel(title, items, ::showMenu) }
+    showPausePanel(title, primary)
+  }
+
+  private fun showPausePanel(title: String?, items: List<Pair<String, () -> Unit>>, back: (() -> Unit)? = null) {
     val panel = com.rfandango.haku_x.ui.PauseMenu(this, title, items)
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action -> action(); dialog.dismiss() }
-    panel.attach(dialog)
+    panel.attach(dialog, back)
+  }
+
+  private fun showPicturePreview() {
+    if (discUri == null) return
+    val game = gameKey()
+    val startup = launchSettings ?: return
+    val controls = com.rfandango.haku_x.data.PictureControl.entries
+    val current = controls.map { startup.values[it.setting.key]?.toIntOrNull() ?: 100 }.toIntArray()
+    com.rfandango.haku_x.ui.PicturePreview(this, current, ::nativeSetPicture) { contrast, gamma ->
+      if (!com.rfandango.haku_x.data.GameSettingsProvider.savePicture(this, game, contrast, gamma)) {
+        return@PicturePreview false
+      }
+      launchSettings = startup.copy(values = startup.values +
+        mapOf(GameSetting.CONTRAST.key to contrast.toString(), GameSetting.GAMMA.key to gamma.toString()))
+      publishSettings.run()
+      true
+    }.show { builder, cleanup -> showMenuDialog(builder, cleanup) }
   }
 
   private fun showPostShaders() {
@@ -1799,6 +1897,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
     @JvmStatic
     external fun nativeLightGun(command: Int, x: Float, y: Float)
+    @JvmStatic external fun nativeSetPicture(values: IntArray)
 
     @JvmStatic
     external fun nativeSetPad(player: Int, buttons: Int, analog: Long, lx: Int, ly: Int, rx: Int, ry: Int)

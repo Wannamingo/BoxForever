@@ -1247,6 +1247,37 @@ void hle_draw_counts(uint64_t *verts, uint64_t *pipes)
     *pipes = g_dr.emits[EM_PIPE];
 }
 
+VkRect2D hle_draw_scissor(const HleCmdViewport *vpc, const HleVkSurf *target)
+{
+    uint32_t sw = target->w, sh = target->h;
+    uint32_t tw = target->d.w, th = target->d.h, rs = target->scale;
+    bool full = !vpc->w || !vpc->h;
+    VkRect2D sc = { { 0, 0 }, { sw, sh } };
+    if (!full) {
+        int32_t x1 = MAX(hle_scale_edge(vpc->x, rs), 0);
+        int32_t y1 = MAX(hle_scale_edge(vpc->y, rs), 0);
+        int32_t x2 = MIN(hle_scale_edge((int32_t)vpc->x + (int32_t)vpc->w, rs), (int32_t)sw);
+        int32_t y2 = MIN(hle_scale_edge((int32_t)vpc->y + (int32_t)vpc->h, rs), (int32_t)sh);
+        sc = (VkRect2D){ { x1, y1 }, { MAX(x2 - x1, 0), MAX(y2 - y1, 0) } };
+    }
+    if (vpc->clip) {
+        /* SetScissors' rectangle replaces the viewport as the clip */
+        int32_t x1 = MAX(vpc->cx1, 0), y1 = MAX(vpc->cy1, 0);
+        int32_t x2 = MIN(vpc->cx2, (int32_t)tw), y2 = MIN(vpc->cy2, (int32_t)th);
+        x1 = hle_scale_edge(x1, rs);
+        y1 = hle_scale_edge(y1, rs);
+        x2 = hle_scale_edge(x2, rs);
+        y2 = hle_scale_edge(y2, rs);
+        sc = (VkRect2D){ { x1, y1 }, { MAX(x2 - x1, 0), MAX(y2 - y1, 0) } };
+    }
+    return sc;
+}
+
+bool hle_draw_depth_unused(void)
+{
+    return g_dr.st_valid && !g_dr.st.rs[RS_ZENABLE] && !g_dr.st.rs[RS_STENCILENABLE];
+}
+
 void hle_draw_rs_brief(uint32_t out[9])
 {
     const uint32_t *rs = g_dr.st.rs;
@@ -1897,7 +1928,7 @@ static const HudProgram *hud_program(uint64_t hash, uint32_t in_mask)
 
 /* Without VK_EXT_vertex_input_dynamic_state (caps.vids off: Mali before
  * r49, PowerVR's BXM): the draw's vertex layout, built into its pipeline;
- * the strides stay dynamic (VERTEX_INPUT_BINDING_STRIDE) */
+ * the strides are dynamic when supported (VERTEX_INPUT_BINDING_STRIDE) */
 typedef struct ViKey {
     _Alignas(8) uint8_t nbind, nattr;
     uint8_t loc[HLE_DRAW_ATTRS], bind[HLE_DRAW_ATTRS];
@@ -1937,6 +1968,7 @@ typedef struct PipeKey {
  * any extended dynamic state is baked into the pipeline. */
 static size_t g_key_bytes = offsetof(PipeKey, vi);
 static bool g_static_primitive_topology;
+static bool g_static_vertex_stride;
 
 /* Pipeline key hash, a word at a time (the key is ~450 bytes, hashed on every
  * state change). */
@@ -2143,8 +2175,9 @@ static bool dyn_kept(VkDynamicState d)
     case VK_DYNAMIC_STATE_DEPTH_COMPARE_OP:
     case VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE:
     case VK_DYNAMIC_STATE_STENCIL_OP:
-    case VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE:
         return g_hvk.caps.eds1;
+    case VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE:
+        return g_hvk.caps.eds1 && !g_static_vertex_stride;
     case VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE:
     case VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE:
         return g_hvk.caps.eds2;
@@ -2264,8 +2297,7 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
         VkPipelineDynamicStateCreateInfo dy = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
             .dynamicStateCount = ARRAY_SIZE(dyn), .pDynamicStates = dyn };
-        /* no dynamic vertex input: the key's layout, the strides dynamic
-         * (k->vi is only there then: the key ends before it, g_key_bytes) */
+        /* Without dynamic vertex input, the pipeline owns the layout. */
         VkVertexInputBindingDescription vb[HLE_DRAW_MAX_BIND];
         VkVertexInputAttributeDescription va[HLE_DRAW_ATTRS];
         VkPipelineVertexInputStateCreateInfo vis = {
@@ -2275,7 +2307,8 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             vis.vertexBindingDescriptionCount = MIN(k->vi.nbind, (uint32_t)HLE_DRAW_MAX_BIND);
             vis.vertexAttributeDescriptionCount = MIN(k->vi.nattr, (uint32_t)HLE_DRAW_ATTRS);
             for (uint32_t i = 0; i < vis.vertexBindingDescriptionCount; i++) {
-                vb[i] = (VkVertexInputBindingDescription){ i, 0, VK_VERTEX_INPUT_RATE_VERTEX };
+                uint32_t stride = !g_hvk.caps.eds1 || g_static_vertex_stride ? k->ds.stride[i] : 0;
+                vb[i] = (VkVertexInputBindingDescription){ i, stride, VK_VERTEX_INPUT_RATE_VERTEX };
             }
             for (uint32_t i = 0; i < vis.vertexAttributeDescriptionCount; i++) {
                 va[i] = (VkVertexInputAttributeDescription){
@@ -2288,7 +2321,7 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             }
         }
         /* no extended dynamic state: the key's (k->ds, there only then) */
-        if (!g_hvk.caps.eds1 || !g_hvk.caps.eds2 || g_static_primitive_topology) {
+        if (!g_hvk.caps.eds1 || !g_hvk.caps.eds2 || g_static_primitive_topology || g_static_vertex_stride) {
             uint32_t n = 0;
             for (size_t i = 0; i < ARRAY_SIZE(dyn); i++) {
                 if (dyn_kept(dyn[i])) {
@@ -2312,9 +2345,6 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             ds.front.passOp = ds.back.passOp = (VkStencilOp)d->sop[1];
             ds.front.depthFailOp = ds.back.depthFailOp = (VkStencilOp)d->sop[2];
             ds.front.compareOp = ds.back.compareOp = (VkCompareOp)d->sop[3];
-            for (uint32_t i = 0; !g_hvk.caps.vids && i < vis.vertexBindingDescriptionCount; i++) {
-                vb[i].stride = d->stride[i];
-            }
         }
         if (!g_hvk.caps.eds2) {
             rs.depthBiasEnable = k->ds.bias;    /* primitive restart off: no strip batches */
@@ -2388,11 +2418,13 @@ static void pipe_async_init(void)
     HLE_BUILD_BUG_ON(offsetof(PipeKey, ds) != offsetof(PipeKey, vi) + sizeof(ViKey));
     const HleCaps *c = &g_hvk.caps;
     g_static_primitive_topology = c->eds1 && hle_quirk(HLE_QUIRK_STATIC_PRIMITIVE_TOPOLOGY);
-    g_key_bytes = !c->eds1 || !c->eds2 || g_static_primitive_topology ? sizeof(PipeKey)
-                  : c->vids ? offsetof(PipeKey, vi) : offsetof(PipeKey, ds);
+    g_static_vertex_stride = c->eds1 && !c->vids && hle_quirk(HLE_QUIRK_STATIC_VERTEX_STRIDE);
+    g_key_bytes = !c->eds1 || !c->eds2 || g_static_primitive_topology || g_static_vertex_stride
+                  ? sizeof(PipeKey) : c->vids ? offsetof(PipeKey, vi) : offsetof(PipeKey, ds);
     static char variant[16];
-    snprintf(variant, sizeof(variant), "%s%s%s%s", c->vids ? "" : "-vi", c->eds1 ? "" : "-e1",
-             c->eds2 ? "" : "-e2", g_static_primitive_topology ? "-pt" : "");
+    snprintf(variant, sizeof(variant), "%s%s%s%s%s", c->vids ? "" : "-vi", c->eds1 ? "" : "-e1",
+             c->eds2 ? "" : "-e2", g_static_primitive_topology ? "-pt" : "",
+             g_static_vertex_stride ? "-vs" : "");
     hle_pipe_init(g_key_bytes, pipeline_build, variant);
 }
 
@@ -4237,11 +4269,12 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             d->sop[i] = (uint8_t)stencil_op(sraw[i]);
         }
         d->sop[3] = (uint8_t)cmp_op(sraw[3]);
-        if (!g_hvk.caps.vids) {         /* the strides recorded below (binding 1: 0) */
-            uint32_t nb = c->nbind ? MIN(c->nbind, (uint32_t)HLE_DRAW_MAX_BIND) : 1;
-            for (uint32_t i = 0; i < nb; i++) {
-                d->stride[i] = (uint16_t)MIN(c->nbind ? c->bind_stride[i] : c->stride, 0xFFFFu);
-            }
+    }
+    if (!g_hvk.caps.vids && (!g_hvk.caps.eds1 || g_static_vertex_stride)) {
+        /* Binding 1 for the current diffuse value (if used) keeps stride zero. */
+        uint32_t nb = c->nbind ? MIN(c->nbind, (uint32_t)HLE_DRAW_MAX_BIND) : 1;
+        for (uint32_t i = 0; i < nb; i++) {
+            k.ds.stride[i] = (uint16_t)MIN(c->nbind ? c->bind_stride[i] : c->stride, 0xFFFFu);
         }
     }
     if (!g_hvk.caps.eds2) {
@@ -4296,24 +4329,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     uint32_t sw = rt ? rt->w : ds->w, sh = rt ? rt->h : ds->h;
     uint32_t rs = rt ? rt->scale : ds->scale;
     bool full = !vpc->w || !vpc->h;
-    VkRect2D sc = { { 0, 0 }, { sw, sh } };
-    if (!full) {
-        int32_t x1 = MAX(hle_scale_edge(vpc->x, rs), 0);
-        int32_t y1 = MAX(hle_scale_edge(vpc->y, rs), 0);
-        int32_t x2 = MIN(hle_scale_edge((int32_t)vpc->x + (int32_t)vpc->w, rs), (int32_t)sw);
-        int32_t y2 = MIN(hle_scale_edge((int32_t)vpc->y + (int32_t)vpc->h, rs), (int32_t)sh);
-        sc = (VkRect2D){ { x1, y1 }, { MAX(x2 - x1, 0), MAX(y2 - y1, 0) } };
-    }
-    if (vpc->clip) {
-        /* SetScissors' rectangle replaces the viewport as the clip */
-        int32_t x1 = MAX(vpc->cx1, 0), y1 = MAX(vpc->cy1, 0);
-        int32_t x2 = MIN(vpc->cx2, (int32_t)tw), y2 = MIN(vpc->cy2, (int32_t)th);
-        x1 = hle_scale_edge(x1, rs);
-        y1 = hle_scale_edge(y1, rs);
-        x2 = hle_scale_edge(x2, rs);
-        y2 = hle_scale_edge(y2, rs);
-        sc = (VkRect2D){ { x1, y1 }, { MAX(x2 - x1, 0), MAX(y2 - y1, 0) } };
-    }
+    VkRect2D sc = hle_draw_scissor(vpc, rt ? rt : ds);
     if (g_hle_gpucut == 1 || g_hle_gpucut == 4) {
         sc = (VkRect2D){ { 0, 0 }, { 1, 1 } };  /* debug: next to no fragments */
     }
@@ -4620,13 +4636,14 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     uint32_t vfirst = g_norec & 2 ? 0 : first_vertex(nb, strides, offs);
     if (!g_hvk.caps.vids) {
         /* the layout is the pipeline's (k.vi): only the buffers and strides */
-        bool vi = rec_vertex_input(nb, bd, na, ad);
-        if (rec_vertex_buffers(nb, bufs, offs) || vi) {
-            VkDeviceSize st[HLE_DRAW_MAX_BIND];
-            for (uint32_t i = 0; i < nb; i++) {
-                st[i] = strides[i];
-            }
-            if (eds1) {
+        const bool dynamic_stride = eds1 && !g_static_vertex_stride;
+        const bool stride_changed = dynamic_stride && rec_vertex_input(nb, bd, na, ad);
+        if (rec_vertex_buffers(nb, bufs, offs) || stride_changed) {
+            if (dynamic_stride) {
+                VkDeviceSize st[HLE_DRAW_MAX_BIND];
+                for (uint32_t i = 0; i < nb; i++) {
+                    st[i] = strides[i];
+                }
                 T.vkCmdBindVertexBuffers2(cb, 0, nb, bufs, offs, NULL, st);
             } else {                    /* the strides are the pipeline's too (k.ds) */
                 T.vkCmdBindVertexBuffers(cb, 0, nb, bufs, offs);

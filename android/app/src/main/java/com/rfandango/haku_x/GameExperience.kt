@@ -13,7 +13,7 @@ import java.io.File
 import java.util.Locale
 
 /** Running-game conveniences, kept separate from emulation/pause ownership. */
-class GameExperience(private val activity: NativeCoreActivity, private val capture: ((Bitmap?) -> Unit) -> Unit,
+class GameExperience(private val activity: NativeCoreActivity, private val gameKey: String, private val capture: ((Bitmap?) -> Unit) -> Unit,
   private val action: (HotkeyAction) -> Unit, private val loupe: (deviceId: Int, held: Boolean) -> Unit) {
   var options = ExperienceOptions(); private set
   private var bindings = emptyMap<HotkeyAction, Int>()
@@ -98,7 +98,7 @@ class GameExperience(private val activity: NativeCoreActivity, private val captu
       Thread {
         val result = runCatching {
           val name = "HakuX-Mali-${System.currentTimeMillis()}.png"
-          if (Build.VERSION.SDK_INT >= 29) {
+          val saved = if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
               put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/png")
               put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/HakuX-Mali"); put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -107,12 +107,20 @@ class GameExperience(private val activity: NativeCoreActivity, private val captu
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore insert failed")
             try {
               resolver.openOutputStream(uri)!!.use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-              resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+              check(resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) == 1)
+              uri
             } catch (e: Exception) { resolver.delete(uri, null, null); throw e }
           } else {
             val folder = File(activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "HakuX-Mali").apply { mkdirs() }
-            File(folder, name).outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            val file = File(folder, name)
+            try {
+              file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } catch (e: Exception) { file.delete(); throw e }
+            androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".game-media", file)
           }
+          runCatching {
+            com.rfandango.haku_x.data.GameMediaStore(activity).use { it.add(gameKey, saved, "image/png") }
+          }.onFailure { android.util.Log.w("BoxForever-media", "Could not index screenshot", it) }
         }
         bitmap.recycle()
         activity.runOnUiThread { Toast.makeText(activity, if (result.isSuccess) R.string.exp_screenshot_saved else R.string.exp_screenshot_failed, Toast.LENGTH_LONG).show() }
