@@ -555,6 +555,9 @@ const char *nc_io_state_drain(NcKernel *k, uint64_t timeout_ns);
 /* io.c: the cache partitions (3-5, bit n) the title uses: its utility
  * drive's and any it has a file open on. */
 unsigned nc_io_cache_partitions(void);
+#define NC_IO_LOCAL_CACHE_REL "CACHE/LocalCache00.bin"
+const char *nc_io_open_local_cache(void);
+bool nc_io_local_cache_path(char *out, size_t n, bool restore);
 /* kstate.c: the running thread's live frame, or (idle: none runs) the
  * scheduler's turn, as a savestate takes them; and after a load, the
  * context the guest CPU starts from. */

@@ -2745,12 +2745,67 @@ typedef struct NcFileState {
 #include "native/state/def.h"
 #include "native/state/sections.h"
 
-const char *nc_io_state_drain(NcKernel *k, uint64_t timeout_ns)
+static const char local_cache_path[] = "\\CACHE\\LocalCache00.bin";
+
+static bool is_local_cache(const NcFile *nf)
 {
-    /* the game's own save on E: half written: not a state to come back to */
+    const char *rel;
+    return nf->used && nf->kind == F_HOST && nf->partition == 1 && !nf->is_dir &&
+           device_of(nf->path, &rel) == 1 && !strcasecmp(rel, local_cache_path);
+}
+
+bool nc_io_local_cache_path(char *out, size_t n, bool restore)
+{
+    char root[600], dir[600], path[600];
+    struct stat st;
+    snprintf(root, sizeof(root), "%s/Partition1", g_hdd_root);
+    if (lstat(root, &st) != 0 && restore && errno == ENOENT) {
+        mkdir(root, 0775);
+    }
+    if (lstat(root, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        return false;
+    }
+    if (host_path(1, "\\CACHE", dir, sizeof(dir)) == 0 && restore) {
+        mkdir(dir, 0775);
+    }
+    if (lstat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        return false;
+    }
+    const int exists = host_path(1, local_cache_path, path, sizeof(path));
+    if ((exists == 0 && restore) || (exists == 1 && lstat(path, &st) == 0 && S_ISREG(st.st_mode))) {
+        return snprintf(out, n, "%s", path) < (int)n;
+    }
+    return false;
+}
+
+static bool local_cache_capturable(const NcFile *nf)
+{
+    char path[600];
+    struct stat opened, visible;
+    return is_local_cache(nf) && !nf->del && !nf->old_path[0] &&
+           nc_io_local_cache_path(path, sizeof(path), false) && !strcmp(path, nf->host) &&
+           fstat(nf->fd, &opened) == 0 &&
+           lstat(path, &visible) == 0 && opened.st_dev == visible.st_dev && opened.st_ino == visible.st_ino;
+}
+
+const char *nc_io_open_local_cache(void)
+{
     for (unsigned i = 0; i < MAX_FILES; i++) {
         const NcFile *nf = &g_files[i];
-        if (nf->used && nf->kind == F_HOST && nf->partition == 1 && nf->wrote) {
+        if (nf->wrote && local_cache_capturable(nf)) {
+            return nf->host;
+        }
+    }
+    return NULL;
+}
+
+const char *nc_io_state_drain(NcKernel *k, uint64_t timeout_ns)
+{
+    /* CACHE stores the exact bytes of LocalCache00.bin before FILE reopens it.
+     * Other written E: files may hold a partly written game save. */
+    for (unsigned i = 0; i < MAX_FILES; i++) {
+        const NcFile *nf = &g_files[i];
+        if (nf->used && nf->kind == F_HOST && nf->partition == 1 && nf->wrote && !local_cache_capturable(nf)) {
             nc_log("hakuX-native-state", "%s is being written", nf->path);
             return "the game is writing its save; try again in a moment";
         }
@@ -2838,6 +2893,12 @@ bool nc_file_state_load(NcRd *r, unsigned v)
         nf->fd = -1;
         if (v < 4) { nf->share_allowed = 7; nf->share_granted = 0; nf->completion_port = nf->completion_key = 0; }
         if (nf->kind == F_HOST && !nf->is_dir) {
+            if (is_local_cache(nf)) {
+                char path[sizeof(nf->host)];
+                if (nc_io_local_cache_path(path, sizeof(path), false)) {
+                    snprintf(nf->host, sizeof(nf->host), "%s", path);
+                }
+            }
             nf->fd = open(nf->host, O_RDWR | O_CLOEXEC);
             if (nf->fd < 0 && errno == ENOENT && nf->partition >= 3 && v < 2) {
                 /* not on the drive as saved (CACHE, restored first): deleted

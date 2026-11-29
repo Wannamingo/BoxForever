@@ -12,6 +12,8 @@
  * table that says which title owns which drive). On load the drives become
  * what they were, before the open files are reopened (FILE), whatever the
  * game wrote to them since.
+ * An open E:/CACHE/LocalCache00.bin that the game wrote also gets a blob.
+ * Its record covers one file. Other E: files belong to the live HDD.
  *
  * A blob is gzip (level 1), <hash>.gz: the stores of the RP5's 9 games went
  * from 4.5 GB to 2.4 GB (GTA San Andreas' 650 MB drive to 21 MB, Dead or
@@ -546,7 +548,8 @@ static uint32_t raw_read(int part, uint8_t *buf)
 bool nc_cache_state_save(NcBuf *b)
 {
     const uint64_t t0 = mono_ns();
-    const unsigned mask = nc_io_cache_partitions() | 1u;     /* partition 0: the cache table */
+    const char *local_cache = nc_io_open_local_cache();
+    const unsigned mask = nc_io_cache_partitions() | 1u | (local_cache ? 1u << 1 : 0u);
     char bdir[600];
     blob_dir(bdir, sizeof(bdir));
     mkdir(bdir, 0700);
@@ -559,6 +562,26 @@ bool nc_cache_state_save(NcBuf *b)
     uint64_t bytes = 0, stored = 0, packed = 0;
     for (int p = 0; ok && p <= 5; p++) {
         if (!(mask & (1u << p))) {
+            continue;
+        }
+        if (p == 1) {
+            NcCacheFile f = {.path = NC_IO_LOCAL_CACHE_REL};
+            struct stat sb;
+            ok = lstat(local_cache, &sb) == 0 && S_ISREG(sb.st_mode) &&
+                 store_file(local_cache, bdir, f.hash, &stored, &packed);
+            if (ok) {
+                f.size = (uint64_t)sb.st_size;
+                f.mtime_ns = ts_ns(&sb.st_mtim);
+                const NcCachePart cp = {1, 0, 0, 1};
+                nc_rec_put(b, &nc_rec_NcCachePart, &cp);
+                nc_rec_put(b, &nc_rec_NcCacheFile, &f);
+                bytes += f.size;
+                files++;
+                nc_log("hakuX-native-state", "cache: captured E:/%s (%llu bytes)", f.path,
+                       (unsigned long long)f.size);
+            } else {
+                nc_state_fail("the game's local cache could not be saved (%s)", NC_IO_LOCAL_CACHE_REL);
+            }
             continue;
         }
         Walk w = {0};
@@ -701,6 +724,23 @@ static bool restore_drive(int p, const NcCacheDir *dirs, unsigned ndirs, const N
     return ok;
 }
 
+static bool restore_local_cache(const NcCacheFile *f, const char *bdir, uint64_t *copied)
+{
+    char blob[700], path[600];
+    const int kind = blob_find(bdir, f->hash, f->size, blob, sizeof(blob));
+    if (kind == BLOB_NONE || !nc_io_local_cache_path(path, sizeof(path), true) ||
+        !copy_blob(blob, kind, f->size, path)) {
+        nc_state_fail("the game's local cache could not be restored (%s)", NC_IO_LOCAL_CACHE_REL);
+        return false;
+    }
+    const struct timespec ts[2] = {{0, UTIME_OMIT},
+                                   {(time_t)(f->mtime_ns / 1000000000ull), (long)(f->mtime_ns % 1000000000ull)}};
+    utimensat(AT_FDCWD, path, ts, 0);
+    *copied += f->size;
+    nc_log("hakuX-native-state", "cache: restored E:/%s (%llu bytes)", f->path, (unsigned long long)f->size);
+    return true;
+}
+
 bool nc_cache_state_load(NcRd *r, unsigned v)
 {
     const uint64_t t0 = mono_ns();
@@ -711,14 +751,31 @@ bool nc_cache_state_load(NcRd *r, unsigned v)
     nc_rec_get(r, &nc_rec_NcCacheState, &st, v);
     bool ok = !r->fail && st.nparts <= 6;
     uint64_t copied = 0;
-    unsigned files = 0;
+    unsigned files = 0, seen_parts = 0;
     for (uint32_t i = 0; ok && i < st.nparts; i++) {
         NcCachePart cp = {0};
         nc_rec_get(r, &nc_rec_NcCachePart, &cp, v);
+        if (r->fail || cp.part > 5 || cp.part == 2 || (seen_parts & (1u << cp.part))) {
+            ok = false;
+            break;
+        }
+        seen_parts |= 1u << cp.part;
+        if (cp.part == 1) {
+            NcCacheFile f = {0};
+            if (v < 2 || cp.raw_len || cp.ndirs || cp.nfiles != 1) {
+                ok = false;
+                break;
+            }
+            nc_rec_get(r, &nc_rec_NcCacheFile, &f, v);
+            ok = !r->fail && !memcmp(f.path, NC_IO_LOCAL_CACHE_REL, sizeof(NC_IO_LOCAL_CACHE_REL)) &&
+                 restore_local_cache(&f, bdir, &copied);
+            files += ok;
+            continue;
+        }
         const void *raw = nc_rd_ptr(r, cp.raw_len);
         NcCacheDir *dirs = calloc(cp.ndirs ? cp.ndirs : 1, sizeof(*dirs));
         NcCacheFile *fl = calloc(cp.nfiles ? cp.nfiles : 1, sizeof(*fl));
-        ok = !r->fail && cp.part <= 5 && cp.raw_len <= RAW_MAX && dirs && fl;
+        ok = !r->fail && cp.raw_len <= RAW_MAX && dirs && fl;
         if (ok) {
             nc_recs_get(r, &nc_rec_NcCacheDir, dirs, sizeof(*dirs), cp.ndirs, v);
             nc_recs_get(r, &nc_rec_NcCacheFile, fl, sizeof(*fl), cp.nfiles, v);

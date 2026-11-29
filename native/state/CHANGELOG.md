@@ -68,3 +68,8 @@ One entry per section version (tools/native/statelock.py).
 
 - Preserve completion queues and waiting-thread result addresses
 - upgraded: v1..v3 states load
+
+## CACHE v2 (2026-11-29, after c00cafa)
+
+- Save and restore the open LocalCache00.bin on E: by content hash
+- upgraded: v1..v1 states load
