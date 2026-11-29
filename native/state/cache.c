@@ -12,7 +12,8 @@
  * table that says which title owns which drive). On load the drives become
  * what they were, before the open files are reopened (FILE), whatever the
  * game wrote to them since.
- * An open E:/CACHE/LocalCache00.bin that the game wrote also gets a blob.
+ * An open E:/CACHE/LocalCache00.bin also gets a blob, even when the game
+ * reused it from a previous session.
  * Its record covers one file. Other E: files belong to the live HDD.
  *
  * A blob is gzip (level 1), <hash>.gz: the stores of the RP5's 9 games went

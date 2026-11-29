@@ -2792,7 +2792,7 @@ const char *nc_io_open_local_cache(void)
 {
     for (unsigned i = 0; i < MAX_FILES; i++) {
         const NcFile *nf = &g_files[i];
-        if (nf->wrote && local_cache_capturable(nf)) {
+        if (local_cache_capturable(nf)) {
             return nf->host;
         }
     }
