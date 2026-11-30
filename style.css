@@ -143,6 +143,8 @@ a.support-button { text-decoration: none; }
 a.support-button:hover { background: #2a3925; border-color: #83a868; }
 .support-region, .support-preview { color: #c0cbbd; font-size: .875rem; }
 .support-preview { margin-top: 10px; }
+.support-preview summary { cursor: pointer; width: fit-content; }
+.support-qr { margin-top: 8px; border-radius: 6px; }
 
 .site-footer { border-top: 1px solid var(--edge); background: var(--charcoal); }
 .footer-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-block: 22px; gap: 9px 24px; }
