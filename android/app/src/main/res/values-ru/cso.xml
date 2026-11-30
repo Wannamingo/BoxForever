@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="cso_invalid_image">Не удалось прочитать «%1$s» как образ Xbox CSO. Проверьте целостность образа и формат сжатия.</string>
+  <string name="cso_missing_part">Не найдена часть CSO «%1$s». Поместите все части в одну папку.</string>
+  <string name="cso_incomplete_image">Образ CSO «%1$s» неполный. Поместите все части в одну папку и откройте первую часть из папки с играми.</string>
+</resources>

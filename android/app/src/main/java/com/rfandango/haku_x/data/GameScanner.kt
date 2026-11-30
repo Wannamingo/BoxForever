@@ -135,7 +135,7 @@ object GameScanner {
               }
               continue
             }
-            if (mime.isNullOrEmpty() || !isSupported(name) ||
+            if (mime.isNullOrEmpty() || !isSupported(name) || CsoDisc.firstPartForContinuation(name) in images ||
               (CciDisc.isContinuation(name) && name.substringBeforeLast('.').substringBeforeLast('.').lowercase(Locale.ROOT) + ".1.cci" in names)) {
               continue
             }
@@ -182,6 +182,7 @@ object GameScanner {
     val lower = fileName.lowercase(Locale.ROOT)
     val name = when {
       stripExtension && lower.endsWith(".1.cci") -> fileName.dropLast(".1.cci".length)
+      stripExtension && lower.endsWith(".1.cso") -> fileName.dropLast(".1.cso".length)
       stripExtension && lower.endsWith(".xiso.iso") -> fileName.dropLast(".xiso.iso".length)
       stripExtension && fileName.contains('.') -> fileName.substringBeforeLast('.')
       else -> fileName

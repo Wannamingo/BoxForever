@@ -64,10 +64,12 @@ object GameSources {
       if (children.any { !it.directory && it.name.equals("default.xbe", true) }) {
         candidates += dir; labels[dir.uri.toString()] = path.ifEmpty { dir.name }; return
       }
+      val fileNames = children.filterNot { it.directory }.mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
       for (child in children) {
         val name = if (path.isEmpty()) child.name else "$path/${child.name}"
         if (child.directory) find(child, name, depth + 1)
-        else if (!CciDisc.isContinuation(child.name) && child.name.substringAfterLast('.', "").lowercase(Locale.ROOT) in imageExtensions) {
+        else if (!CciDisc.isContinuation(child.name) && CsoDisc.firstPartForContinuation(child.name) !in fileNames &&
+          child.name.substringAfterLast('.', "").lowercase(Locale.ROOT) in imageExtensions) {
           candidates += child; labels[child.uri.toString()] = name
         }
       }
@@ -102,6 +104,7 @@ object GameSources {
   internal fun openImage(context: Context, doc: GameDocuments.Doc): ParcelFileDescriptor = when {
     CciDisc.isCci(doc) -> CciDisc.open(context, doc)
     doc.name.endsWith(".chd", true) -> ChdDisc.open(context, doc)
+    CsoDisc.isCso(doc.name) -> CsoDisc.open(context, doc)
     else -> openRaw(context, doc.uri)
   }
 
@@ -111,11 +114,20 @@ object GameSources {
 
   private fun validateImage(context: Context, doc: GameDocuments.Doc) {
     val chd = doc.name.endsWith(".chd", true)
-    if (!chd && !CciDisc.isCci(doc)) return
+    val cso = CsoDisc.isCso(doc.name)
+    if (!chd && !cso && !CciDisc.isCci(doc)) return
     openImage(context, doc).use { descriptor ->
       ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(descriptor.fileDescriptor)).use {
-        if (XboxDisc.partitionOf(it.channel) == null)
-          throw IOException(context.getString(if (chd) R.string.chd_invalid_image else R.string.cci_bad_part, doc.name))
+        val error = when {
+          cso -> R.string.cso_invalid_image
+          chd -> R.string.chd_invalid_image
+          else -> R.string.cci_bad_part
+        }
+        val partition = try { XboxDisc.partitionOf(it.channel) } catch (cause: IOException) {
+          if (!cso) throw cause
+          throw IOException(context.getString(error, doc.name), cause)
+        }
+        if (partition == null) throw IOException(context.getString(error, doc.name))
       }
     }
   }

@@ -104,46 +104,11 @@ internal object CciDisc {
         readFully(channel, ByteBuffer.wrap(encoded, 0, count), at)
         val pad = encoded[0].toInt() and 255
         if (pad > 3 || count <= pad + 1) throw IOException("Invalid CCI padding at sector $sector")
-        lz4(encoded, count - pad, decoded)
+        Lz4Block.decode(encoded, 1, count - pad, decoded)
       }
     }
 
     override fun close() = stream.close()
-  }
-
-  /** Decode one raw LZ4 block, including overlapping match copies. */
-  private fun lz4(src: ByteArray, end: Int, out: ByteArray) {
-    var read = 1
-    var write = 0
-    fun length(nibble: Int): Int {
-      var length = nibble
-      if (nibble == 15) {
-        var next: Int
-        do {
-          if (read == end) throw IOException("Truncated LZ4 length")
-          next = src[read++].toInt() and 255
-          length += next
-          if (length > out.size) throw IOException("Oversize LZ4 run")
-        } while (next == 255)
-      }
-      return length
-    }
-    while (read < end) {
-      val token = src[read++].toInt() and 255
-      val literals = length(token ushr 4)
-      if (literals > end - read || literals > out.size - write) throw IOException("Invalid LZ4 literal run")
-      src.copyInto(out, write, read, read + literals)
-      read += literals
-      write += literals
-      if (read == end) break
-      if (end - read < 2) throw IOException("Truncated LZ4 offset")
-      val offset = (src[read].toInt() and 255) or ((src[read + 1].toInt() and 255) shl 8)
-      read += 2
-      val match = length(token and 15) + 4
-      if (offset == 0 || offset > write || match > out.size - write) throw IOException("Invalid LZ4 match")
-      repeat(match) { out[write] = out[write - offset]; write++ }
-    }
-    if (write != out.size) throw IOException("Short LZ4 sector")
   }
 
   fun open(context: Context, doc: GameDocuments.Doc): ParcelFileDescriptor {

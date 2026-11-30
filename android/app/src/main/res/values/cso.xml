@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="cso_invalid_image">Cannot read “%1$s” as an Xbox CSO. Check the image and its compression format.</string>
+  <string name="cso_missing_part">Missing CSO part “%1$s”. Put all parts in the same folder.</string>
+  <string name="cso_incomplete_image">CSO “%1$s” is incomplete. Put all parts in one folder and open the first part from the games folder.</string>
+</resources>
