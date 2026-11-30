@@ -12,11 +12,31 @@ import java.io.IOException
 object GameDocuments {
   data class Doc(val uri: Uri, val name: String, val directory: Boolean, val size: Long, val modified: Long)
   private val columns = arrayOf("document_id", "_display_name", "mime_type", "_size", "last_modified")
+  private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
+
+  /** A single-file picker result can use an existing library grant to read its siblings. */
+  internal fun withTreeGrant(context: Context, uri: Uri): Uri {
+    if (uri.authority != EXTERNAL_STORAGE || DocumentsContract.isTreeUri(uri) ||
+      !DocumentsContract.isDocumentUri(context, uri)) return uri
+    val id = DocumentsContract.getDocumentId(uri)
+    for (grant in context.contentResolver.persistedUriPermissions) {
+      val tree = grant.uri
+      if (!grant.isReadPermission || tree.authority != EXTERNAL_STORAGE || !DocumentsContract.isTreeUri(tree)) continue
+      if (documentWithinTree(id, DocumentsContract.getTreeDocumentId(tree))) {
+        return DocumentsContract.buildDocumentUriUsingTree(tree, id)
+      }
+    }
+    return uri
+  }
+
+  internal fun documentWithinTree(id: String, root: String): Boolean =
+    id == root || id.startsWith(if (root.endsWith(':')) root else "$root/")
+
   /** Frontends commonly pass an absolute SD path; reuse its existing SAF grant instead of requiring broad storage access. */
   fun fromPath(context: Context, path: String): Uri {
     val normalized = File(path).toPath().normalize().toString().replace('\\', '/')
     for (grant in context.contentResolver.persistedUriPermissions) {
-      if (!grant.isReadPermission || grant.uri.authority != "com.android.externalstorage.documents") continue
+      if (!grant.isReadPermission || grant.uri.authority != EXTERNAL_STORAGE) continue
       val id = runCatching { DocumentsContract.getTreeDocumentId(grant.uri) }.getOrNull() ?: continue
       val volume = id.substringBefore(':'); val base = id.substringAfter(':').trim('/')
       val prefixes = if (volume == "primary") listOf("/storage/emulated/0/", "/sdcard/", "/storage/self/primary/") else listOf("/storage/$volume/", "/mnt/media_rw/$volume/")

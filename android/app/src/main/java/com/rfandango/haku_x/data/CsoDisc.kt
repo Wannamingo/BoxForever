@@ -30,7 +30,7 @@ internal object CsoDisc {
   private fun parts(context: Context, doc: GameDocuments.Doc): List<GameDocuments.Doc> {
     val match = numbered.matchEntire(doc.name) ?: return listOf(doc)
     val stem = match.groupValues[1]
-    val uri = doc.uri
+    val uri = GameDocuments.withTreeGrant(context, doc.uri)
     val parent = if (uri.scheme == "file") {
       File(uri.path.orEmpty()).parentFile?.let(Uri::fromFile)
     } else if (DocumentsContract.isTreeUri(uri)) {

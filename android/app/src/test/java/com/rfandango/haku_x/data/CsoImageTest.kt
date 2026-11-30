@@ -2,7 +2,9 @@ package com.rfandango.haku_x.data
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -23,6 +25,14 @@ class CsoImageTest {
   private val lz4 = byteArrayOf(0x1f, 0x31, 1, 0) + ByteArray(7) { 0xff.toByte() } +
     byteArrayOf(238.toByte(), 0x50) + ByteArray(5) { 0x31 }
   private val framed = int(lz4.size) + lz4
+
+  @Test fun singleFilePickerCanUseOnlyTheMatchingStorageTree() {
+    val id = "69F7-5240:Xbox/Split/Game.1.cso"
+    assertTrue(GameDocuments.documentWithinTree(id, "69F7-5240:Xbox"))
+    assertTrue(GameDocuments.documentWithinTree(id, "69F7-5240:"))
+    assertFalse(GameDocuments.documentWithinTree(id, "69F7-5240:Xbo"))
+    assertFalse(GameDocuments.documentWithinTree(id, "69F7-5241:"))
+  }
 
   @Test fun readsMixedV2SectorsAndUnalignedSpans() {
     val frameStoredRaw = int(Int.MIN_VALUE or sector) + raw
