@@ -6,9 +6,21 @@
 
 BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based on hakuX. The app requires an ARM64 device running Android 9 or later. [Upstream hakuX](https://github.com/rfandango/hakuX)
 
-**[Download APK 2.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk)** · [Release and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.0.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.0.0/BoxForever-3.0.0-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.0.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-## What's new in BoxForever 2.0.0
+[Official BoxForever website](https://wannamingo.github.io/BoxForever/)
+
+## What's new in BoxForever 3.0.0
+
+- **Cloud saves.** Sync slot 1 across devices with Google Drive or Yandex Disk. Choose a folder, create a subfolder and browse cloud saves by game, date and preview.
+- **Game transfer.** Export Xbox progress, selected slots and per-game settings as one ZIP. Share slots through Android, and rename or protect manual slots.
+- **Library and pause menu.** Search, launch and load saves while a scan is running. The first pause screen shows the main actions. Search in Settings can jump to individual controls.
+- **Disc images and game options.** Run Xbox DVD CHDs from microSD, create Android shortcuts, install DLC, apply xdelta patches, attach HD texture packs and choose a 0.5×–4× render scale in 0.25× steps or 64/128 MiB of Xbox memory.
+- **Compatibility.** Fixed the loading hang after the Ubisoft logo in *XIII*. Fixed large flashes and white gaps in foliage in tested scenes in *Psychonauts* on the stock Mali-G57 r40p0 driver.
+
+[Full 3.0.0 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.0.0#english)
+
+## Features introduced in BoxForever 2.0.0
 
 - **CCI on microSD.** Open single-file and split images directly.
 - **Video replay and magnifier.** Save the last 20 seconds as a 720p/30 MP4 with game audio. Hold Select + R3 to zoom in 2× and pan with the left stick.
@@ -21,11 +33,11 @@ BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based 
 
 ## Installation
 
-1. Download the signed APK. When upgrading, install it over your existing BoxForever copy so Android retains your app data.
-2. Open the library and select the folder containing your ISO, XISO or CCI images. You can also launch games from folders containing `default.xbe`.
+1. Download the signed APK. Version 3.0.0 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
+2. Open the library and select the folder containing your ISO, XISO, CCI or CHD images. You can also launch games from folders containing `default.xbe`.
 3. Choose a global driver in Settings or set a driver for an individual game in its settings. Options include System Vulkan, MaliSX2 0.6.1, Unified 0.5.1, experimental Unified 0.5.15, and ZIP import.
 
-Video replay requires Android 10 and hardware H.264 encoding. In ES-DE, select **BoxForever (Standalone)**. Existing **HakuX-Mali (Standalone)** assignments also work. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
+Video replay requires Android 10 and hardware H.264 encoding. To launch 3.0.0 from ES-DE, use a profile that targets `io.github.wannamingo.boxforever`. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Compatibility
 
@@ -33,7 +45,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 2.0.0 source is available under the `boxforever-v2.0.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
+The 3.0.0 source is available under the `boxforever-v3.0.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.0.0/android/README.md)
 
 ## License and credits
 
