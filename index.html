@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0c0b">
+  <meta name="description" content="BoxForever — эмулятор первой Xbox для Android. Скачайте APK, проверьте совместимость и запустите свои игры.">
+  <title>BoxForever — первая Xbox на Android</title>
+  <link rel="alternate" hreflang="ru" href="./index.html">
+  <link rel="alternate" hreflang="en" href="./en/index.html">
+  <link rel="alternate" hreflang="es" href="./es/index.html">
+  <link rel="alternate" hreflang="pt-BR" href="./pt-br/index.html">
+  <link rel="alternate" hreflang="x-default" href="./index.html">
+  <link rel="icon" href="./assets/boxforever.png" type="image/png">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./gallery.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">К основному содержанию</a>
+  <header class="site-header" id="top">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top"><img src="./assets/boxforever.png" width="36" height="36" alt="">BoxForever</a>
+      <nav aria-label="Разделы сайта">
+        <a href="#features">Возможности</a>
+        <a href="#compatibility">Совместимость</a>
+        <a href="#install">Установка</a>
+      </nav>
+      <div class="header-actions">
+        <details class="language-switch">
+          <summary aria-label="Язык сайта (Русский)">RU</summary>
+          <ul>
+            <li><a lang="ru" hreflang="ru" href="./index.html" aria-current="page">Русский</a></li>
+            <li><a lang="en" hreflang="en" href="./en/index.html">English</a></li>
+            <li><a lang="es" hreflang="es" href="./es/index.html">Español</a></li>
+            <li><a lang="pt-BR" hreflang="pt-BR" href="./pt-br/index.html">Português (Brasil)</a></li>
+          </ul>
+        </details>
+        <a class="repo-link" href="https://github.com/Wannamingo/BoxForever">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-layout">
+        <div class="hero-copy">
+          <p class="release-label"><span>Эмулятор Original Xbox</span><span>v2.0.0</span></p>
+          <h1 id="hero-title">Первая Xbox.<br><em>На Android.</em></h1>
+          <p class="hero-lede">Играйте в свою коллекцию на телефоне или портативной консоли. BoxForever запускает образы с microSD и запоминает настройки для каждой игры.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk">Скачать APK</a>
+            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.0.0">Что нового</a>
+          </div>
+        </div>
+        <figure class="cover">
+          <div class="cover-media">
+            <img src="./assets/nfs-underground.png" width="2560" height="1600" alt="Гоночный Volkswagen Golf на ночной трассе в Need for Speed: Underground" fetchpriority="high">
+          </div>
+          <figcaption><span>Need for Speed: Underground</span><span>Lenovo Legion Y700 (2025) · 4×</span></figcaption>
+        </figure>
+      </div>
+      <dl class="wrap facts" aria-label="Платформа, графика и форматы">
+        <div><dt>Система</dt><dd>Android 9+ <span>· ARM64</span></dd></div>
+        <div><dt>Графика</dt><dd>Vulkan <span>· до 4×</span></dd></div>
+        <div><dt>Образы</dt><dd>ISO <span>·</span> XISO <span>·</span> CSO <span>·</span> CCI</dd></div>
+      </dl>
+    </section>
+
+    <section class="showcase" id="features" aria-labelledby="features-title">
+      <div class="wrap section">
+        <div class="section-head">
+          <h2 id="features-title">Всё, что нужно<br class="wide-only"> во время игры.</h2>
+          <p>Выберите игру в библиотеке, настройте Vulkan-драйвер и графику под неё. BoxForever запомнит ваш выбор.</p>
+        </div>
+        <div class="gallery" data-gallery>
+          <div class="gallery-options">
+            <div class="gallery-items" aria-label="Экраны BoxForever">
+            <button class="gallery-option" type="button" id="library-tab" data-show="library-panel" aria-controls="library-panel">
+              <span class="option-title">Библиотека</span>
+              <span class="option-description">Найдите игру по названию, начните заново или загрузите последний слот.</span>
+            </button>
+            <button class="gallery-option" type="button" id="pause-tab" data-show="pause-panel" aria-controls="pause-panel">
+              <span class="option-title">Меню паузы</span>
+              <span class="option-description">Сохраните состояние, включите офлайн-читы или запишите последние 20 секунд игры со звуком.</span>
+            </button>
+            <button class="gallery-option" type="button" id="touch-tab" data-show="touch-panel" aria-controls="touch-panel">
+              <span class="option-title">Управление</span>
+              <span class="option-description">Играйте с геймпадом или экранными кнопками. В совместимых играх доступны гироскоп и сенсорный Light Gun.</span>
+            </button>
+            </div>
+            <a class="editorial-link" href="https://github.com/Wannamingo/BoxForever/blob/master/docs/GAME_DETAILS.md">Настройки и игровые данные</a>
+          </div>
+          <div class="gallery-panels">
+            <figure id="library-panel"><img src="./assets/library.png" width="1280" height="960" alt="Библиотека BoxForever с полем поиска и сеткой обложек" loading="lazy"><figcaption>Библиотека <span>RG476H</span></figcaption></figure>
+            <figure id="pause-panel"><img src="./assets/pause.png" width="1280" height="960" alt="Меню паузы с действиями сохранения, загрузки и видеоповтора" loading="lazy"><figcaption>Меню паузы <span>Тестовая сборка · RG476H</span></figcaption></figure>
+            <figure id="touch-panel"><img src="./assets/touch.png" width="1280" height="960" alt="Кнопки сенсорного геймпада поверх гоночной трассы" loading="lazy"><figcaption>Экранные кнопки <span>RG477M</span></figcaption></figure>
+          </div>
+        </div>
+        <div class="advantages">
+          <h3>Преимущества BoxForever</h3>
+          <ul class="advantage-list">
+            <li><h4>Игры с microSD</h4><p>Запускайте ISO, XISO, CSO и CCI, включая разделённые CCI. Поддерживаются и папки с default.xbe.</p></li>
+            <li>
+              <h4>Графика для каждой игры</h4>
+              <p>Внутренний масштаб 1×–4× с шагом 0,5×. Драйвер Vulkan и лимит FPS можно выбрать отдельно для каждой игры.</p>
+              <p>Форматы экрана <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 21:9</span>. Доступны авторежим и растягивание на весь экран.</p>
+            </li>
+            <li><h4>Сохранение в любой момент</h4><p>Сохраняйте состояние в слот и загружайте последний слот прямо из списка недавних игр.</p></li>
+            <li><h4>Управление на выбор</h4><p>Геймпады и настраиваемые кнопки на экране. В совместимых играх доступны гироскоп и сенсорный Light Gun.</p></li>
+            <li><h4>Клипы со звуком</h4><p>Сохраняйте последние 20 секунд игры в MP4 720p/30. Нужны Android 10+ и аппаратный H.264.</p></li>
+            <li><h4>Моды и офлайн-читы</h4><p>Встроенные тренеры ETM, импорт XBTF и выбор файла при конфликте модов или переводов.</p></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section compatibility" id="compatibility" aria-labelledby="compatibility-title">
+      <div class="compatibility-copy">
+        <h2 id="compatibility-title">Проверьте<br>совместимость.</h2>
+        <p>В APK уже входят MaliSX2 и Unified. Результат зависит от игры, устройства и выбранного драйвера.</p>
+        <a class="editorial-link" href="https://github.com/Wannamingo/BoxForever/blob/master/docs/COMPATIBILITY.md">Список проверенных игр</a>
+      </div>
+      <table class="devices">
+        <thead><tr><th scope="col">Производитель</th><th scope="col">Проверенные устройства</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Anbernic</th><td>RG476H, RG477H, RG477M, RG Rotate, RG Vita Pro</td></tr>
+          <tr><th scope="row">Huawei</th><td>P60 Pro</td></tr>
+          <tr><th scope="row">Lenovo</th><td>Legion Y700 (2025)</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="wrap section installation" id="install" aria-labelledby="install-title">
+      <div class="download-panel">
+        <img class="download-logo" src="./assets/boxforever.png" width="54" height="54" alt="">
+        <h2>BoxForever<br>2.0.0</h2>
+        <p>Подписанный APK · 23,5 МБ</p>
+        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk">Скачать APK</a>
+      </div>
+      <div class="setup">
+        <h2 id="install-title">Первый запуск</h2>
+        <ol>
+          <li><strong>Установите APK.</strong> Чтобы обновить BoxForever с сохранением данных, установите новую версию поверх текущей.</li>
+          <li><strong>Добавьте игры.</strong> Выберите папку со своими образами или с <code>default.xbe</code>.</li>
+          <li><strong>Запустите игру.</strong> При необходимости выберите драйвер и разрешение в её профиле.</li>
+        </ol>
+        <details><summary>Что входит в APK?</summary><p>Эмулятор, встроенные драйверы и офлайн-тренеры. Игры, BIOS и образы Xbox HDD проект не распространяет.</p></details>
+        <details><summary>Как запустить игру через ES-DE?</summary><p>Выберите BoxForever (Standalone) в <a href="https://github.com/Wannamingo/es-de-android-custom-systems">конфигурациях ES-DE для Android</a>.</p></details>
+        <details><summary>Что нужно для видеоповторов?</summary><p>Android 10 или новее и аппаратный кодировщик H.264.</p></details>
+      </div>
+    </section>
+
+    <section class="wrap support" id="support" aria-labelledby="support-title">
+      <div class="support-copy">
+        <h2 id="support-title">Поддержать BoxForever</h2>
+        <p>Ваш донат поможет выпускать обновления и проверять игры на реальных консолях.</p>
+      </div>
+      <div>
+        <div class="support-actions">
+          <a class="support-button" href="https://paypal.me/BoxForever">
+            <span class="support-method">PayPal</span>
+            <span class="support-region">Из-за рубежа</span>
+          </a>
+          <button class="support-button" type="button" aria-describedby="support-preview" disabled>
+            <span class="support-method">СБП</span>
+            <span class="support-region">Из России</span>
+          </button>
+        </div>
+        <p class="support-preview" id="support-preview">Оплата через СБП появится после подключения.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="#top"><img src="./assets/boxforever.png" width="30" height="30" alt="">BoxForever</a>
+      <p>На основе <a href="https://github.com/rfandango/hakuX">hakuX</a> · <a href="https://github.com/Wannamingo/BoxForever/blob/master/COPYING">GPLv3 или новее</a></p>
+      <div><a href="https://github.com/Wannamingo/BoxForever/releases">Все релизы</a><a href="https://github.com/Wannamingo/BoxForever/issues">Сообщить об ошибке</a></div>
+    </div>
+  </footer>
+</body>
+</html>

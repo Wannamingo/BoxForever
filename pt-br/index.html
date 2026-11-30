@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0c0b">
+  <meta name="description" content="BoxForever é um emulador do Xbox original para Android. Baixe o APK, confira a compatibilidade e jogue a sua coleção.">
+  <title>BoxForever — o Xbox original no Android</title>
+  <link rel="alternate" hreflang="ru" href="../index.html">
+  <link rel="alternate" hreflang="en" href="../en/index.html">
+  <link rel="alternate" hreflang="es" href="../es/index.html">
+  <link rel="alternate" hreflang="pt-BR" href="../pt-br/index.html">
+  <link rel="alternate" hreflang="x-default" href="../index.html">
+  <link rel="icon" href="../assets/boxforever.png" type="image/png">
+  <link rel="stylesheet" href="../style.css">
+  <script src="../gallery.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir para o conteúdo principal</a>
+  <header class="site-header" id="top">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top"><img src="../assets/boxforever.png" width="36" height="36" alt="">BoxForever</a>
+      <nav aria-label="Navegação do site">
+        <a href="#features">Recursos</a>
+        <a href="#compatibility">Compatibilidade</a>
+        <a href="#install">Instalação</a>
+      </nav>
+      <div class="header-actions">
+        <details class="language-switch">
+          <summary aria-label="Idioma do site (Português (Brasil))">PT-BR</summary>
+          <ul>
+            <li><a lang="ru" hreflang="ru" href="../index.html">Русский</a></li>
+            <li><a lang="en" hreflang="en" href="../en/index.html">English</a></li>
+            <li><a lang="es" hreflang="es" href="../es/index.html">Español</a></li>
+            <li><a lang="pt-BR" hreflang="pt-BR" href="../pt-br/index.html" aria-current="page">Português (Brasil)</a></li>
+          </ul>
+        </details>
+        <a class="repo-link" href="https://github.com/Wannamingo/BoxForever">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-layout">
+        <div class="hero-copy">
+          <p class="release-label"><span>Emulador de Xbox original</span><span>v2.0.0</span></p>
+          <h1 id="hero-title">O primeiro Xbox.<br><em>No Android.</em></h1>
+          <p class="hero-lede">Jogue sua coleção no celular ou em um console portátil. O BoxForever abre imagens pelo cartão microSD e guarda as configurações de cada jogo.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk">Baixar APK</a>
+            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.0.0">Novidades</a>
+          </div>
+        </div>
+        <figure class="cover">
+          <div class="cover-media">
+            <img src="../assets/nfs-underground.png" width="2560" height="1600" alt="Um Volkswagen Golf em uma pista noturna de Need for Speed: Underground" fetchpriority="high">
+          </div>
+          <figcaption><span>Need for Speed: Underground</span><span>Lenovo Legion Y700 (2025) · 4×</span></figcaption>
+        </figure>
+      </div>
+      <dl class="wrap facts" aria-label="Plataforma, gráficos e formatos">
+        <div><dt>Sistema</dt><dd>Android 9+ <span>· ARM64</span></dd></div>
+        <div><dt>Gráficos</dt><dd>Vulkan <span>· até 4×</span></dd></div>
+        <div><dt>Imagens de disco</dt><dd>ISO <span>·</span> XISO <span>·</span> CSO <span>·</span> CCI</dd></div>
+      </dl>
+    </section>
+
+    <section class="showcase" id="features" aria-labelledby="features-title">
+      <div class="wrap section">
+        <div class="section-head">
+          <h2 id="features-title">Tudo o que você precisa<br class="wide-only"> na hora de jogar.</h2>
+          <p>Escolha um jogo na biblioteca e ajuste o driver Vulkan e os gráficos. O BoxForever guarda suas preferências.</p>
+        </div>
+        <div class="gallery" data-gallery>
+          <div class="gallery-options">
+            <div class="gallery-items" aria-label="Telas do BoxForever">
+            <button class="gallery-option" type="button" id="library-tab" data-show="library-panel" aria-controls="library-panel">
+              <span class="option-title">Biblioteca</span>
+              <span class="option-description">Busque um jogo pelo nome, comece do zero ou carregue o último estado salvo.</span>
+            </button>
+            <button class="gallery-option" type="button" id="pause-tab" data-show="pause-panel" aria-controls="pause-panel">
+              <span class="option-title">Menu de pausa</span>
+              <span class="option-description">Salve o estado, ative cheats offline ou grave os últimos 20 segundos de jogo com áudio.</span>
+            </button>
+            <button class="gallery-option" type="button" id="touch-tab" data-show="touch-panel" aria-controls="touch-panel">
+              <span class="option-title">Controles</span>
+              <span class="option-description">Jogue com um controle ou com botões na tela. Jogos compatíveis aceitam giroscópio e pistola de luz por toque.</span>
+            </button>
+            </div>
+            <a class="editorial-link" href="https://github.com/Wannamingo/BoxForever/blob/master/docs/GAME_DETAILS.md">Configurações e dados dos jogos</a>
+          </div>
+          <div class="gallery-panels">
+            <figure id="library-panel"><img src="../assets/library.png" width="1280" height="960" alt="Biblioteca do BoxForever com busca e capas dos jogos em grade" loading="lazy"><figcaption>Biblioteca <span>RG476H</span></figcaption></figure>
+            <figure id="pause-panel"><img src="../assets/pause.png" width="1280" height="960" alt="Menu de pausa com opções de salvar, carregar e gravar um replay" loading="lazy"><figcaption>Menu de pausa <span>Versão de teste · RG476H</span></figcaption></figure>
+            <figure id="touch-panel"><img src="../assets/touch.png" width="1280" height="960" alt="Controles na tela sobre uma pista de corrida" loading="lazy"><figcaption>Controles na tela <span>RG477M</span></figcaption></figure>
+          </div>
+        </div>
+        <div class="advantages">
+          <h3>Vantagens do BoxForever</h3>
+          <ul class="advantage-list">
+            <li><h4>Jogue pelo microSD</h4><p>Abra imagens ISO, XISO, CSO e CCI, inclusive CCI dividido em partes. Também dá para abrir jogos em pastas com default.xbe.</p></li>
+            <li>
+              <h4>Gráficos por jogo</h4>
+              <p>Escala de resolução interna de 1× a 4× em passos de 0,5×. Escolha o driver Vulkan e o limite de FPS para cada jogo.</p>
+              <p>Formatos de tela <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 21:9</span>. Também é possível usar o modo automático ou esticar a imagem para preencher a tela.</p>
+            </li>
+            <li><h4>Salve a qualquer momento</h4><p>Salve o estado em um slot e carregue o mais recente pela lista de jogos recentes.</p></li>
+            <li><h4>Controles do seu jeito</h4><p>Use um controle ou personalize os botões na tela. Jogos compatíveis aceitam giroscópio e pistola de luz por toque.</p></li>
+            <li><h4>Clipes com áudio do jogo</h4><p>Salve os últimos 20 segundos em MP4 a 720p/30. Requer Android 10 ou superior e codificação H.264 por hardware.</p></li>
+            <li><h4>Mods e cheats offline</h4><p>Use trainers ETM integrados, importe XBTF e escolha qual arquivo carregar quando mods ou traduções entrarem em conflito.</p></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section compatibility" id="compatibility" aria-labelledby="compatibility-title">
+      <div class="compatibility-copy">
+        <h2 id="compatibility-title">Confira a<br>compatibilidade.</h2>
+        <p>O APK inclui MaliSX2 e Unified. A compatibilidade depende do jogo, do aparelho e do driver escolhido.</p>
+        <a class="editorial-link" href="https://github.com/Wannamingo/BoxForever/blob/master/docs/COMPATIBILITY.md">Jogos testados</a>
+      </div>
+      <table class="devices">
+        <thead><tr><th scope="col">Marca</th><th scope="col">Dispositivos testados</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Anbernic</th><td>RG476H, RG477H, RG477M, RG Rotate, RG Vita Pro</td></tr>
+          <tr><th scope="row">Huawei</th><td>P60 Pro</td></tr>
+          <tr><th scope="row">Lenovo</th><td>Legion Y700 (2025)</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="wrap section installation" id="install" aria-labelledby="install-title">
+      <div class="download-panel">
+        <img class="download-logo" src="../assets/boxforever.png" width="54" height="54" alt="">
+        <h2>BoxForever<br>2.0.0</h2>
+        <p>APK assinado · 23,5 MB</p>
+        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.0.0/BoxForever-2.0.0-release.apk">Baixar APK</a>
+      </div>
+      <div class="setup">
+        <h2 id="install-title">Primeiros passos</h2>
+        <ol>
+          <li><strong>Instale o APK.</strong> Para manter seus dados, instale a atualização por cima da versão atual do BoxForever.</li>
+          <li><strong>Adicione seus jogos.</strong> Escolha uma pasta com suas imagens de disco ou com <code>default.xbe</code>.</li>
+          <li><strong>Abra um jogo.</strong> Se precisar, ajuste o driver e a resolução no perfil do jogo.</li>
+        </ol>
+        <details><summary>O que vem no APK?</summary><p>O emulador, os drivers e os cheats offline. O projeto não distribui jogos, arquivos de BIOS nem imagens do HD do Xbox.</p></details>
+        <details><summary>Como abro um jogo pelo ES-DE?</summary><p>Escolha BoxForever (Standalone) nas <a href="https://github.com/Wannamingo/es-de-android-custom-systems">configurações do ES-DE para Android</a>.</p></details>
+        <details><summary>O que preciso para gravar replays?</summary><p>Android 10 ou superior e um codificador H.264 por hardware.</p></details>
+      </div>
+    </section>
+
+    <section class="wrap support" id="support" aria-labelledby="support-title">
+      <div class="support-copy">
+        <h2 id="support-title">Apoie o BoxForever</h2>
+        <p>Sua doação ajuda a lançar atualizações e a testar jogos em consoles de verdade.</p>
+      </div>
+      <div>
+        <div class="support-actions">
+          <a class="support-button" href="https://paypal.me/BoxForever">
+            <span class="support-method">PayPal</span>
+            <span class="support-region">Fora da Rússia</span>
+          </a>
+          <button class="support-button" type="button" aria-describedby="support-preview" disabled>
+            <span class="support-method">SBP</span>
+            <span class="support-region">Da Rússia</span>
+          </button>
+        </div>
+        <p class="support-preview" id="support-preview">O pagamento via SBP estará disponível após a ativação.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="#top"><img src="../assets/boxforever.png" width="30" height="30" alt="">BoxForever</a>
+      <p>Baseado no <a href="https://github.com/rfandango/hakuX">hakuX</a> · <a href="https://github.com/Wannamingo/BoxForever/blob/master/COPYING">GPLv3 ou posterior</a></p>
+      <div><a href="https://github.com/Wannamingo/BoxForever/releases">Todas as versões</a><a href="https://github.com/Wannamingo/BoxForever/issues">Relatar um erro</a></div>
+    </div>
+  </footer>
+</body>
+</html>
