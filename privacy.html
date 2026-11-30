@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How BoxForever uses data when you connect Google Drive for cloud saves.">
+  <title>Privacy Policy · BoxForever</title>
+  <link rel="icon" href="./assets/boxforever.png" type="image/png">
+  <link rel="stylesheet" href="./style.css">
+  <style>
+    main { width: min(46rem, calc(100% - 2.5rem)); margin: 3rem auto 5rem; }
+    h1 { font-size: clamp(2.25rem, 7vw, 3.5rem); line-height: 1.12; }
+    h2 { margin: 2rem 0 .45rem; }
+    p { margin: .65rem 0; }
+    [lang="ru"] { border-top: 1px solid var(--edge); margin-top: 3rem; padding-top: 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav aria-label="Page links"><a href="./">BoxForever</a> · <a href="./terms.html">Terms of Use</a> · <a href="#ru" lang="ru">Русский</a></nav>
+    <h1>Privacy Policy</h1>
+    <p>Effective <time datetime="2026-11-30">November 30, 2026</time></p>
+    <p>BoxForever is an Android emulator. This policy explains how its optional cloud-save feature uses Google Drive. You can use the emulator and save locally without connecting a Google account.</p>
+    <h2>Data accessed and why</h2>
+    <p>When you connect Google Drive, BoxForever requests the <code>drive.file</code> permission. This lets it create and manage files it creates and files you make available to it. The app uses your Google account email address and a Drive account identifier to identify the connection, and keeps them with the selected folder’s name and identifier in its local settings.</p>
+    <p>Cloud sync reads and writes save archives for slot 1 in the folder you connect. An archive contains an emulator save state, game and slot identifiers, the save time and checksum, a screenshot if available, and any files captured with the state that are needed to restore it. BoxForever also writes a small file that marks the archive as ready to restore. Downloads from the folder let you continue on another device signed in to the same account.</p>
+    <h2>Storage and sharing</h2>
+    <p>For Google Drive sync, BoxForever communicates directly with Google’s services. The project does not receive or store your Drive files on its own servers. The app uses Google Play services to obtain authorization. BoxForever uses information received from Google APIs only to connect the selected account and provide cloud saves. It does not sell that information or use it for advertising.</p>
+    <p>BoxForever’s use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy#limited-use">Google API Services User Data Policy, including its Limited Use requirements</a>. Google processes data under its own <a href="https://policies.google.com/privacy">Privacy Policy</a>.</p>
+    <h2>Disconnecting and deleting data</h2>
+    <p>To stop syncing and remove the connection settings from BoxForever on a device, disconnect the folder in the app’s cloud-save settings. To revoke the app’s Google access, use your <a href="https://myaccount.google.com/connections">Google Account connections</a>. To delete remote saves, remove the files in Google Drive. Local saves can be deleted through BoxForever. Disconnecting leaves your existing saves in place.</p>
+    <h2>Contact</h2>
+    <p>For privacy questions, use the support email displayed by Google during authorization or the <a href="https://github.com/Wannamingo/BoxForever/issues">BoxForever support tracker</a>. Keep account details and save files out of public reports.</p>
+    <section lang="ru" id="ru">
+      <h2>Политика конфиденциальности</h2>
+      <p>Действует с <time datetime="2026-11-30">30 ноября 2026 года</time>.</p>
+      <p>BoxForever — эмулятор для Android. Эта политика описывает доступ к Google Диску для облачных сохранений. Подключение добровольное. Локальные сохранения доступны без входа в Google.</p>
+      <h3>К каким данным обращается приложение</h3>
+      <p>BoxForever запрашивает разрешение <code>drive.file</code> для работы с созданными приложением или предоставленными ему файлами. В настройках на устройстве хранятся адрес Google-аккаунта, идентификатор аккаунта Диска, название и идентификатор выбранной папки. Они используются для определения подключения.</p>
+      <p>В выбранной папке BoxForever читает и записывает архивы слота 1. Архив содержит состояние эмулятора, идентификатор игры и номер слота, дату и контрольную сумму, снимок кадра при наличии и файлы, захваченные вместе с состоянием и необходимые для его восстановления. Отдельный служебный файл отмечает готовность архива к загрузке. С другого устройства можно получить сохранение через тот же аккаунт.</p>
+      <h3>Хранение и передача</h3>
+      <p>При синхронизации BoxForever обращается непосредственно к сервисам Google. Серверы проекта не получают и не хранят ваши файлы с Диска. Для авторизации приложение использует сервисы Google Play. Данные, полученные через Google API, используются для подключения выбранного аккаунта и облачных сохранений. BoxForever не продаёт их и не использует для рекламы.</p>
+      <p>Использование и передача этих данных соответствуют <a href="https://developers.google.com/terms/api-services-user-data-policy#limited-use">политике Google API, включая требования Limited Use</a>. Google обрабатывает данные согласно своей <a href="https://policies.google.com/privacy">политике конфиденциальности</a>.</p>
+      <h3>Отключение и удаление данных</h3>
+      <p>Отключите папку в настройках облачных сохранений, чтобы остановить синхронизацию и убрать настройки подключения с устройства. Доступ приложения можно отозвать в <a href="https://myaccount.google.com/connections">настройках подключений Google-аккаунта</a>. Удаляйте облачные копии в Google Диске, а локальные слоты — в BoxForever. При отключении папки существующие сохранения остаются доступны.</p>
+      <h3>Контакты</h3>
+      <p>По вопросам конфиденциальности используйте почту поддержки с экрана согласия Google или <a href="https://github.com/Wannamingo/BoxForever/issues">трекер проекта</a>. Не прикладывайте личные данные и сохранения к публичным сообщениям.</p>
+    </section>
+  </main>
+</body>
+</html>
