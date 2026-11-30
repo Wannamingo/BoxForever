@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="state_cloud_title">Cloud saves</string>
+  <string name="state_cloud_hint">Use the same cloud folder on each device. BoxForever synchronizes Slot 1 for each game. Other slots stay on the device. Protected slots and conflicts are left unchanged.</string>
+  <string name="state_cloud_webdav">Connect WebDAV</string>
+  <string name="state_cloud_webdav_hint">Enter the HTTPS address of an existing writable folder. Use the same address on every device. Use an app password if your provider supplies one.</string>
+  <string name="state_cloud_webdav_address">HTTPS folder address</string>
+  <string name="state_cloud_webdav_user">Username</string>
+  <string name="state_cloud_webdav_password">Password or app password</string>
+  <string name="state_cloud_webdav_error">Could not open the WebDAV folder. Check the address, connection and account details.</string>
+  <string name="state_cloud_webdav_connect">Connect</string>
+  <string name="state_cloud_connected">Folder connected</string>
+  <string name="state_cloud_folder">Choose folder</string>
+  <string name="state_cloud_sync">Sync now</string>
+  <string name="state_cloud_disconnect">Disconnect folder</string>
+  <string name="state_cloud_unavailable">The folder is unavailable. Check access and try again.</string>
+  <string name="state_cloud_result">Uploaded %1$d · downloaded %2$d · conflicts %3$d · errors %4$d</string>
+  <string name="state_share">Share save state</string>
+  <string name="state_share_preparing">Packing the save state…</string>
+  <string name="state_archive_import">Import save-state ZIP</string>
+  <string name="state_archive_import_hint">Restore a shared archive for this edition into an empty slot.</string>
+  <string name="state_archive_imported">Imported into %1$s</string>
+  <string name="state_archive_import_unavailable">Close the running game and make sure a slot is free.</string>
+  <string name="state_archive_error">Could not read or pack this save state and its cache files.</string>
+</resources>

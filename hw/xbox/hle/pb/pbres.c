@@ -13,6 +13,7 @@
 #include "hw/xbox/hle/tex/xg_swizzle.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "hw/xbox/hle/vk/guest_ram.h"
+#include "xxhash.h"
 
 /* ---- arena ------------------------------------------------------------------- */
 
@@ -263,6 +264,129 @@ static bool tex_desc(const uint32_t h5[5], HleResDesc *dp, HleResInfo *rip)
     return true;
 }
 
+/* The pack stores already decoded BGRA pixels. Match exact Xbox texture
+ * contents and dimensions before using a replacement in a normal upload. */
+static GHashTable *hd_files, *hd_sizes;
+static char *hd_path;
+
+void hle_draw_hd_texture_pack(const char *path)
+{
+    if (hd_files) {
+        g_hash_table_destroy(hd_files);
+        g_hash_table_destroy(hd_sizes);
+        g_free(hd_path);
+        hd_files = hd_sizes = NULL;
+        hd_path = NULL;
+    }
+    if (!path || !*path) {
+        return;
+    }
+    g_autofree char *index = g_build_filename(path, "index.txt", NULL);
+    FILE *entries = fopen(index, "r");
+    if (!entries) {
+        return;
+    }
+    hd_files = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    hd_sizes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    char name[112];
+    for (unsigned i = 0; i < 64 && fgets(name, sizeof(name), entries); i++) {
+        name[strcspn(name, "\r\n")] = '\0';
+        const char *hash = strrchr(name, '-');
+        if (!hash || strlen(hash) != 37 || strcmp(hash + 33, ".bft") ||
+            strspn(hash + 1, "0123456789abcdef") != 32 ||
+            strspn(name, "0123456789x-") != (size_t)(hash - name + 1)) {
+            continue;
+        }
+        g_hash_table_add(hd_sizes, g_strndup(name, hash - name + 1));
+        g_hash_table_add(hd_files, g_strdup(name));
+    }
+    fclose(entries);
+    hd_path = g_strdup(path);
+    hle_log("hakuX-hle-front", "HD textures: %u entries", g_hash_table_size(hd_files));
+}
+
+static bool hd_texture_trace(void)
+{
+    const char *env = getenv("HAKUX_HD_TEXTURE_KEYS");
+    if (env && !strcmp(env, "1")) {
+        return true;
+    }
+#ifdef __ANDROID__
+    static HleProp trace;
+    char value[PROP_VALUE_MAX];
+    return hle_prop_new(&trace, "debug.hakux.hdtex", value) && !strcmp(value, "1");
+#else
+    return false;
+#endif
+}
+
+static bool hd_texture_replace(uint32_t id, const HleResDesc *d, const HleResInfo *ri,
+                               const uint8_t *src)
+{
+    if (d->kind != HLE_RK_TEXTURE || d->border || ri->levels != 1 ||
+        (d->fmt != HLE_XFMT_A8R8G8B8 && d->fmt != HLE_XFMT_X8R8G8B8) ||
+        d->w == 0 || d->h == 0 || ri->bytes != (uint64_t)d->w * d->h * 4) {
+        return false;
+    }
+    bool trace = hd_texture_trace();
+    if (!trace && !hd_files) {
+        return false;
+    }
+    char prefix[32];
+    snprintf(prefix, sizeof(prefix), "%02x-%ux%u-", d->fmt, d->w, d->h);
+    bool matched_size = hd_sizes && g_hash_table_contains(hd_sizes, prefix);
+    if (!trace && !matched_size) {
+        return false;
+    }
+    XXH128_hash_t hash = XXH3_128bits(src, ri->bytes);
+    char key[112];
+    snprintf(key, sizeof(key), "%s%016" PRIx64 "%016" PRIx64 ".bft",
+             prefix, (uint64_t)hash.high64, (uint64_t)hash.low64);
+    if (trace) {
+        static GHashTable *logged;
+        if (!logged) {
+            logged = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+        }
+        if (g_hash_table_size(logged) < 96 && g_hash_table_add(logged, g_strdup(key))) {
+            hle_log("hakuX-hle-front", "HD texture key=%s id=%u", key, id);
+        }
+    }
+    if (!matched_size || !g_hash_table_contains(hd_files, key)) {
+        return false;
+    }
+    g_autofree char *file = g_build_filename(hd_path, key, NULL);
+    FILE *stream = fopen(file, "rb");
+    if (!stream) {
+        return false;
+    }
+    uint8_t header[12];
+    bool valid = fread(header, sizeof(header), 1, stream) == 1 && !memcmp(header, "BFT1", 4) &&
+        !header[6] && !header[7] && !header[10] && !header[11];
+    uint32_t w = valid ? header[4] | ((uint32_t)header[5] << 8) : 0;
+    uint32_t h = valid ? header[8] | ((uint32_t)header[9] << 8) : 0;
+    uint32_t scale = w / d->w;
+    valid = valid && scale >= 2 && scale <= 4 && w <= 2048 && h <= 2048 &&
+        w == d->w * scale && h == d->h * scale;
+    uint32_t bytes = valid ? w * h * 4 : 0;
+    valid = valid && !fseek(stream, 0, SEEK_END) && ftell(stream) == (long)(12 + bytes) &&
+        !fseek(stream, 12, SEEK_SET);
+    uint8_t *pixels;
+    uint32_t off = valid ? arena_alloc(bytes, 16, &pixels) : HLE_ARENA_FULL;
+    bool loaded = off != HLE_ARENA_FULL && fread(pixels, bytes, 1, stream) == 1;
+    fclose(stream);
+    if (!loaded) {
+        return false;
+    }
+    HleCmdTex *cmd = hle_fe_begin(HLE_OP_TEX, sizeof(*cmd));
+    *cmd = (HleCmdTex){ .id = id, .xfmt = d->fmt, .w = w, .h = h, .d = 1,
+                       .levels = 1, .faces = 1, .arena_off = off, .arena_len = bytes };
+    static unsigned logged_count;
+    if (logged_count++ < 64) {
+        hle_log("hakuX-hle-front", "HD texture applied %s %ux%u -> %ux%u", key, d->w, d->h, w, h);
+    }
+    return true;
+}
+
 /* The texels of texture d (header words h5; P8: palette pal, npal entries)
  * unswizzled or converted into the arena as object id's image (HLE_OP_TEX);
  * false if they can't be (format, memory, arena). */
@@ -292,6 +416,9 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
     const uint8_t *src = hle_pa_ptr(hle_res_data_pa(h5[1]), ri.bytes);
     if (!src) {
         return false;
+    }
+    if (hd_texture_replace(id, &d, &ri, src)) {
+        return true;
     }
     /* P8 expands to A8R8G8B8 on the way into the arena, and so does DXT in a
      * volume (dxt_volume) or on a GPU without BC (Mali, PowerVR's B-Series:

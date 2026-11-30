@@ -49,6 +49,7 @@ import com.rfandango.haku_x.ui.common.notify
 import com.rfandango.haku_x.ui.theme.AppTheme
 import com.rfandango.haku_x.ui.theme.appInDarkTheme
 import com.rfandango.haku_x.ui.update.UpdateDialog
+import com.rfandango.haku_x.ui.update.ProjectSupportActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -206,6 +207,7 @@ fun SettingsScreen(
     if (category == SettingsCategory.GRAPHICS) ExperienceSettingsSection(category, autoOnly = true)
     SettingsGroup(category == SettingsCategory.APP) {
       SettingsBackupSection()
+      CloudSavesSection()
       Section(stringResource(R.string.ui_category_app))
       SettingsTarget(R.string.ui_app_language) {
         ListItem(
@@ -561,6 +563,8 @@ fun SettingsScreen(
         headlineContent = { Text(stringResource(R.string.settings_about_title)) },
         supportingContent = { Text(stringResource(R.string.settings_about_desc)) },
       )
+      Section(stringResource(R.string.settings_support_title))
+      ProjectSupportActions()
     }
     ExperienceSettingsSection(category)
   }

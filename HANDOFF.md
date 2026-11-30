@@ -41,7 +41,7 @@ DOA2 mod (below).
 
 ## Build and check
 
-- Build: `cmake --build build/native/core --target hakuxcore`, then
+- Build: `cmake --build build/native/core --target hakuxcore boxforever_chd boxforever_xdelta`, then
   `bash tools/native/app-libs.sh` (the libraries into `jniLibs`; without it
   Gradle packs the old core), then `android/gradlew assembleDebug`. First
   configure: `android/README.md`.

@@ -29,9 +29,17 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameSources
+import com.rfandango.haku_x.data.DiscInfo
+import com.rfandango.haku_x.data.GameShortcuts
+import com.rfandango.haku_x.data.XboxDisc
+import com.rfandango.haku_x.ui.library.GameLaunchDialog
+import com.rfandango.haku_x.data.GameOverrides
+import com.rfandango.haku_x.data.XboxMemory
 import com.rfandango.haku_x.data.PreviousVersion
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.Storage
@@ -47,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CancellationException
@@ -63,7 +72,13 @@ class LauncherActivity : ComponentActivity() {
   override fun attachBaseContext(base: android.content.Context) {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
-  private data class Launch(val uri: Uri, val path: String?, val title: String?, val external: Boolean, val state: String? = null)
+  private data class Launch(val uri: Uri, val path: String?, val title: String?, val external: Boolean,
+    val state: String? = null, val ramMb: Int? = null)
+  private data class MemoryMismatch(val game: Game, val store: SaveStateStore, val slot: Int,
+    val current: Int, val required: Int)
+  private var memoryMismatch by mutableStateOf<MemoryMismatch?>(null)
+  private var shortcutLaunch by mutableStateOf<Pair<Game, DiscInfo>?>(null)
+  private var shortcutJob: Job? = null
   private var preparing by mutableStateOf<GameSources.Progress?>(null)
   private var choices by mutableStateOf<List<GameSources.Choice>?>(null)
   private var preparationError by mutableStateOf<String?>(null)
@@ -94,7 +109,7 @@ class LauncherActivity : ComponentActivity() {
         when (result) {
           is GameSources.Result.Choose -> choices = result.choices
           is GameSources.Result.Ready -> {
-            startCore(request.uri, request.path, request.title, request.external, request.state)
+            startCore(request.uri, request.path, request.title, request.external, request.state, request.ramMb)
           }
         }
       } catch (_: CancellationException) {
@@ -111,6 +126,17 @@ class LauncherActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        while (isActive) {
+          withContext(Dispatchers.IO) {
+            runCatching { com.rfandango.haku_x.data.CloudSaves.sync(this@LauncherActivity) }
+              .onFailure { Log.w(TAG, "Cloud save check deferred", it) }
+          }
+          delay(45_000)
+        }
+      }
+    }
     val prefs = AppPrefs(this)
 
     val usableFolders = prefs.gamesFolders.filter { Storage.hasReadPermission(this, it) }
@@ -145,17 +171,10 @@ class LauncherActivity : ComponentActivity() {
           needsMigration = needsMigration,
           needsSetup = !folderReady,
           onLaunchGame = { game: Game ->
-            Log.i(TAG, "launch: path=${game.relativePath} uri=${game.uri} size=${game.sizeBytes}")
-            Storage.persistPermission(this, game.uri)
-            prepareLaunch(Launch(game.uri, game.relativePath, game.title, false))
+            startNewGame(game)
           },
           onLaunchState = { game: Game, store: SaveStateStore, slot: Int ->
-            Log.i(TAG, "launch: path=${game.relativePath} into savestate slot $slot")
-            Storage.persistPermission(this, game.uri)
-            /* the state's frame on screen while the core starts (NativeCoreActivity holds it) */
-            val held = RelaunchActivity.heldFrame(this)
-            runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
-            prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, store.state(slot).absolutePath))
+            chooseSavedGame(game, store, slot)
           },
           onLaunchDashboard = {
             Log.i(TAG, "launch: the dashboard")
@@ -172,7 +191,25 @@ class LauncherActivity : ComponentActivity() {
             finish()
           },
           openInsignia = openInsignia,
+          announceRelease = !openInsignia && intent.action != GameShortcuts.ACTION &&
+            intent.data == null && !intent.hasExtra("rom_path") &&
+            intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank(),
         )
+        shortcutLaunch?.let { (game, disc) ->
+          GameLaunchDialog(game, disc, ::startNewGame, ::chooseSavedGame, onDismiss = { shortcutLaunch = null })
+        }
+        memoryMismatch?.let { mismatch ->
+          AlertDialog(
+            onDismissRequest = { memoryMismatch = null },
+            title = { Text(getString(R.string.state_memory_title)) },
+            text = { Text(getString(R.string.state_memory_message, mismatch.required, mismatch.current)) },
+            confirmButton = { TextButton(onClick = {
+              memoryMismatch = null
+              startSavedGame(mismatch.game, mismatch.store, mismatch.slot, mismatch.required)
+            }) { Text(getString(R.string.state_load_with_memory, mismatch.required)) } },
+            dismissButton = { TextButton(onClick = { memoryMismatch = null }) { Text(getString(android.R.string.cancel)) } },
+          )
+        }
         preparing?.let {
           AlertDialog(
             onDismissRequest = { preparationJob?.cancel() },
@@ -209,7 +246,7 @@ class LauncherActivity : ComponentActivity() {
         }
       }
     }
-    if (folderReady) launchExternal()
+    if (!launchPinned() && folderReady) launchExternal()
   }
 
   /** The system bars' icons and the window behind Compose, light or dark as the app's theme is. */
@@ -219,6 +256,28 @@ class LauncherActivity : ComponentActivity() {
     window.setBackgroundDrawable(ColorDrawable(if (dark) DARK_WINDOW else Color.WHITE))
   }
 
+  private fun startNewGame(game: Game) {
+    Log.i(TAG, "launch: path=${game.relativePath} uri=${game.uri} size=${game.sizeBytes}")
+    Storage.persistPermission(this, game.uri)
+    prepareLaunch(Launch(game.uri, game.relativePath, game.title, false))
+  }
+
+  private fun chooseSavedGame(game: Game, store: SaveStateStore, slot: Int) {
+    val configured = XboxMemory.parse(GameOverrides(this, store.gameKey)[com.rfandango.haku_x.data.GameSetting.RAM_MB])
+      ?: XboxMemory.RETAIL
+    val required = XboxMemory.savedRamMb(store.state(slot))
+    if (required != null && required != configured) memoryMismatch = MemoryMismatch(game, store, slot, configured, required)
+    else startSavedGame(game, store, slot, configured)
+  }
+
+  private fun startSavedGame(game: Game, store: SaveStateStore, slot: Int, memory: Int) {
+    Log.i(TAG, "launch: path=${game.relativePath} into savestate slot $slot at $memory MiB")
+    Storage.persistPermission(this, game.uri)
+    val held = RelaunchActivity.heldFrame(this)
+    runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
+    prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, store.state(slot).absolutePath, memory))
+  }
+
   /** The core runs in its own process; this one is done until the next launch. */
   private fun startCore(
     uri: Uri,
@@ -226,6 +285,7 @@ class LauncherActivity : ComponentActivity() {
     title: String?,
     launchedExternally: Boolean,
     state: String? = null,
+    memory: Int? = null,
   ) {
     AppPrefs(this).rememberLaunch(uri, relativePath, title)
     com.rfandango.haku_x.data.LibraryPresentation(this).record(uri.toString())
@@ -233,6 +293,7 @@ class LauncherActivity : ComponentActivity() {
       putExtra(NativeCoreActivity.EXTRA_DVD_URI, uri.toString())
       putExtra(EXTRA_LAUNCHED_EXTERNALLY, launchedExternally)
       if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
+      if (memory != null) putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, memory)
       /* a frontend's: the game alone in the app's task (a library left in it
        * goes), so that what's under it when it closes is the frontend */
       if (launchedExternally) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -244,9 +305,35 @@ class LauncherActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    if (AppPrefs(this).gamesFolders.any { Storage.hasReadPermission(this, it) }) {
+    if (!launchPinned() && AppPrefs(this).gamesFolders.any { Storage.hasReadPermission(this, it) }) {
       launchExternal()
     }
+  }
+
+  private fun launchPinned(): Boolean {
+    if (intent.action != GameShortcuts.ACTION) return false
+    val chosen = GameShortcuts(this).read(intent)
+    if (chosen == null) {
+      preparationError = getString(R.string.game_pin_shortcut_unavailable)
+      return true
+    }
+    shortcutJob?.cancel()
+    shortcutLaunch = null
+    shortcutJob = lifecycleScope.launch {
+      val game = chosen.game
+      val found = withContext(Dispatchers.IO) {
+        val disc = XboxDisc.open(this@LauncherActivity, game.uri) {
+          DiscInfo(it.titleName, it.titleId, it.version, it.regions, it.partitionOffset, null)
+        }?.takeIf(chosen::matches) ?: return@withContext null
+        val key = GameOverrides.gameKey(disc.titleId, disc.version, game.relativePath)
+        val latest = SaveStateStore(this@LauncherActivity, key, game.uri.toString()).latest()
+        disc to latest
+      }
+      if (found == null) preparationError = getString(R.string.game_pin_shortcut_unavailable)
+      else if (found.second != null) shortcutLaunch = game to found.first
+      else startNewGame(game)
+    }
+    return true
   }
 
   /** The game a frontend asked for, straight to the core; false: none asked. */

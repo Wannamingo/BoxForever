@@ -20,6 +20,8 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.HORPLUS -> run.horPlus.toString()
       GameSetting.FXAA -> run.fxaa.toString()
       GameSetting.UPSCALE -> run.upscaleFilter
+      GameSetting.RAM_MB -> run.ramMb.toString()
+      GameSetting.TOUCH_LIGHT_GUN -> run.touchLightGun.toString()
       GameSetting.LANGUAGE -> run.language
       GameSetting.SCREEN_FORMAT -> run.screenFormat
       GameSetting.VIDEO_480P -> run.video480p.toString()
@@ -66,6 +68,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.HORPLUS -> app.horPlus = value.toBoolean()
       GameSetting.FXAA -> app.fxaa = value.toBoolean()
       GameSetting.UPSCALE -> app.upscaleFilter = value
+      GameSetting.RAM_MB, GameSetting.TOUCH_LIGHT_GUN -> Unit // These apply to individual games.
       GameSetting.LANGUAGE -> app.language = value
       GameSetting.SCREEN_FORMAT -> app.screenFormat = value
       GameSetting.VIDEO_480P -> app.video480p = value.toBoolean()
@@ -85,6 +88,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.VIDEO_480P, GameSetting.VIDEO_720P, GameSetting.VIDEO_1080I, GameSetting.PAL60, GameSetting.TOUCH_LIGHT_GUN -> value in listOf("true", "false")
       GameSetting.FPS_LIMIT -> value.toIntOrNull()?.let { it in 0..240 } == true
       GameSetting.RENDER_SCALE -> RenderScale.parse(value) != null
+      GameSetting.RAM_MB -> XboxMemory.parse(value) != null
       GameSetting.ASPECT -> value in AppPrefs.ASPECTS
       GameSetting.UPSCALE -> value in listOf("bilinear", "sgsr", "fsr")
       GameSetting.LANGUAGE -> value == AppPrefs.LANG_AUTO || value in AppPrefs.XBOX_LANGUAGES

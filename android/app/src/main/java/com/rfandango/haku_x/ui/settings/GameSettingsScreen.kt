@@ -70,6 +70,10 @@ private val SECTIONS: List<Pair<Int, List<Overridable>>> = listOf(
     Overridable(GameSetting.PREBUILD_SHADERS, R.string.settings_prebuild_shaders, ON_OFF, { it.prebuildShaders.toString() }, { onOff(it) }),
   ),
   R.string.settings_section_console to listOf(
+    Overridable(GameSetting.RAM_MB, R.string.game_xbox_memory,
+      com.rfandango.haku_x.data.XboxMemory.values.map(Int::toString),
+      { com.rfandango.haku_x.data.XboxMemory.RETAIL.toString() },
+      { stringResource(R.string.game_memory_mib, it.toInt()) }),
     Overridable(GameSetting.LANGUAGE, R.string.settings_language, LANGUAGES, { it.language }, { languageLabel(it) }),
   ),
   R.string.settings_section_console_video to listOf(

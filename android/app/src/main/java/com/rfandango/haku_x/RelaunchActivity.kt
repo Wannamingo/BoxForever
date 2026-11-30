@@ -74,6 +74,9 @@ class RelaunchActivity : Activity() {
       .apply {
         /* a savestate's load, the title's own reboot, or the game from its start */
         val state = intent.getStringExtra(NativeCoreActivity.EXTRA_LOADSTATE)
+        if (intent.hasExtra(NativeCoreActivity.EXTRA_BOOT_RAM)) {
+          putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, intent.getIntExtra(NativeCoreActivity.EXTRA_BOOT_RAM, 64))
+        }
         if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
         else if (!intent.getBooleanExtra(NativeCoreActivity.EXTRA_RESTART, false)) {
           putExtra(NativeCoreActivity.EXTRA_RELAUNCH, true)

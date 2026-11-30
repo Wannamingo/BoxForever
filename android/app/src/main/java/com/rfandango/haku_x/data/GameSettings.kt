@@ -21,6 +21,7 @@ enum class GameSetting(val key: String) {
   SATURATION("picture_saturation"),
   GAMMA("picture_gamma"),
   SHARPNESS("picture_sharpness"),
+  RAM_MB("ram_mb"),
   LANGUAGE("language"),
   SCREEN_FORMAT("screen_format"),
   VIDEO_480P("480p"),
@@ -120,6 +121,19 @@ class GameOverrides(context: Context, val game: String) {
     }
   }
 
+  internal fun replaceSettings(values: Map<GameSetting, String>, driver: String?,
+    gyroMode: GyroscopeMode, gyroSensitivity: Int): Boolean {
+    val edit = sp.edit()
+    for (setting in GameSetting.entries) {
+      val value = values[setting]
+      if (value == null) edit.remove(key(setting)) else edit.putString(key(setting), value)
+    }
+    if (driver == null) edit.remove(driverKey) else edit.putString(driverKey, driver)
+    if (gyroMode == GyroscopeMode.OFF) edit.remove(gyroModeKey) else edit.putString(gyroModeKey, gyroMode.id)
+    if (gyroSensitivity == 100) edit.remove(gyroSensitivityKey) else edit.putString(gyroSensitivityKey, gyroSensitivity.toString())
+    return edit.commit()
+  }
+
   val isEmpty: Boolean get() = !sp.contains(driverKey) && !sp.contains(gyroModeKey) &&
     !sp.contains(gyroSensitivityKey) && GameSetting.entries.none { sp.contains(key(it)) }
 
@@ -159,6 +173,8 @@ class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
   val upscaleFilter get() = text(GameSetting.UPSCALE, app.upscaleFilter)
   fun picture(control: PictureControl): Int = control.sanitize(
     game?.get(control.setting)?.toIntOrNull() ?: app.picture(control))
+  val ramMb get() = XboxMemory.parse(game?.get(GameSetting.RAM_MB)) ?: XboxMemory.RETAIL
+  val touchLightGun get() = bool(GameSetting.TOUCH_LIGHT_GUN, false)
   val language get() = text(GameSetting.LANGUAGE, app.language)
   val screenFormat get() = text(GameSetting.SCREEN_FORMAT, app.screenFormat)
   val video480p get() = bool(GameSetting.VIDEO_480P, app.video480p)

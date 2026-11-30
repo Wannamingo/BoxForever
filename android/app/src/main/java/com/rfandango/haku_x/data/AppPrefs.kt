@@ -50,6 +50,10 @@ class AppPrefs(context: Context) {
     get() = sp.getBoolean(KEY_PREVIOUS_MIGRATED, false)
     set(value) = sp.edit { putBoolean(KEY_PREVIOUS_MIGRATED, value) }
 
+  var lastReleaseNotesVersion: Int
+    get() = sp.getInt("release_notes_version", 0)
+    set(value) = sp.edit { putInt("release_notes_version", value) }
+
   /** Every frame presented at once, no vblank wait (read at game start). */
   var uncapped: Boolean
     get() = sp.getBoolean(NativeCoreActivity.PREF_UNCAP, false)
@@ -98,14 +102,14 @@ class AppPrefs(context: Context) {
     get() = sp.getBoolean(NativeCoreActivity.PREF_SHOW_HITCHES, false)
     set(value) = sp.edit { putBoolean(NativeCoreActivity.PREF_SHOW_HITCHES, value) }
 
-  /** The HLE GPU's render scale, 1-4x the title's resolution (read at game start). */
+  /** The HLE GPU's render scale, 0.5–4x the title's resolution (read at game start). */
   var renderScale: Float
     get() = sp.getFloat("render_scale_fraction", 0f).takeIf { it in RenderScale.choices }
       ?: sp.getInt(NativeCoreActivity.PREF_SCALE, NativeCoreActivity.DEFAULT_SCALE).coerceIn(1, 4).toFloat()
     set(value) {
       require(value in RenderScale.choices)
       sp.edit {
-        putInt(NativeCoreActivity.PREF_SCALE, value.toInt())
+        putInt(NativeCoreActivity.PREF_SCALE, value.toInt().coerceAtLeast(1))
         if (value == value.toInt().toFloat()) remove("render_scale_fraction")
         else putFloat("render_scale_fraction", value)
       }

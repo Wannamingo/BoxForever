@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="state_cloud_google">Google Диск</string>
+  <string name="state_cloud_yandex">Яндекс Диск</string>
+  <string name="state_cloud_google_connect">Подключить Google Диск</string>
+  <string name="state_cloud_yandex_connect">Подключить Яндекс Диск</string>
+  <string name="state_cloud_drive_connected">%1$s · %2$s</string>
+  <string name="state_cloud_default_folder">Использовать папку BoxForever Saves</string>
+  <string name="state_cloud_google_folders">Выберите или создайте папку для облачных сохранений. На других устройствах используйте ту же папку.</string>
+  <string name="state_cloud_google_root">Мой диск</string>
+  <string name="state_cloud_google_change_folder">Сменить папку на Google Диске</string>
+  <string name="state_cloud_google_pick_existing">Выбрать существующую папку на Google Диске</string>
+  <string name="state_cloud_google_folder_unavailable">Google Диск не предоставил доступ к папке с правом записи. Выберите другую папку или создайте её здесь.</string>
+  <string name="state_cloud_yandex_folders">Выберите папку на Яндекс Диске или используйте BoxForever в корне Диска. Если этой папки ещё нет, BoxForever создаст её.</string>
+  <string name="state_cloud_yandex_app_only">Сейчас доступна только папка приложения. Подключите Яндекс Диск заново, чтобы выбирать любые папки на Диске.</string>
+  <string name="state_cloud_yandex_root_default">Использовать BoxForever в корне</string>
+  <string name="state_cloud_yandex_change_folder">Сменить папку на Яндекс Диске</string>
+  <string name="state_cloud_parent_folder">На уровень выше</string>
+  <string name="state_cloud_use_current_folder">Использовать эту папку</string>
+  <string name="state_cloud_connection_test">Проверить подключение к Яндекс Диску</string>
+  <string name="state_cloud_connection_ok">Тестовый файл отправлен и получен. Его содержимое совпало.</string>
+  <string name="state_cloud_connection_failed">Не удалось передать тестовый файл. Проверьте подключение и повторите попытку.</string>
+  <string name="state_cloud_google_services">Для входа в Google Диск на устройстве нужны сервисы Google Play.</string>
+  <string name="state_cloud_sign_in_again">Войдите снова, чтобы разрешить доступ к облаку.</string>
+  <string name="settings_support_title">Поддержать BoxForever</string>
+  <string name="settings_support_international">Из-за рубежа</string>
+  <string name="settings_support_sbp">СБП через GoDonate</string>
+  <string name="settings_support_russia">Из России</string>
+  <string name="settings_support_link_error">Не удалось открыть ссылку поддержки.</string>
+  <string name="state_cloud_new_folder">Создать папку здесь</string>
+  <string name="state_cloud_new_folder_name">Имя папки</string>
+  <string name="state_cloud_create_folder">Создать папку</string>
+  <string name="state_cloud_sync_in_progress">Идёт облачная синхронизация. Можно продолжать пользоваться BoxForever.</string>
+  <string name="state_cloud_slot_label">Слот 1 · облачный</string>
+  <string name="state_cloud_slot_named">%1$s · облачный слот</string>
+  <string name="state_cloud_catalog">Облачные слоты</string>
+  <string name="state_cloud_catalog_empty">В этой облачной папке пока нет слотов.</string>
+  <string name="state_cloud_catalog_unconfirmed">Отправка не подтверждена</string>
+  <string name="state_cloud_catalog_refresh">Обновить</string>
+  <string name="state_cloud_google_access_denied">Google Диск не разрешил доступ этому аккаунту. В тестовом режиме используйте аккаунт из списка тестовых пользователей BoxForever.</string>
+  <string name="state_cloud_google_cancelled">Вход в Google Диск отменён.</string>
+</resources>

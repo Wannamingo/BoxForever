@@ -19,9 +19,10 @@ import java.util.Properties
  * were kept by its hash, and those move here the first time this store is
  * made for the game.
  */
-class SaveStateStore(context: Context, gameKey: String, discUri: String? = null) {
-  private val root = File(context.filesDir, "native/states")
-  private val dir = File(root, folder(gameKey))
+class SaveStateStore(context: Context, internal val gameKey: String, discUri: String? = null) {
+  private val root = root(context)
+  internal val dir = File(root, folder(gameKey))
+  internal fun <T> locked(operation: () -> T): T = locked(root, operation)
 
   init {
     if (discUri != null) adoptLegacy(File(root, hash(discUri)))
@@ -39,7 +40,9 @@ class SaveStateStore(context: Context, gameKey: String, discUri: String? = null)
   data class SlotMetadata(val name: String = "", val isProtected: Boolean = false) {
     fun label(context: Context, slot: Int): String {
       val label = name.ifEmpty { SaveStateStore.label(context, slot) }
-      return if (isProtected) context.getString(com.rfandango.haku_x.R.string.ux_slot_protected, label) else label
+      val marked = if (name.isNotEmpty() && slot == CLOUD_SLOT)
+        context.getString(com.rfandango.haku_x.R.string.state_cloud_slot_named, label) else label
+      return if (isProtected) context.getString(com.rfandango.haku_x.R.string.ux_slot_protected, marked) else marked
     }
   }
 
@@ -114,8 +117,10 @@ class SaveStateStore(context: Context, gameKey: String, discUri: String? = null)
   }
 
   companion object {
+    internal fun root(context: Context) = File(context.filesDir, "native/states")
     const val SLOTS = 10
     const val AUTO_SLOT = 0
+    const val CLOUD_SLOT = 1
     const val QUICK_SLOT = 11
     private val processLock = Any()
 
@@ -172,6 +177,7 @@ class SaveStateStore(context: Context, gameKey: String, discUri: String? = null)
 
     fun label(context: Context, slot: Int) = when (slot) {
       AUTO_SLOT -> context.getString(com.rfandango.haku_x.R.string.exp_auto_slot)
+      CLOUD_SLOT -> context.getString(com.rfandango.haku_x.R.string.state_cloud_slot_label)
       QUICK_SLOT -> context.getString(com.rfandango.haku_x.R.string.exp_quick_slot)
       else -> context.getString(com.rfandango.haku_x.R.string.state_slot, slot)
     }

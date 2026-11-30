@@ -277,8 +277,8 @@ HleVkSurf *hle_surf_define(const HleSurfDesc *d)
             s->d = *d;
             s->fmt = surf_format(d->xfmt, &s->aspect, &s->texel_bytes);
             s->scale = surf_scale(d, s->aspect);
-            s->w = hle_scale_edge(d->w, s->scale);
-            s->h = hle_scale_edge(d->h, s->scale);
+            s->w = hle_scale_extent(d->w, s->scale);
+            s->h = hle_scale_extent(d->h, s->scale);
             s->layout = VK_IMAGE_LAYOUT_UNDEFINED;
             s->general = d->parent || owner_kind(d);
             s->nlevels = s->nfaces = 1;
@@ -646,7 +646,7 @@ static void resize_free_vk(HleVkSurf *s)
 
 bool hle_surf_rescale(uint32_t scale,uint32_t display_w,uint32_t display_h)
 {
-    if(g_rec_open || scale<HLE_SCALE_NATIVE || scale>HLE_SCALE_MAX || !display_w || !display_h || hle_vk_lost())return false;
+    if(g_rec_open || scale<HLE_SCALE_MIN || scale>HLE_SCALE_MAX || !display_w || !display_h || hle_vk_lost())return false;
     HleVkSurf *next=g_new0(HleVkSurf,HLE_MAX_VK_SURF);
     bool changed[HLE_MAX_VK_SURF]={0},blit[HLE_MAX_VK_SURF]={0};
     HleScaleCopy scratch={0};VkDeviceSize scratch_bytes=0;
@@ -661,8 +661,8 @@ bool hle_surf_rescale(uint32_t scale,uint32_t display_w,uint32_t display_h)
         changed[i]=true;next[i]=*s;
         HleVkSurf *n = &next[i];
         n->scale = factor;
-        n->w = hle_scale_edge(s->d.w, factor);
-        n->h = hle_scale_edge(s->d.h, factor);
+        n->w = hle_scale_extent(s->d.w, factor);
+        n->h = hle_scale_extent(s->d.h, factor);
         n->img=n->owner_img=VK_NULL_HANDLE;n->mem=VK_NULL_HANDLE;
         n->view=n->sview=n->oview=n->zr_depth=n->zr_stencil=n->cube_view=VK_NULL_HANDLE;
         n->sview_levels=n->oview_levels=0;n->zr_gen=0;n->rec_gen=0;
@@ -731,7 +731,7 @@ bool hle_surf_rescale(uint32_t scale,uint32_t display_w,uint32_t display_h)
          * process owns them until Android tears down its Vulkan device. */
         hle_vk_lose(r,"vkWaitForFences (resolution copy)");g_free(next);return false;
     }
-    if (hle_disp_init(hle_scale_edge(display_w, scale), hle_scale_edge(display_h, scale),
+    if (hle_disp_init(hle_scale_extent(display_w, scale), hle_scale_extent(display_h, scale),
                       display_w, display_h)) goto fail;
     /* Invalidate child views before freeing their owners. */
     for(unsigned i=0;i<HLE_MAX_VK_SURF;i++) {
@@ -747,7 +747,7 @@ bool hle_surf_rescale(uint32_t scale,uint32_t display_w,uint32_t display_h)
     }
     g_surf_gen++;g_hle_rscale=scale;hle_draw_state_lost();
     hle_log("hakuX-hle-back", "dynamic resolution: preserved %u images; scale %gx, depth scratch %llu bytes",
-            copied, scale * 0.5, (unsigned long long)scratch_bytes);
+            copied, scale * 0.25, (unsigned long long)scratch_bytes);
     T.vkDestroyFence(g_hvk.dev,fence,NULL);T.vkDestroyCommandPool(g_hvk.dev,pool,NULL);
     hle_scale_copy_free(&scratch);g_free(next);return true;
 fail:

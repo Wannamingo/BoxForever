@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +59,8 @@ internal fun GameLaunchDialog(
   var failed by remember(game.uri, key) { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
 
-  LaunchedEffect(game.uri, key) {
+  val cloudRevision by com.rfandango.haku_x.data.CloudSaves.revision.collectAsState()
+  LaunchedEffect(game.uri, key, cloudRevision) {
     val result = withContext(Dispatchers.IO) {
       runCatching {
         val identified = disc ?: resolveDisc?.invoke(game)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="release_notes_title">Novedades de BoxForever %1$s</string>
+  <string name="release_notes_support">Tu apoyo nos ayuda a publicar actualizaciones y probar juegos en consolas.</string>
+  <string name="release_notes_support_action">Apoyar</string>
+  <string name="release_notes_continue">Continuar</string>
+  <string-array name="release_300_changes">
+    <item>Se corrigió un bloqueo de XIII después del logotipo de Ubisoft. Se verificó la edición rusa de Akella.</item>
+    <item>Explora y busca en la biblioteca durante el análisis. Abre juegos y carga partidas mientras se completa.</item>
+    <item>Guarda, carga y abre los ajustes del juego desde la primera pantalla de pausa. Accede a ajustes frecuentes y acciones con la búsqueda.</item>
+    <item>Sincroniza la ranura 1 con Google Drive o Yandex Disk. Elige o crea una carpeta y consulta las partidas por juego, fecha y vista previa.</item>
+    <item>Cambia el nombre de las ranuras manuales, protégelas y comparte partidas desde su menú.</item>
+    <item>Compara el ajuste de gamma y el contraste en un fotograma pausado. Consulta y comparte capturas y clips desde la ficha del juego.</item>
+    <item>Se corrigieron destellos y huecos blancos en el follaje de Psychonauts con el controlador Mali-G57 r40p0 del sistema.</item>
+  </string-array>
+</resources>

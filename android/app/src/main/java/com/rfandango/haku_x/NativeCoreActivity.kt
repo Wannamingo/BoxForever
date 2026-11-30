@@ -387,6 +387,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /* The app's settings, under this game's overrides. */
     val overrides = gameOverrides()
     val settings = RunSettings(AppPrefs(this), overrides)
+    val selectedRam = intent.getIntExtra(EXTRA_BOOT_RAM, settings.ramMb)
+      .takeIf { it in com.rfandango.haku_x.data.XboxMemory.values } ?: settings.ramMb
+    args += "ram=$selectedRam"
+    if (!dashboard) com.rfandango.haku_x.data.HdTexturePack.launchPath(this, gameKey())?.let {
+      args += "hdtex=$it"
+    }
     val extra = com.rfandango.haku_x.data.ExperienceStore(this).effective(gameKey())
     val automatic = GameCalibration.options(this) ?: if (extra.enabled(com.rfandango.haku_x.data.ExperienceSetting.AUTO_PERFORMANCE))
       com.rfandango.haku_x.data.CalibrationStore(this).measured(gameKey())?.options
@@ -481,6 +487,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (!GameCalibration.isTrial(this)) {
       val applied = mutableMapOf(
         GameSetting.FPS_LIMIT.key to (automatic?.fpsLimit ?: settings.frameRateLimit).toString(),
+        GameSetting.RAM_MB.key to selectedRam.toString(),
         GameSetting.FXAA.key to (automatic?.fxaa ?: settings.fxaa).toString(),
         GameSetting.UPSCALE.key to (automatic?.upscale ?: settings.upscaleFilter),
         GameSetting.ASPECT.key to settings.aspectRatio,
@@ -646,6 +653,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     SaveStates(
       this,
       gameKey(),
+      gameName(),
       discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI),
       ::showMenuDialog,
       ::captureFrame,
@@ -684,7 +692,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   /** Starts the core again into the savestate at path (SaveStates' Load state). */
-  fun restartInto(path: String) {
+  internal fun runningRamMb(): Int = launchSettings?.values?.get(GameSetting.RAM_MB.key)?.toIntOrNull()
+    ?: com.rfandango.haku_x.data.XboxMemory.RETAIL
+
+  fun restartInto(path: String, memory: Int? = null) {
     if (relaunchStarted) return
     relaunchStarted = true
     Log.i(TAG, "savestate: starting the core again into $path")
@@ -693,6 +704,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       Intent(this, RelaunchActivity::class.java)
         .putExtra(EXTRA_DVD_URI, uri)
         .putExtra(EXTRA_LOADSTATE, path)
+        .apply { if (memory != null) putExtra(EXTRA_BOOT_RAM, memory) }
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
           intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
@@ -1551,6 +1563,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     startActivity(
       Intent(this, RelaunchActivity::class.java)
         .putExtra(EXTRA_DVD_URI, uri)
+        .putExtra(EXTRA_BOOT_RAM, runningRamMb())
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
           intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
@@ -1776,6 +1789,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** Boot the XBE of the saved launch data page (a title's XLaunchNewImage). */
     const val EXTRA_RELAUNCH = "relaunch"
     /** Boot into the savestate at this path (SaveStates' Load state). */
+    const val EXTRA_BOOT_RAM = "boot_ram_mb"
     const val EXTRA_LOADSTATE = "loadstate"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */
     private const val PICK_TRAINER = 0x422

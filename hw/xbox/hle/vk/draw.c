@@ -2632,13 +2632,13 @@ static uint32_t stage_slot(const HleCmdDraw *c, unsigned st, uint32_t rt_id, uin
                (rt = hle_surf_get(rt_id)) != NULL) {
         slot = g_snap[g_snap_cur].slot;  /* the target, copied before the draw */
         *format = rt->fmt;
-        *flags |= (c->tex_lin >> st & 1) ? (1u << st) | (rt->scale > HLE_SCALE_NATIVE ? 256u << st : 0) : 0;
+        *flags |= (c->tex_lin >> st & 1) ? (1u << st) | (rt->scale != HLE_SCALE_NATIVE ? 256u << st : 0) : 0;
         return slot;
     } else if (ts && (ts->general || ts->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)) {
         slot = surf_slot(ts, c->tex_ord >> 2 * st & 3);  /* RT as texture (identity) */
         *format = ts->fmt;
         /* linear format: texel coords, of a scaled image */
-        *flags |= (c->tex_lin >> st & 1) ? (1u << st) | (ts->scale > HLE_SCALE_NATIVE ? 256u << st : 0) : 0;
+        *flags |= (c->tex_lin >> st & 1) ? (1u << st) | (ts->scale != HLE_SCALE_NATIVE ? 256u << st : 0) : 0;
     }
     uint32_t id = c->tex[st];
     if (id && !tx && id < 8192 && g_rt_told < 64 && !(g_rt_seen[id >> 3] >> (id & 7) & 1)) {
@@ -4217,7 +4217,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         }
     }
     /* the slope is per guest pixel; the target has scale pixels to one */
-    zslope *= (rt ? rt->scale : ds->scale) * 0.5f;
+    zslope *= (rt ? rt->scale : ds->scale) * 0.25f;
     if (wbuf && wff) {
         /* the offsets are in depth-buffer units; vW is w here */
         float f = c->zscale / c->wscale;
@@ -4370,7 +4370,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     pc.zscale = wbuf && wff ? c->wscale : c->zscale;
     pc.tfactor = s->rs[RS_TEXTUREFACTOR];
     pc.alpha_ref = (s->rs[RS_ALPHAREF] & 0xFF) / 255.0f;
-    /* Target and scaled texture factors in half steps. The shader divides by two. */
+    /* Target and scaled texture factors in quarter steps. */
     pc.flags |= MIN(rs, 255u) << 16 | MIN(g_hle_rscale, 255u) << 24 |
                 (aax > 1.0f || aay > 1.0f ? HLE_TEXEL_EDGE_FLAG : 0u) | (g_snap_trunc ? HLE_SNAP_TRUNC_FLAG : 0u);
     /* A linear target can have extra allocation rows below scanout. Test the

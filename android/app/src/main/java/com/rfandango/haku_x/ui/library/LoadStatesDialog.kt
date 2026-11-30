@@ -3,7 +3,7 @@ package com.rfandango.haku_x.ui.library
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -36,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.SaveStateStore
+import com.rfandango.haku_x.data.SlotArchive
 import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.DeleteButton
 import com.rfandango.haku_x.ui.common.ThumbnailShape
@@ -43,6 +47,7 @@ import com.rfandango.haku_x.ui.common.rememberFocusOnShow
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -58,7 +63,11 @@ fun LoadStatesDialog(
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var slots by remember { mutableStateOf(store.saved()) }
+  var sharing by remember { mutableStateOf(false) }
+  val cloudRevision by com.rfandango.haku_x.data.CloudSaves.revision.collectAsState()
+  LaunchedEffect(cloudRevision) { slots = store.saved() }
   var deleting by remember { mutableStateOf<Int?>(null) }
   var editing by remember { mutableStateOf<Int?>(null) }
   var revision by remember { mutableStateOf(0) }
@@ -79,7 +88,26 @@ fun LoadStatesDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .then(if (slot == slots.first()) Modifier.focusRequester(shown) else Modifier)
-                .clickable { onLoad(slot) }
+                .combinedClickable(
+                  onClick = { if (!sharing) onLoad(slot) },
+                  onLongClickLabel = stringResource(R.string.state_share),
+                  onLongClick = if (SlotArchive.gameKey.matches(store.gameKey)) {
+                    {
+                      if (!sharing) {
+                        sharing = true
+                        scope.launch {
+                          runCatching {
+                            val file = withContext(Dispatchers.IO) { SlotArchive.shareFile(context, store, slot) }
+                            context.startActivity(SlotArchive.shareIntent(context, file, context.getString(R.string.state_share)))
+                          }.onFailure {
+                            android.widget.Toast.makeText(context, R.string.state_archive_error, android.widget.Toast.LENGTH_LONG).show()
+                          }
+                          sharing = false
+                        }
+                      }
+                    }
+                  } else null,
+                )
                 .padding(vertical = 6.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -109,6 +137,13 @@ fun LoadStatesDialog(
     },
     confirmButton = {},
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+  )
+
+  if (sharing) AlertDialog(
+    onDismissRequest = {},
+    properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+    text = { Text(stringResource(R.string.state_share_preparing)) },
+    confirmButton = {},
   )
 
   editing?.let { slot ->

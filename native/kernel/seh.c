@@ -184,10 +184,32 @@ static void log_thrown(NcKernel *k, uint32_t obj)
     nc_log("hakuX-native", "%s", line);
 }
 
+/* A catch continuation can reuse a deeper stack address than an abandoned
+ * dispatch. Its temporary registration is no longer in the live SEH chain;
+ * ESP alone therefore cannot tell whether that dispatch is still active.
+ * Never infer absence from a malformed or unmapped chain. */
+static int registration_live(NcKernel *k, uint32_t wanted)
+{
+    const uint32_t low = rd(k, k->kpcr_va + 8), high = rd(k, k->kpcr_va + 4);
+    uint32_t at = chain_head(k);
+    for (unsigned n = 0; n < 4096; ++n) {
+        if (at == CHAIN_END) return 0;
+        if ((at & 3) || at < low || (uint64_t)at + 8 > high ||
+            nc_vm_phys(k->vm, at) == UINT32_MAX || nc_vm_phys(k->vm, at + 7) == UINT32_MAX)
+            return -1;
+        if (at == wanted) return 1;
+        const uint32_t next = rd(k, at);
+        if (next != CHAIN_END && next <= at) return -1;
+        at = next;
+    }
+    return -1;
+}
+
 /* A new level below esp; levels a jump out of a handler left behind go. */
 static NcSeh *push_level(NcKernel *k, NcFrame *f, NcThread *t, uint32_t esp)
 {
-    while (t->nseh && t->seh[t->nseh - 1].base < esp) {
+    while (t->nseh && (t->seh[t->nseh - 1].base < esp ||
+           registration_live(k, t->seh[t->nseh - 1].base + LV_REG) == 0)) {
         t->nseh--;
     }
     if (t->nseh == NC_MAX_SEH) {

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="state_cloud_title">Облачные сохранения</string>
+  <string name="state_cloud_hint">Используйте одну облачную папку на всех устройствах. BoxForever синхронизирует слот 1 каждой игры. Остальные слоты хранятся на устройстве. Защищённые слоты и слоты с конфликтами сохраняются без изменений.</string>
+  <string name="state_cloud_webdav">Подключить WebDAV</string>
+  <string name="state_cloud_webdav_hint">Введите HTTPS-адрес существующей папки с доступом на запись. На всех устройствах используйте один адрес. Если сервис выдаёт пароль приложения, введите его.</string>
+  <string name="state_cloud_webdav_address">HTTPS-адрес папки</string>
+  <string name="state_cloud_webdav_user">Имя пользователя</string>
+  <string name="state_cloud_webdav_password">Пароль или пароль приложения</string>
+  <string name="state_cloud_webdav_error">Не удалось открыть папку WebDAV. Проверьте адрес, подключение и данные аккаунта.</string>
+  <string name="state_cloud_webdav_connect">Подключить</string>
+  <string name="state_cloud_connected">Папка подключена</string>
+  <string name="state_cloud_folder">Выбрать папку</string>
+  <string name="state_cloud_sync">Синхронизировать</string>
+  <string name="state_cloud_disconnect">Отключить папку</string>
+  <string name="state_cloud_unavailable">Папка недоступна. Проверьте доступ и повторите попытку.</string>
+  <string name="state_cloud_result">Отправлено %1$d · получено %2$d · конфликтов %3$d · ошибок %4$d</string>
+  <string name="state_share">Поделиться сохранением</string>
+  <string name="state_share_preparing">Упаковывается сохранение…</string>
+  <string name="state_archive_import">Импортировать ZIP со слотом</string>
+  <string name="state_archive_import_hint">Восстановить архив этого издания в свободный слот.</string>
+  <string name="state_archive_imported">Импортировано в %1$s</string>
+  <string name="state_archive_import_unavailable">Закройте запущенную игру и убедитесь, что есть свободный слот.</string>
+  <string name="state_archive_error">Не удалось прочитать или упаковать сохранение и его файлы кэша.</string>
+</resources>

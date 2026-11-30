@@ -28,7 +28,21 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
     val rootSize = vd.int.toLong() and MASK
     if (rootSize == 0L || rootSize > 256 * 1024) return@lazy null
     val dir = readAt(ch, partition + rootSector * SECTOR, rootSize.toInt()) ?: return@lazy null
-    findEntry(dir, "default.xbe")?.let { partition + it * SECTOR }
+    findEntry(dir, "default.xbe")?.takeUnless { it.directory }?.let { partition + it.sector * SECTOR }
+  }
+
+  internal fun file(parts: List<String>, limit: Int): ByteArray? {
+    if (rawXbe || parts.isEmpty()) return null
+    val root = readAt(ch, partition + VOLUME + MAGIC.length, 8) ?: return null
+    var entry = Entry(root.int.toLong() and MASK, root.int.toLong() and MASK, true)
+    for (name in parts) {
+      if (!entry.directory || entry.bytes !in 1..(256L * 1024)) return null
+      val directory = readAt(ch, partition + entry.sector * SECTOR, entry.bytes.toInt()) ?: return null
+      entry = findEntry(directory, name) ?: return null
+    }
+    if (entry.directory || entry.bytes <= 0 || entry.bytes > limit) return null
+    val data = readAt(ch, partition + entry.sector * SECTOR, entry.bytes.toInt()) ?: return null
+    return ByteArray(data.remaining()).also { data.get(it) }
   }
 
   /** default.xbe's headers (base address 0x104, size 0x108) and where it starts. */
@@ -177,19 +191,24 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
     }
 
     /** The start sector of a root-directory entry (an XDVDFS binary tree). */
-    private fun findEntry(dir: ByteBuffer, target: String): Long? {
+    private data class Entry(val sector: Long, val bytes: Long, val directory: Boolean)
+
+    private fun findEntry(dir: ByteBuffer, target: String): Entry? {
       val wanted = target.lowercase(Locale.ROOT)
       val capacity = dir.capacity()
 
-      fun search(offset: Int, depth: Int): Long? {
-        if (depth > 64 || offset < 0 || offset + 14 > capacity) return null
+      val visited = HashSet<Int>()
+      fun search(offset: Int, depth: Int): Entry? {
+        if (depth > 64 || offset < 0 || offset + 14 > capacity || !visited.add(offset)) return null
         val left = dir.getShort(offset).toInt() and 0xFFFF
         val right = dir.getShort(offset + 2).toInt() and 0xFFFF
         val sector = dir.getInt(offset + 4).toLong() and MASK
         val nameLen = dir.get(offset + 13).toInt() and 0xFF
         if (offset + 14 + nameLen > capacity) return null
         val name = ByteArray(nameLen) { dir.get(offset + 14 + it) }
-        if (String(name, Charsets.US_ASCII).lowercase(Locale.ROOT) == wanted) return sector
+        if (String(name, Charsets.US_ASCII).lowercase(Locale.ROOT) == wanted) {
+          return Entry(sector, dir.getInt(offset + 8).toLong() and MASK, dir.get(offset + 12).toInt() and 0x10 != 0)
+        }
         if (left != 0 && left != 0xFFFF) search(left * 4, depth + 1)?.let { return it }
         if (right != 0 && right != 0xFFFF) search(right * 4, depth + 1)?.let { return it }
         return null

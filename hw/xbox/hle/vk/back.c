@@ -34,12 +34,13 @@
 
 static unsigned g_anisotropy;
 static unsigned g_dynamic_config;
+enum { DYNAMIC_SCALE_MASK = 15, DYNAMIC_MAX_SHIFT = 4, DYNAMIC_TARGET_SHIFT = 8 };
 static unsigned g_dynamic_scene_draws;
 void hle_back_set_dynamic(unsigned min,unsigned max,unsigned target)
 {
     if(min) { min=MIN(MAX(min,HLE_SCALE_NATIVE),HLE_SCALE_DYNAMIC_MAX);max=MIN(MAX(max,min),HLE_SCALE_DYNAMIC_MAX);
         if(target!=30&&target!=60&&target!=90&&target!=120)target=60; }
-    __atomic_store_n(&g_dynamic_config,min?min|(max<<3)|(target<<6):0,__ATOMIC_RELEASE);
+    __atomic_store_n(&g_dynamic_config,min ? min | max << DYNAMIC_MAX_SHIFT | target << DYNAMIC_TARGET_SHIFT : 0,__ATOMIC_RELEASE);
 }
 static bool g_movie_tracking;
 static uint64_t g_movie_status;
@@ -272,7 +273,7 @@ static void cmd_vis_end(const HleCmdVis *c)
     p->index = c->index;
     HleVkSurf *vrt = hle_surf_get(g_back.rt);
     uint32_t vsc = vrt ? vrt->scale : g_hle_rscale;
-    p->div = MAX(c->div, 1u) * vsc * vsc;               /* four times the guest-pixel area */
+    p->div = MAX(c->div, 1u) * vsc * vsc;               /* guest-pixel area in sixteenths */
     p->report = c->report;
     p->expect = c->expect;
     p->nparts = g_vis.nparts;
@@ -318,7 +319,7 @@ static void vis_reap(uint64_t completed)
                 complete = false;
             }
         }
-        uint32_t count = hle_vis_result(sum > UINT64_MAX / 4 ? UINT64_MAX : sum * 4, p->div, complete);
+        uint32_t count = hle_vis_result(sum > UINT64_MAX / 16 ? UINT64_MAX : sum * 16, p->div, complete);
         {   /* debug: HAKUX_HLE_VISALL=1 (or debug.hakux.visall=1, live)
              * reports every test fully visible; HAKUX_HLE_VISLOG=<n> (or a new
              * debug.hakux.vislog=<n>) logs the next n results */
@@ -1032,9 +1033,13 @@ uint32_t g_hle_rscale = HLE_SCALE_NATIVE;
 
 static void cmd_device(const HleCmdDevice *c, bool reset)
 {
-    uint32_t scale = MIN(MAX(hle_host_render_scale(), HLE_SCALE_NATIVE), HLE_SCALE_MAX);
+    uint32_t scale = MIN(MAX(hle_host_render_scale(), HLE_SCALE_MIN), HLE_SCALE_MAX);
     unsigned dynamic=__atomic_load_n(&g_dynamic_config,__ATOMIC_ACQUIRE);
-    if(dynamic)scale=reset?g_hle_rscale:MIN(MAX(scale,dynamic&7),(dynamic>>3)&7);
+    if (dynamic) {
+        const unsigned min = dynamic & DYNAMIC_SCALE_MASK;
+        const unsigned max = (dynamic >> DYNAMIC_MAX_SHIFT) & DYNAMIC_SCALE_MASK;
+        scale = reset ? g_hle_rscale : MIN(MAX((scale + 1) & ~1u, min), max);
+    }
     /* A Reset replaces only the device's surfaces (the front end destroys the
      * old ones by OBJ_DESTROY): the title's own render targets and textures
      * keep their images. A new scale resizes every image. */
@@ -1051,11 +1056,12 @@ static void cmd_device(const HleCmdDevice *c, bool reset)
     g_back.disp_w = c->disp_w;
     g_back.disp_h = c->disp_h;
     g_back.present_id = c->present_id;
-    hle_disp_init(hle_scale_edge(c->disp_w, scale), hle_scale_edge(c->disp_h, scale),
-                  c->disp_w, c->disp_h);
-    hle_log("hakuX-hle-back", "DEVICE_%s %ux%u surfaces=%u present=%u scale=%g",
+    const uint32_t render_w = hle_scale_extent(c->disp_w, scale);
+    const uint32_t render_h = hle_scale_extent(c->disp_h, scale);
+    hle_disp_init(render_w, render_h, c->disp_w, c->disp_h);
+    hle_log("hakuX-hle-back", "DEVICE_%s %ux%u surfaces=%u present=%u scale=%g target=%ux%u",
             reset ? "RESET" : "CREATE", c->disp_w, c->disp_h, c->nsurf, c->present_id,
-            scale * 0.5);
+            scale * 0.25, render_w, render_h);
 }
 
 /* ---- debug: render-target dump (debug.hakux.rtdump) ---------------------- */
@@ -2079,11 +2085,13 @@ static void dynamic_frame(const HleCmdSwap *c,unsigned scene)
     unsigned want=g_hle_rscale;
     if(change) {
         config=requested;failed=false;hle_tl_queue_measure(config!=0);
-        want=config?MIN(MAX(want,config&7),(config>>3)&7):
-            MIN(MAX(hle_host_render_scale(),HLE_SCALE_NATIVE),HLE_SCALE_MAX);
+        want=config?MIN(MAX((want + 1) & ~1u,config & DYNAMIC_SCALE_MASK),
+                        (config >> DYNAMIC_MAX_SHIFT) & DYNAMIC_SCALE_MASK):
+            MIN(MAX(hle_host_render_scale(),HLE_SCALE_MIN),HLE_SCALE_MAX);
         hle_dynamic_reset(&policy,now/1e9);start=0;
         hle_log("hakuX-hle-back","dynamic resolution: %s range %g..%g target %u; host fence queue occupancy proxy",
-            config?"on":"off",(config&7)*0.5,((config>>3)&7)*0.5,config>>6);
+            config?"on":"off",(config & DYNAMIC_SCALE_MASK) * 0.25,
+            ((config >> DYNAMIC_MAX_SHIFT) & DYNAMIC_SCALE_MASK) * 0.25, config >> DYNAMIC_TARGET_SHIFT);
     }
     if(!config&&!change)return;
     if(failed)return;
@@ -2099,9 +2107,12 @@ static void dynamic_frame(const HleCmdSwap *c,unsigned scene)
         double fps=frames/seconds;
         double occupancy=MIN((double)(queue-queue_start)/(now-start),1.0);
         bool eligible=frames>=20&&scene_frames*2>=frames&&!hle_back_movie_status();
-        want=hle_dynamic_window(&policy,now/1e9,fps,occupancy,eligible,g_hle_rscale,config&7,(config>>3)&7,config>>6);
+        // Keep the dynamic policy's original half-step decisions.
+        want = hle_dynamic_window(&policy,now/1e9,fps,occupancy,eligible,g_hle_rscale / 2,
+            (config & DYNAMIC_SCALE_MASK) / 2, ((config >> DYNAMIC_MAX_SHIFT) & DYNAMIC_SCALE_MASK) / 2,
+            config >> DYNAMIC_TARGET_SHIFT) * 2;
         hle_log("hakuX-hle-back","dynamic sample: %gx %.1f fps queue-pending %.0f%% 3d %u/%u -> %gx",
-            g_hle_rscale*0.5,fps,occupancy*100,scene_frames,frames,want*0.5);
+            g_hle_rscale*0.25,fps,occupancy*100,scene_frames,frames,want*0.25);
         start=now;frames=scene_frames=0;queue_start=queue;
     }
     if(want!=g_hle_rscale) {
@@ -2109,8 +2120,8 @@ static void dynamic_frame(const HleCmdSwap *c,unsigned scene)
         flush_idle();hle_tl_wait(c->value);hle_surf_reap(hle_tl_completed());
         if(hle_vk_lost()||!hle_surf_rescale(want,g_back.disp_w,g_back.disp_h)) {
             failed=true;hle_tl_queue_measure(false);
-            hle_log("hakuX-hle-back","dynamic resolution disabled for this process; %gx retained",old*0.5);
-        }else hle_log("hakuX-hle-back","dynamic transition: %gx -> %gx in %.1f ms",old*0.5,want*0.5,(hle_now_ns()-begin)/1e6);
+            hle_log("hakuX-hle-back","dynamic resolution disabled for this process; %gx retained",old*0.25);
+        }else hle_log("hakuX-hle-back","dynamic transition: %gx -> %gx in %.1f ms",old*0.25,want*0.25,(hle_now_ns()-begin)/1e6);
         start=0;last=hle_now_ns();
     }
 }
@@ -2319,7 +2330,7 @@ static bool readback_arena(const HleCmdReadback *c)
     hle_surf_transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkImage img = o->img;
     VkImageLayout il = o->general ? VK_IMAGE_LAYOUT_GENERAL : o->layout;
-    if (o->scale > HLE_SCALE_NATIVE) {          /* the guest gets guest-size texels */
+    if (o->scale != HLE_SCALE_NATIVE) {          /* the guest gets guest-size texels */
         img = hle_surf_down(cb, o, il, level, layer, c->w, c->h);
         if (!img) {
             return false;
@@ -2383,7 +2394,7 @@ static void cmd_readback(const HleCmdReadback *c)
         hle_surf_transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         VkImage img = s->img;
         VkImageLayout il = s->layout;
-        if (s->scale > HLE_SCALE_NATIVE || w != s->d.w || h != s->d.h) {
+        if (s->scale != HLE_SCALE_NATIVE || w != s->d.w || h != s->d.h) {
             /* the guest gets guest-size pixels (or the size asked for:
              * a multisampled display persisted at display size) */
             img = hle_surf_down(cb, s, il, 0, 0, w, h);
@@ -2495,6 +2506,7 @@ static void cmd_copy(const HleCmdCopy *c)
         int32_t dx = hle_scale_edge(c->x[i], kd), dy = hle_scale_edge(c->y[i], kd);
         int32_t sx2 = hle_scale_edge(r->x1 + w, k), sy2 = hle_scale_edge(r->y1 + h, k);
         int32_t dx2 = hle_scale_edge(c->x[i] + w, kd), dy2 = hle_scale_edge(c->y[i] + h, kd);
+        if (sx2 <= sx || sy2 <= sy || dx2 <= dx || dy2 <= dy) continue;
         copy &= sx2 - sx == dx2 - dx && sy2 - sy == dy2 - dy;
         cr[n] = (VkImageCopy2){
             .sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2,
@@ -2553,7 +2565,7 @@ static void cmd_upload(const HleCmdUpload *c)
                       d->d.parent ? "a level or face" : !hle_surf_ensure(d) ? "no image" :
                       !(d->aspect & VK_IMAGE_ASPECT_COLOR_BIT) ? "not colour" :
                       !d->texel_bytes || c->pitch % d->texel_bytes ? "pitch" : NULL;
-    uint32_t k = d ? MAX(d->scale, (uint32_t)HLE_SCALE_NATIVE) : HLE_SCALE_NATIVE;
+    uint32_t k = d ? d->scale : HLE_SCALE_NATIVE;
     int32_t n = 0;
     VkCommandBuffer cb = why ? VK_NULL_HANDLE : cb_get();
     for (uint32_t i = 0; !why && i < c->nrects && i < HLE_CMD_MAX_RECTS; i++) {
@@ -2563,6 +2575,8 @@ static void cmd_upload(const HleCmdUpload *c)
         if (r->x1 < 0 || r->y1 < 0 || c->x[i] < 0 || c->y[i] < 0 || w <= 0 || h <= 0) {
             continue;
         }
+        if (hle_scale_edge(c->x[i] + w, k) <= hle_scale_edge(c->x[i], k) ||
+            hle_scale_edge(c->y[i] + h, k) <= hle_scale_edge(c->y[i], k)) continue;
         VkImage tmp = hle_surf_scratch(d->fmt, (uint32_t)w, (uint32_t)h);
         if (!tmp) {
             why = "no scratch image";

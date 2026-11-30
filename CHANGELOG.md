@@ -1,5 +1,13 @@
 # Changelog
 
+## BoxForever 3.0.0
+
+Adds cross-device save-state sync through Google Drive and Yandex Disk, slot
+sharing, and a one-time update summary. Fixes XIII hanging after the Ubisoft
+logo and includes the Psychonauts renderer fixes and library changes from 2.1.0.
+
+[Release notes in Russian and English](releases/3.0.0.md)
+
 ## BoxForever 2.1.0
 
 Keeps the library usable while scanning, adds a shorter pause menu and a Basics

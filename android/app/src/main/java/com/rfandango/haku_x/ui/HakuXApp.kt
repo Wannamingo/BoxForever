@@ -20,6 +20,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.rfandango.haku_x.BuildConfig
 import com.rfandango.haku_x.GpuDriverHelper
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.AppPrefs
@@ -41,6 +42,10 @@ import com.rfandango.haku_x.ui.settings.SettingsScreen
 import com.rfandango.haku_x.ui.settings.HudSettingsScreen
 import com.rfandango.haku_x.ui.setup.MigrateScreen
 import com.rfandango.haku_x.ui.setup.SetupScreen
+import com.rfandango.haku_x.ui.update.ReleaseNotesDialog
+import com.rfandango.haku_x.ui.update.releaseNotesFor
+import com.rfandango.haku_x.ui.update.shouldShowReleaseNotes
+import com.rfandango.haku_x.ui.update.updatedInPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -94,6 +99,7 @@ fun HakuXApp(
   onLaunchSetup: (Uri) -> Unit,
   /** Insignia's setup started a game that has closed: the setup opens again, over the library. */
   openInsignia: Boolean = false,
+  announceRelease: Boolean = true,
 ) {
   val nav = rememberNavController()
   val library: LibraryViewModel = viewModel()
@@ -139,9 +145,28 @@ fun HakuXApp(
       })
     }
     composable(Routes.LIBRARY) {
+      val releaseNotes = releaseNotesFor(BuildConfig.VERSION_CODE)
+      var showReleaseNotes by rememberSaveable { mutableStateOf<Boolean?>(null) }
+      LaunchedEffect(Unit) {
+        if (showReleaseNotes != null) return@LaunchedEffect
+        if (!announceRelease) {
+          showReleaseNotes = false
+          return@LaunchedEffect
+        }
+        val prefs = AppPrefs(context)
+        val previous = prefs.lastReleaseNotesVersion
+        val version = BuildConfig.VERSION_CODE
+        showReleaseNotes = releaseNotes != null &&
+          shouldShowReleaseNotes(version, previous, updatedInPlace(context))
+        if (version > previous) prefs.lastReleaseNotesVersion = version
+      }
+      if (showReleaseNotes == true && releaseNotes != null)
+        ReleaseNotesDialog(releaseNotes) { showReleaseNotes = false }
+
       // once, on a Qualcomm phone running on its own driver older than Vulkan 1.3: Turnip recommended
       var turnipNote by remember { mutableStateOf(false) }
-      LaunchedEffect(Unit) {
+      LaunchedEffect(showReleaseNotes) {
+        if (showReleaseNotes != false) return@LaunchedEffect
         val prefs = AppPrefs(context)
         if (!prefs.turnipNoteShown && withContext(Dispatchers.IO) { GpuDriverHelper.turnipRecommended(context) }) {
           prefs.turnipNoteShown = true

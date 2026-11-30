@@ -51,13 +51,13 @@ cmake -S native -B build/native/core -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=<ndk>/build/cmake/android.toolchain.cmake \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
   -DNC_DEPS=<native-deps>
-ninja -C build/native/core hakuxcore
+ninja -C build/native/core hakuxcore boxforever_chd boxforever_xdelta
 bash tools/native/app-libs.sh
 cd android
 ./gradlew assembleDebug
 ```
 
-`app-libs.sh` copies the core, SDL3 and adrenotools' hook libraries into
+`app-libs.sh` copies the core, CHD reader, xdelta, SDL3 and adrenotools' hook libraries into
 `app/src/main/jniLibs`, stripped. Run it again after each core build: the
 APK packs whatever is there.
 

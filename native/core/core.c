@@ -104,9 +104,10 @@ bool nc_core_boot(NcCore *c, int disc_fd)
 {
     memset(c, 0, sizeof(*c));
     c->disc.fd = -1;
-    /* NC_RAM_MB=128 (debug kit size): a dev switch for memory investigations. */
+    /* 128 MiB is the debug-kit mode. Retail mode stays at 64 MiB. */
     const char *mb = getenv("NC_RAM_MB");
     const uint32_t ram = mb && atoi(mb) == 128 ? 128u << 20 : NC_RAM_RETAIL;
+    nc_log("hakuX-app", "Xbox memory: %u MiB", ram >> 20);
     /* a savestate's kernel objects are where its boot made them (KERN v3
      * moved the pool's first range) */
     nc_kernel_pool_for(g_loadstate[0] ? nc_kern_state_kprocess(g_loadstate) : 0);

@@ -53,14 +53,60 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
   val presentation = remember { LibraryPresentation(context) }
   val key = remember(game.uri, disc) { GameOverrides.gameKey(disc?.titleId ?: 0, disc?.version ?: 0, game.relativePath) }
   val store = remember(key, game.uri) { SaveStateStore(context, key, game.uri.toString()) }
+  val cloudRevision by com.rfandango.haku_x.data.CloudSaves.revision.collectAsStateWithLifecycle()
+  var archiveRevision by remember(key) { mutableIntStateOf(0) }
+  var importingSlot by remember(key) { mutableStateOf(false) }
+  val openSlotArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) {
+      importingSlot = true
+      scope.launch {
+        val result = withContext(Dispatchers.IO) {
+          runCatching {
+            val archive = java.io.File.createTempFile("shared-slot-", ".zip", context.cacheDir)
+            try {
+              com.rfandango.haku_x.data.SlotArchive.copyArchive(context, uri, archive)
+              com.rfandango.haku_x.data.SlotArchive.restore(context, store, archive) { header ->
+                val requested = header.slot
+                if (!store.state(requested).exists()) requested
+                else (1..SaveStateStore.SLOTS).firstOrNull { !store.state(it).exists() }
+              }
+            } finally {
+              archive.delete()
+            }
+          }
+        }
+        importingSlot = false
+        val slot = result.getOrNull()
+        if (slot != null) {
+          archiveRevision++
+          com.rfandango.haku_x.data.CloudSaves.saved(context, store, slot, game.title)
+        }
+        val message = when {
+          slot != null -> context.getString(R.string.state_archive_imported, SaveStateStore.label(context, slot))
+          result.isSuccess -> context.getString(R.string.state_archive_import_unavailable)
+          else -> context.getString(R.string.state_archive_error)
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+      }
+    }
+  }
   var launch by remember { mutableStateOf(false) }
   var states by remember { mutableStateOf(false) }
   var media by remember { mutableStateOf(false) }
+  var transfer by remember { mutableStateOf(false) }
+  var xdelta by remember { mutableStateOf(false) }
+  if (xdelta && disc != null) GameDeltaDialog(game, disc) { xdelta = false }
+  var hdTextures by remember { mutableStateOf(false) }
+  if (hdTextures) GameHdTextureDialog(key) { hdTextures = false }
+  if (transfer && disc != null) GameTransferDialog(game, disc) { transfer = false }
   if (media) GameMediaDialog(key) { media = false }
   var coverRevision by remember { mutableIntStateOf(0) }
   var resumeRevision by remember { mutableIntStateOf(0) }
   LifecycleResumeEffect(Unit) { resumeRevision++; onPauseOrDispose {} }
+  val canLoad = remember(store, cloudRevision, archiveRevision, resumeRevision) { store.saved().isNotEmpty() }
   val id = disc?.takeIf { it.titleId != 0L }?.titleIdText
+  var dlc by remember { mutableStateOf(false) }
+  if (dlc && id != null) GameDlcDialog(game.title, id) { dlc = false }
   val busy by data.busy.collectAsStateWithLifecycle()
   val pending by data.pending.collectAsStateWithLifecycle()
   val notice by data.notice.collectAsStateWithLifecycle()
@@ -113,9 +159,17 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
       ActionItem(stringResource(R.string.library_menu_mods), stringResource(R.string.game_details_mods_desc), Icons.Filled.Star, enabled = id != null) {
         disc?.let { onMods(game, it) }
       }
+      ActionItem(stringResource(R.string.game_xdelta_install), null, null, enabled = id != null) { xdelta = true }
+      ActionItem(stringResource(R.string.game_hd_textures), null, null, enabled = id != null) { hdTextures = true }
       ActionItem(stringResource(R.string.library_menu_load_state), stringResource(R.string.game_details_states_desc), null,
-        enabled = store.saved().isNotEmpty()) { states = true }
+        enabled = canLoad) { states = true }
+      ActionItem(stringResource(R.string.state_archive_import), stringResource(R.string.state_archive_import_hint), null,
+        enabled = com.rfandango.haku_x.data.SlotArchive.gameKey.matches(key) && !importingSlot) {
+        openSlotArchive.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+      }
       Section(stringResource(R.string.game_data_title))
+      ActionItem(stringResource(R.string.game_transfer_title), null, null, enabled = id != null) { transfer = true }
+      ActionItem(stringResource(R.string.game_dlc_install), null, null, enabled = id != null) { dlc = true }
       Hint(stringResource(R.string.game_data_desc))
       if (id == null) Hint(stringResource(R.string.game_details_wait_id))
       ActionItem(stringResource(R.string.game_data_folder), folderName ?: stringResource(R.string.game_data_folder_desc), null,
@@ -133,6 +187,19 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
       Section(stringResource(R.string.game_details_library))
       ActionItem(stringResource(R.string.ui_library_set_cover), null, null) { pickCover.launch(arrayOf("image/*")) }
       ActionItem(stringResource(R.string.ux_media), null, null) { media = true }
+      ActionItem(stringResource(R.string.game_pin_shortcut), null, null) {
+        scope.launch {
+          val image = withContext(Dispatchers.IO) { GameShortcuts.cover(context, game, disc) }
+          val result = GameShortcuts(context).pin(game, disc, image)
+          val message = when (result) {
+            GameShortcuts.Result.REQUESTED -> null
+            GameShortcuts.Result.UPDATED -> R.string.game_pin_shortcut_updated
+            GameShortcuts.Result.UNSUPPORTED -> R.string.game_pin_shortcut_unsupported
+            GameShortcuts.Result.FAILED -> R.string.game_pin_shortcut_failed
+          }
+          message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        }
+      }
       if (presentation.coverFile(game, disc).isFile) ActionItem(stringResource(R.string.ui_library_remove_cover), null, null) {
         scope.launch { withContext(Dispatchers.IO) { presentation.coverFile(game, disc).delete() }; coverRevision++ }
       }
@@ -143,7 +210,8 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
     }
   }
   if (launch) GameLaunchDialog(game, disc, onLaunch, onLoadState, onDismiss = { launch = false })
-  if (states) LoadStatesDialog(game.title, store, onLoad = { states = false; onLoadState(game, store, it) }, onDismiss = { states = false })
+  if (states) LoadStatesDialog(game.title, store, onLoad = { states = false; onLoadState(game, store, it) },
+    onDismiss = { states = false; archiveRevision++ })
   pending?.let { item ->
     val foreign = if (item.plan.kind != null) "" else "\n" + context.getString(
       if (item.canResign) R.string.hdd_saves_import_foreign else R.string.hdd_saves_import_foreign_nokeys)

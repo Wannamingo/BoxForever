@@ -10,6 +10,7 @@
 #include "native/kernel/kernel.h"
 #include "native/net/net.h"
 #include "native/state/save.h"
+#include "hw/xbox/hle/pb/pbres.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "hw/xbox/hle/vk/render_scale.h"
 
@@ -19,6 +20,7 @@
 
 void nc_options_init(NcOptions *o)
 {
+    hle_draw_hd_texture_pack(NULL);
     *o = (NcOptions){ .async_pipe = true, .prebuild = true, .horplus_scale = 0.75f,
                       .video = -1, .av_pack = NC_AV_PACK_HDTV };
 }
@@ -48,10 +50,14 @@ bool nc_option(NcOptions *o, const char *arg)
         nc_log("hakuX-app", "savestate %s", v);
     } else if ((v = value(arg, "mods="))) {
         nc_mods_set_manifest(v);                /* read as the disc opens */
+    } else if ((v = value(arg, "hdtex="))) {
+        hle_draw_hd_texture_pack(v);
     } else if ((v = value(arg, "xtrainer="))) {
         nc_xcheat_configure(v);
     } else if ((v = value(arg, "version="))) {
         nc_state_set_core_version(v);
+    } else if ((v = value(arg, "ram="))) {
+        if (!strcmp(v, "64") || !strcmp(v, "128")) setenv("NC_RAM_MB", v, 1);
     } else if ((v = value(arg, "scale="))) {
         const char *end = v;
         unsigned steps = hle_scale_parse(v, &end);
@@ -59,7 +65,7 @@ bool nc_option(NcOptions *o, const char *arg)
             steps = HLE_SCALE_NATIVE;
         }
         nc_hle_set_render_scale(steps);
-        nc_log("hakuX-app", "render scale %gx", steps * 0.5);
+        nc_log("hakuX-app", "render scale %gx", steps * 0.25);
     } else if ((v = value(arg, "anisotropy="))) {
         hle_back_set_anisotropy((unsigned)atoi(v));
         nc_log("hakuX-app", "anisotropy override: %u (0: original)", hle_back_anisotropy());

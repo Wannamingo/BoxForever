@@ -13,7 +13,7 @@ import java.util.Locale
 
 /** Images and Xbox folders share the same launch/relaunch/savestate entry. No game data is copied. */
 object GameSources {
-  val imageExtensions = setOf("iso", "xiso", "cso", "cci")
+  val imageExtensions = setOf("iso", "xiso", "cso", "cci", "chd")
   data class Progress(val done: Long = 0)
   data class Choice(val label: String, val key: String)
   sealed interface Result {
@@ -99,19 +99,23 @@ object GameSources {
     return if (doc.directory) FolderDisc.open(context, target) else openImage(context, doc)
   }
 
-  internal fun openImage(context: Context, doc: GameDocuments.Doc): ParcelFileDescriptor =
-    if (CciDisc.isCci(doc)) CciDisc.open(context, doc) else openRaw(context, doc.uri)
+  internal fun openImage(context: Context, doc: GameDocuments.Doc): ParcelFileDescriptor = when {
+    CciDisc.isCci(doc) -> CciDisc.open(context, doc)
+    doc.name.endsWith(".chd", true) -> ChdDisc.open(context, doc)
+    else -> openRaw(context, doc.uri)
+  }
 
   internal fun openRaw(context: Context, uri: Uri): ParcelFileDescriptor =
     context.contentResolver.openFileDescriptor(uri, "r")
       ?: throw IOException(context.getString(R.string.game_source_cannot_open))
 
   private fun validateImage(context: Context, doc: GameDocuments.Doc) {
-    if (!CciDisc.isCci(doc)) return
+    val chd = doc.name.endsWith(".chd", true)
+    if (!chd && !CciDisc.isCci(doc)) return
     openImage(context, doc).use { descriptor ->
       ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(descriptor.fileDescriptor)).use {
         if (XboxDisc.partitionOf(it.channel) == null)
-          throw IOException(context.getString(R.string.cci_bad_part, doc.name))
+          throw IOException(context.getString(if (chd) R.string.chd_invalid_image else R.string.cci_bad_part, doc.name))
       }
     }
   }

@@ -9,6 +9,7 @@
 #include "native/dev/dev.h"
 
 #include "hw/xbox/hle/host.h"
+#include "hw/xbox/hle/vk/render_scale.h"
 
 #include <dlfcn.h>
 #include <stdio.h>
@@ -150,11 +151,11 @@ const char *hle_host_base_path(void)
     return path;
 }
 
-static int g_render_scale = 2;           /* half steps */
+static int g_render_scale = HLE_SCALE_NATIVE;
 
 void nc_hle_set_render_scale(int scale)
 {
-    g_render_scale = scale < 2 ? 2 : scale > 8 ? 8 : scale;
+    g_render_scale = scale < HLE_SCALE_MIN ? HLE_SCALE_MIN : scale > HLE_SCALE_MAX ? HLE_SCALE_MAX : scale;
 }
 
 int hle_host_render_scale(void)

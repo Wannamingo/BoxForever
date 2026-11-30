@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="release_notes_title">Novidades do BoxForever %1$s</string>
+  <string name="release_notes_support">Seu apoio ajuda a publicar atualizações e testar jogos em consoles.</string>
+  <string name="release_notes_support_action">Apoiar</string>
+  <string name="release_notes_continue">Continuar</string>
+  <string-array name="release_300_changes">
+    <item>Foi corrigido um travamento de XIII após o logotipo da Ubisoft. A edição russa da Akella foi testada.</item>
+    <item>Navegue e pesquise na biblioteca durante a verificação. Abra jogos e carregue salvamentos durante a busca.</item>
+    <item>Salve, carregue e abra as configurações do jogo na primeira tela de pausa. Encontre configurações comuns e ações pela busca.</item>
+    <item>Sincronize o slot 1 com o Google Drive ou o Yandex Disk. Escolha ou crie uma pasta e veja os salvamentos por jogo, data e imagem.</item>
+    <item>Renomeie e proteja slots manuais. Compartilhe um salvamento pelo menu do slot.</item>
+    <item>Compare gama e contraste em um quadro pausado. Veja e compartilhe capturas e clipes na página do jogo.</item>
+    <item>Foram corrigidos flashes e falhas brancas na folhagem em Psychonauts com o driver Mali-G57 r40p0 do sistema.</item>
+  </string-array>
+</resources>

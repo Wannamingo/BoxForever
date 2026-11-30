@@ -160,6 +160,12 @@ fun LibraryScreen(
   val pickDashboard = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) vm.installDashboard(uri)
   }
+  val pickDisc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    if (uri != null) {
+      com.rfandango.haku_x.data.Storage.persistPermission(context, uri, write = false)
+      onLaunch(Game(uri.lastPathSegment?.substringAfterLast('/') ?: uri.toString(), uri, "", 0, uri))
+    }
+  }
   LifecycleResumeEffect(Unit) {
     vm.onResume()
     onPauseOrDispose {}
@@ -178,6 +184,7 @@ fun LibraryScreen(
         IconButton(onClick = { covers = !covers; presentation.covers = covers }, modifier = Modifier.semantics {
           contentDescription = context.getString(if (covers) R.string.ui_library_list else R.string.ui_library_covers)
         }) { Text(if (covers) "☰" else "▦", style = MaterialTheme.typography.titleLarge) }
+        TextButton(onClick = { pickDisc.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.library_open_disc_image)) }
         if (covers) TextButton(onClick = { showCoverSize = true }) { Text(stringResource(R.string.ui_library_cover_size)) }
       }
 

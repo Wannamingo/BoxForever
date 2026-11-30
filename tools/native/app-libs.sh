@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Puts the native core's app libraries (libhakuxcore.so, libSDL3.so and
-# adrenotools' hook libraries from the native build) into the app's jniLibs,
-# stripped, for assembleDebug to pack.
+# Stages the native core, CHD reader, xdelta, SDL3 and Vulkan hooks in jniLibs
+# for Gradle to package.
 # They are build outputs (gitignored), refreshed by running this after
-# `cmake --build build/native/core --target hakuxcore`.
+# `cmake --build build/native/core --target hakuxcore boxforever_chd boxforever_xdelta`.
 #
 #   tools/native/app-libs.sh [native build dir]
 set -euo pipefail
@@ -13,7 +12,9 @@ ndk=${ANDROID_NDK:-/c/Users/USER/AppData/Local/Android/Sdk/ndk/29.0.14206865}
 strip="$ndk/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
 out="$here/android/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$out"
-"$strip" -o "$out/libhakuxcore.so" "$build/libhakuxcore.so"
+for target in hakuxcore boxforever_chd boxforever_xdelta; do
+  "$strip" -o "$out/lib$target.so" "$build/lib$target.so"
+done
 "$strip" -o "$out/libSDL3.so" "$build/sdl3/libSDL3.so"
 # adrenotools' hook libraries: custom Vulkan drivers (Turnip) load through
 # them from the app's native library directory.

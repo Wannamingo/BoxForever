@@ -23,7 +23,12 @@ class RendererCapabilitiesTest {
     assertEquals("dynamic=1.5,1.5,60", options.dynamicArgument())
     assertEquals("2", RenderScale.format(RenderScale.parse("2")!!))
     assertEquals("2.5", RenderScale.format(RenderScale.parse("2.5")!!))
-    assertNull(RenderScale.parse("2.25"))
+    assertEquals(15, RenderScale.choices.size)
+    for (value in listOf("0.5", "0.75", "1.25", "2.25", "4")) {
+      assertEquals(value, RenderScale.format(RenderScale.parse(value)!!))
+    }
+    assertNull(RenderScale.parse("0.25"))
+    assertNull(RenderScale.parse("1.2"))
     assertNull(RenderScale.parse("4.5"))
   }
   @Test fun importingUnknownAnisotropyNeverEnablesAnInvalidValue() {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="release_notes_title">What’s new in BoxForever %1$s</string>
+  <string name="release_notes_support">Your support helps us release updates and test games on consoles.</string>
+  <string name="release_notes_support_action">Support</string>
+  <string name="release_notes_continue">Continue</string>
+  <string-array name="release_300_changes">
+    <item>Fixed a launch hang after the Ubisoft logo in XIII. Verified the Akella Russian edition.</item>
+    <item>Browse and search your library while it scans. Open games and load saves during the scan.</item>
+    <item>Save, load and open game settings from the first pause screen. Find common controls in Basics and jump to actions with search.</item>
+    <item>Sync slot 1 with Google Drive or Yandex Disk. Choose or create a folder and browse cloud slots by game, date and preview.</item>
+    <item>Rename and protect manual slots. Share a save archive from its slot menu.</item>
+    <item>Compare gamma and contrast on a paused frame. View and share screenshots and clips from a game’s details.</item>
+    <item>Psychonauts: fixed abrupt flashes and white gaps in foliage on the stock Mali-G57 r40p0 driver.</item>
+  </string-array>
+</resources>

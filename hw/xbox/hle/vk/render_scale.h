@@ -3,36 +3,41 @@
 
 #include <stdint.h>
 
-/* Half steps: 2 is 1x, 3 is 1.5x. Round shared edges the same way in
- * scissor, clear and copy commands so adjacent regions stay adjacent. */
-enum { HLE_SCALE_NATIVE = 2, HLE_SCALE_MAX = 8, HLE_SCALE_DYNAMIC_MAX = 4 };
+/* Quarter steps. Round shared edges identically for scissors, clears and copies. */
+enum { HLE_SCALE_MIN = 2, HLE_SCALE_NATIVE = 4, HLE_SCALE_DYNAMIC_MAX = 8, HLE_SCALE_MAX = 16 };
 
 static inline int32_t hle_scale_edge(int32_t edge, uint32_t steps)
 {
     const int64_t scaled = (int64_t)edge * steps;
-    return (int32_t)((scaled - (scaled < 0 && scaled % 2 != 0)) / 2);
+    return (int32_t)(scaled / HLE_SCALE_NATIVE - (scaled < 0 && scaled % HLE_SCALE_NATIVE != 0));
+}
+
+static inline uint32_t hle_scale_extent(uint32_t extent, uint32_t steps)
+{
+    const uint32_t size = (uint32_t)((uint64_t)extent * steps / HLE_SCALE_NATIVE);
+    return size ? size : 1;
 }
 
 static inline uint32_t hle_scale_guest_extent(uint32_t host_extent, uint32_t steps)
 {
-    return (uint32_t)(((uint64_t)host_extent * 2 + 1) / steps);
+    return (uint32_t)(((uint64_t)host_extent * HLE_SCALE_NATIVE + HLE_SCALE_NATIVE - 1) / steps);
 }
 
 static inline unsigned hle_scale_parse(const char *text, const char **end)
 {
-    if (*text < '1' || *text > '4') {
-        return 0;
-    }
-    unsigned steps = (unsigned)(*text++ - '0') * 2;
+    if (*text < '0' || *text > '4') return 0;
+    unsigned steps = (unsigned)(*text++ - '0') * HLE_SCALE_NATIVE;
     if (*text == '.') {
-        ++text;
-        if (*text != '0' && *text != '5') {
-            return 0;
-        }
-        steps += *text++ == '5';
+        unsigned hundredths = 0, digits = 0;
+        for (++text; digits < 2 && *text >= '0' && *text <= '9'; ++text, ++digits)
+            hundredths = hundredths * 10 + (unsigned)(*text - '0');
+        if (!digits) return 0;
+        if (digits == 1) hundredths *= 10;
+        if (hundredths % 25) return 0;
+        steps += hundredths / 25;
     }
     *end = text;
-    return steps <= HLE_SCALE_MAX ? steps : 0;
+    return steps >= HLE_SCALE_MIN && steps <= HLE_SCALE_MAX ? steps : 0;
 }
 
 #endif

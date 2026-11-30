@@ -27,7 +27,7 @@ uint64_t hle_tl_queue_ns(void);
  * (hle_tl_gap, back.h). */
 void hle_tl_gap_serve(void);
 
-/* Resolution scale in half steps (2-8, read at DEVICE_CREATE).
+/* Resolution scale in quarter steps (2-16, read at DEVICE_CREATE).
  * Render-target extents use hle_scale_edge. Guest-facing values stay in guest pixels (D3D viewports,
  * clear rects, readbacks, visibility counts) and are converted where the
  * image is used. */

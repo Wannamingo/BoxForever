@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="settings_support_title">Apoya a BoxForever</string>
+  <string name="settings_support_international">Fuera de Rusia</string>
+  <string name="settings_support_sbp">SBP mediante GoDonate</string>
+  <string name="settings_support_russia">Desde Rusia</string>
+  <string name="settings_support_link_error">No se ha podido abrir el enlace.</string>
+</resources>

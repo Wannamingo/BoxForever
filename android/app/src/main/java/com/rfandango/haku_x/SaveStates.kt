@@ -30,6 +30,7 @@ import java.util.Date
 class SaveStates(
   private val activity: NativeCoreActivity,
   gameKey: String,
+  private val title: String,
   /** The disc's URI as the game was started (the first states were kept by it). */
   discUri: String?,
   /** Dialogs the game stays stopped under (NativeCoreActivity.showMenuDialog). */
@@ -56,6 +57,15 @@ class SaveStates(
         .setNegativeButton(android.R.string.cancel, null)
     )
     adapter.dialog = dialog
+    dialog.listView.setOnItemLongClickListener { _, _, position, _ ->
+      val slot = slots[position]
+      if (!store.state(slot).isFile || !com.rfandango.haku_x.data.SlotArchive.gameKey.matches(store.gameKey)) {
+        false
+      } else {
+        share(slot)
+        true
+      }
+    }
     /* a controller's X (or Delete) deletes the slot it's on: the row's delete button takes no focus */
     dialog.listView.setOnKeyListener { list, code, event ->
       val index = (list as AdapterView<*>).selectedItemPosition
@@ -106,6 +116,7 @@ class SaveStates(
               runCatching { store.thumb(slot).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
               frame.recycle()
             }
+            com.rfandango.haku_x.data.CloudSaves.saved(activity, store, slot, title)
             activity.runOnUiThread {
               progress.dismiss()
               Toast.makeText(activity, activity.getString(R.string.exp_state_saved, SaveStateStore.label(activity, slot)), Toast.LENGTH_SHORT).show()
@@ -117,11 +128,42 @@ class SaveStates(
     }.start()
   }
 
+  private fun share(slot: Int) {
+    val progress = showDialog(AlertDialog.Builder(activity).setCancelable(false)
+      .setView(BusyView(activity, activity.getString(R.string.state_share_preparing)).view))
+    Thread {
+      val result = runCatching { com.rfandango.haku_x.data.SlotArchive.shareFile(activity, store, slot) }
+      activity.runOnUiThread {
+        if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
+        progress.dismiss()
+        runCatching {
+          activity.startActivity(com.rfandango.haku_x.data.SlotArchive.shareIntent(
+            activity, result.getOrThrow(), activity.getString(R.string.state_share)))
+        }.onFailure {
+          Toast.makeText(activity, R.string.state_archive_error, Toast.LENGTH_LONG).show()
+        }
+      }
+    }.start()
+  }
+
   fun load(slot: Int) {
     val file = store.state(slot)
     Thread {
-      val err = NativeCoreActivity.nativeStateCheck(file.absolutePath)
+      val current = activity.runningRamMb()
+      val required = com.rfandango.haku_x.data.XboxMemory.savedRamMb(file)
+      val otherMemory = required?.takeIf { it != current }
+      val err = if (otherMemory == null) NativeCoreActivity.nativeStateCheck(file.absolutePath) else null
       activity.runOnUiThread {
+        if (otherMemory != null) {
+          showDialog(AlertDialog.Builder(activity)
+            .setTitle(R.string.state_memory_title)
+            .setMessage(activity.getString(R.string.state_memory_message, otherMemory, current))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(activity.getString(R.string.state_load_with_memory, otherMemory)) { _, _ ->
+              loadChecked(slot, otherMemory)
+            })
+          return@runOnUiThread
+        }
         if (err != null) {
           showDialog(
             AlertDialog.Builder(activity)
@@ -131,12 +173,15 @@ class SaveStates(
           )
           return@runOnUiThread
         }
-        /* the state's frame on screen while the core starts again */
-        val held = RelaunchActivity.heldFrame(activity)
-        runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
-        activity.restartInto(file.absolutePath)
+        loadChecked(slot, current)
       }
     }.start()
+  }
+
+  private fun loadChecked(slot: Int, memory: Int) {
+    val held = RelaunchActivity.heldFrame(activity)
+    runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
+    activity.restartInto(store.state(slot).absolutePath, memory)
   }
 
   /** Deletes a slot's state once confirmed; then onDeleted. */

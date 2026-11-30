@@ -29,13 +29,15 @@ android {
   ndkVersion = "29.0.14206865"
 
   defaultConfig {
-    applicationId = providers.gradleProperty("hakuxApplicationId").getOrElse("com.rfandango.haku_x")
+    applicationId = providers.gradleProperty("hakuxApplicationId")
+      .getOrElse(if (boxForeverBridge) "com.rfandango.haku_x" else "io.github.wannamingo.boxforever")
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 52
-    versionName = if (boxForeverBridge) "1.9.1" else "2.1.0"
+    versionCode = if (boxForeverBridge) 42 else 53
+    versionName = if (boxForeverBridge) "1.9.1" else "3.0.0"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
+    manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"
 
     ndk {
       abiFilters += listOf("arm64-v8a")
@@ -127,6 +129,10 @@ tasks.named("preBuild") { dependsOn(syncModAssets) }
 dependencies {
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("androidx.documentfile:documentfile:1.0.1")
+  implementation("com.squareup.okhttp3:okhttp:4.12.0")
+  implementation("com.google.android.gms:play-services-auth:22.0.0")
+  implementation("com.yandex.android:authsdk:3.1.3")
+  implementation("org.jetbrains.kotlin:kotlin-parcelize-runtime:2.2.21")
 
   // The UI: Jetpack Compose with Material 3.
   implementation(platform("androidx.compose:compose-bom:2025.06.00"))
