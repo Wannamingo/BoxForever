@@ -10,6 +10,10 @@ BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based 
 
 [Official BoxForever website](https://wannamingo.github.io/BoxForever/)
 
+## Support BoxForever
+
+[PayPal](https://paypal.me/BoxForever) · [GoDonate — contributions in RUB](https://godonate.ru/@boxforever)
+
 ## What's new in BoxForever 3.0.0
 
 - **Cloud saves.** Sync slot 1 across devices with Google Drive or Yandex Disk. Choose a folder, create a subfolder and browse cloud saves by game, date and preview.
