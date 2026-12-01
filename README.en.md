@@ -1,6 +1,6 @@
 # BoxForever
 
-[Русский](README.md) | [English](README.en.md)
+[Русский](README.md) | [English](README.en.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
 ![BoxForever — original Xbox emulator for Android](assets/branding/BoxForever-README-EN.png)
 
