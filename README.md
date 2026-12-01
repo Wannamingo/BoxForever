@@ -10,6 +10,10 @@ BoxForever (ранее HakuX-Mali) — эмулятор первой Xbox для
 
 [Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/)
 
+## Поддержать BoxForever
+
+[PayPal](https://paypal.me/BoxForever) · [GoDonate — поддержка в рублях](https://godonate.ru/@boxforever)
+
 ## Новое в BoxForever 3.0.0
 
 - **Облачные сохранения.** Синхронизируйте слот 1 между устройствами через Google Диск или Яндекс Диск. В приложении можно выбрать папку, создать подпапку и посмотреть облачные архивы по игре, дате и превью.
