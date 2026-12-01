@@ -44,12 +44,12 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-layout">
         <div class="hero-copy">
-          <p class="release-label"><span>Emulador de Xbox original</span><span>v3.0.0</span></p>
+          <p class="release-label"><span>Emulador de Xbox original</span><span>v3.1.0</span></p>
           <h1 id="hero-title">La primera Xbox.<br><em>En Android.</em></h1>
           <p class="hero-lede">Juega con tu colección en el móvil o en una consola portátil. BoxForever abre imágenes desde la microSD y guarda los ajustes de cada juego.</p>
           <div class="hero-actions">
-            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.0.0/BoxForever-3.0.0-release.apk">Descargar APK</a>
-            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.0.0">Novedades</a>
+            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk">Descargar APK</a>
+            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0">Novedades</a>
           </div>
         </div>
         <figure class="cover">
@@ -62,7 +62,7 @@
       <dl class="wrap facts" aria-label="Plataforma, gráficos y formatos">
         <div><dt>Sistema</dt><dd>Android 9+ <span>· ARM64</span></dd></div>
         <div><dt>Gráficos</dt><dd>Vulkan <span>· hasta 4×</span></dd></div>
-        <div><dt>Imágenes de disco</dt><dd>ISO <span>·</span> XISO <span>·</span> CHD <span>·</span> CCI</dd></div>
+        <div><dt>Imágenes de disco</dt><dd>ISO <span>·</span> XISO <span>·</span> CHD <span>·</span> CCI <span>·</span> CSO</dd></div>
       </dl>
     </section>
 
@@ -77,11 +77,11 @@
             <div class="gallery-items" aria-label="Pantallas de BoxForever">
             <button class="gallery-option" type="button" id="library-tab" data-show="library-panel" aria-controls="library-panel">
               <span class="option-title">Biblioteca</span>
-              <span class="option-description">Busca un juego por su nombre, empieza de cero o carga el último estado guardado.</span>
+              <span class="option-description">Explora dos carruseles de cajas o una rueda de títulos con descripciones. Las portadas disponibles se descargan automáticamente y puedes ocultar los juegos recientes.</span>
             </button>
             <button class="gallery-option" type="button" id="pause-tab" data-show="pause-panel" aria-controls="pause-panel">
               <span class="option-title">Menú de pausa</span>
-              <span class="option-description">Guarda el estado, activa trucos sin conexión o graba los últimos 20 segundos de juego con sonido.</span>
+              <span class="option-description">Todas las acciones están en una sola lista. Salir aparece primero y el foco inicial del mando está en Continuar.</span>
             </button>
             <button class="gallery-option" type="button" id="touch-tab" data-show="touch-panel" aria-controls="touch-panel">
               <span class="option-title">Controles</span>
@@ -99,15 +99,15 @@
         <div class="advantages">
           <h3>Ventajas de BoxForever</h3>
           <ul class="advantage-list">
-            <li><h4>Juega desde la microSD</h4><p>Abre imágenes ISO, XISO, CHD y CCI, incluidos los CCI divididos. También puedes iniciar juegos desde carpetas con default.xbe.</p></li>
+            <li><h4>Juega desde la microSD</h4><p>Abre imágenes ISO, XISO, CHD, CCI y CSO o juegos desde carpetas con default.xbe. El inicio directo de CSO de un archivo o divididos se probó en RG476H.</p></li>
             <li>
               <h4>Gráficos por juego</h4>
               <p>Escala de resolución interna de 0,5× a 4× en pasos de 0,25×. Elige el controlador Vulkan y el límite de FPS para cada juego.</p>
-              <p>Formatos de pantalla <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 21:9</span>. También puedes elegir el modo automático o estirar la imagen a pantalla completa.</p>
+              <p>Formatos de pantalla <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 20:9 · 21:9</span>. Hor+ amplía la vista en 20:9 sin estirar la imagen. Se corrigió el espaciado del cronómetro de Crazy Taxi 3 en 20:9 y 16:9.</p>
             </li>
             <li><h4>Guarda en cualquier momento</h4><p>Cambia el nombre de los estados guardados, protégelos y compártelos. La ranura 1 en la nube admite Google Drive y Yandex Disk.</p></li>
             <li><h4>Controles a tu medida</h4><p>Usa un mando o personaliza los botones en pantalla. Los juegos compatibles admiten giroscopio y pistola de luz táctil.</p></li>
-            <li><h4>Clips con sonido</h4><p>Guarda los últimos 20 segundos en MP4 a 720p/30. Requiere Android 10 o posterior y codificación H.264 por hardware.</p></li>
+            <li><h4>Clips con sonido</h4><p>Elige una duración de entre 20 segundos y 3 minutos y guarda la repetición en MP4 a 720p/30. Requiere Android 10 o posterior y codificación H.264 por hardware.</p></li>
             <li><h4>Mods y trucos sin conexión</h4><p>Usa entrenadores ETM incluidos, importa XBTF y elige qué archivo conservar si un mod o una traducción entra en conflicto.</p><p>Desde la ficha del juego puedes transferir datos y ajustes, crear accesos directos, instalar DLC, aplicar parches xdelta y añadir texturas HD.</p></li>
           </ul>
         </div>
@@ -133,14 +133,14 @@
     <section class="wrap section installation" id="install" aria-labelledby="install-title">
       <div class="download-panel">
         <img class="download-logo" src="../assets/boxforever.png" width="54" height="54" alt="">
-        <h2>BoxForever<br>3.0.0</h2>
-        <p>APK firmado · 25,4 MB</p>
-        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.0.0/BoxForever-3.0.0-release.apk">Descargar APK</a>
+        <h2>BoxForever<br>3.1.0</h2>
+        <p>APK firmado · 26,5 MB</p>
+        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk">Descargar APK</a>
       </div>
       <div class="setup">
         <h2 id="install-title">Primer inicio</h2>
         <ol>
-          <li><strong>Instala el APK.</strong> Android instala la versión 3.0.0 por separado de la 2.0.0. Conserva la instalación anterior hasta transferir y comprobar tus datos.</li>
+          <li><strong>Instala el APK.</strong> El APK actualiza la versión 3.0.0 y conserva sus datos. Si vienes de la versión pública 2.0.0, conserva la instalación anterior hasta transferir y comprobar tus datos.</li>
           <li><strong>Añade tus juegos.</strong> Elige una carpeta con tus imágenes de disco o con <code>default.xbe</code>.</li>
           <li><strong>Inicia un juego.</strong> Si hace falta, cambia el controlador y la resolución en el perfil del juego.</li>
         </ol>
