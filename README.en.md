@@ -49,7 +49,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.0.0 source is available under the `boxforever-v3.0.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.0.0/android/README.md)
+The 3.0.0 source is available under the `boxforever-v3.0.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
 
 ## License and credits
 
