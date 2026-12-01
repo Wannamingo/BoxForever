@@ -12,7 +12,7 @@ BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based 
 
 ## Support BoxForever
 
-[PayPal](https://paypal.me/BoxForever) · [GoDonate — contributions in RUB](https://godonate.ru/@boxforever)
+[![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
 ## What's new in BoxForever 3.0.0
 
