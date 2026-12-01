@@ -4,7 +4,7 @@
 
 ![BoxForever — эмулятор первой Xbox для Android](assets/branding/BoxForever-README-RU.png)
 
-BoxForever (ранее HakuX-Mali) — эмулятор первой Xbox для Android на основе hakuX. Для установки требуется устройство ARM64 с Android 9 или новее. [Исходный hakuX](https://github.com/rfandango/hakuX)
+BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
 **[Скачать APK 3.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.0.0/BoxForever-3.0.0-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.0.0) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 

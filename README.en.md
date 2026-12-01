@@ -4,7 +4,7 @@
 
 ![BoxForever — original Xbox emulator for Android](assets/branding/BoxForever-README-EN.png)
 
-BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based on hakuX. The app requires an ARM64 device running Android 9 or later. [Upstream hakuX](https://github.com/rfandango/hakuX)
+BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
 **[Download APK 3.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.0.0/BoxForever-3.0.0-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.0.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
