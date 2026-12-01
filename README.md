@@ -12,7 +12,7 @@ BoxForever (ранее HakuX-Mali) — эмулятор первой Xbox для
 
 ## Поддержать BoxForever
 
-[PayPal](https://paypal.me/BoxForever) · [GoDonate — поддержка в рублях](https://godonate.ru/@boxforever)
+[![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
 ## Новое в BoxForever 3.0.0
 
