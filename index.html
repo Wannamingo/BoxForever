@@ -12,7 +12,7 @@
   <link rel="alternate" hreflang="pt-BR" href="./pt-br/index.html">
   <link rel="alternate" hreflang="x-default" href="./index.html">
   <link rel="icon" href="./assets/boxforever.png" type="image/png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=interface">
   <script src="./gallery.js" defer></script>
 </head>
 <body>
@@ -22,6 +22,7 @@
       <a class="brand" href="#top"><img src="./assets/boxforever.png" width="36" height="36" alt="">BoxForever</a>
       <nav aria-label="Разделы сайта">
         <a href="#features">Возможности</a>
+        <a href="#interface">Интерфейс</a>
         <a href="#compatibility">Совместимость</a>
         <a href="#install">Установка</a>
       </nav>
@@ -103,13 +104,54 @@
             <li>
               <h4>Графика для каждой игры</h4>
               <p>Внутренний масштаб 0,5×–4× с шагом 0,25×. Драйвер Vulkan и лимит FPS можно выбрать отдельно для каждой игры.</p>
-              <p>Форматы экрана <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 20:9 · 21:9</span>. Hor+ расширяет обзор в 20:9 без растяжения. В Crazy Taxi 3 исправлен зазор в таймере в 20:9 и 16:9.</p>
+              <p>Форматы экрана <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 20:9 · 21:9</span>. Hor+ расширяет обзор в 20:9 без растяжения.</p>
             </li>
             <li><h4>Сохранение в любой момент</h4><p>Слоты можно переименовывать, защищать и отправлять. Облачный слот 1 работает с Google Диском и Яндекс Диском.</p></li>
             <li><h4>Управление на выбор</h4><p>Геймпады и настраиваемые кнопки на экране. В совместимых играх доступны гироскоп и сенсорный Light Gun.</p></li>
             <li><h4>Клипы со звуком</h4><p>Выберите длительность от 20 секунд до 3 минут и сохраните повтор в MP4 720p/30. Нужны Android 10+ и аппаратный H.264.</p></li>
             <li><h4>Моды и офлайн-читы</h4><p>Встроенные тренеры ETM, импорт XBTF и выбор файла при конфликте модов или переводов.</p><p>Из карточки игры можно переносить данные и настройки, создавать ярлыки, устанавливать DLC, применять xdelta и подключать HD-текстуры.</p></li>
           </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="interface-section" id="interface" aria-labelledby="interface-title">
+      <div class="wrap section">
+        <div class="section-head">
+          <h2 id="interface-title">Интерфейс</h2>
+          <p>Пять видов библиотеки BoxForever. Нажмите на снимок, чтобы открыть его в полном размере.</p>
+        </div>
+        <div class="interface-gallery">
+          <a class="interface-card featured" href="./assets/interface/perspective-carousel.png" aria-labelledby="interface-perspective-carousel">
+            <figure>
+              <img src="./assets/interface/perspective-carousel.png" width="1280" height="960" loading="lazy" decoding="async" alt="Обложки игр уменьшаются к правому краю, выбранная игра Burnout слева.">
+              <figcaption id="interface-perspective-carousel">Карусель с перспективой <span aria-hidden="true">↗</span></figcaption>
+            </figure>
+          </a>
+          <a class="interface-card featured" href="./assets/interface/edge-to-edge-carousel.png" aria-labelledby="interface-edge-to-edge-carousel">
+            <figure>
+              <img src="./assets/interface/edge-to-edge-carousel.png" width="1280" height="960" loading="lazy" decoding="async" alt="Обложка Burnout в центре симметричного ряда игровых коробок.">
+              <figcaption id="interface-edge-to-edge-carousel">Карусель от края до края <span aria-hidden="true">↗</span></figcaption>
+            </figure>
+          </a>
+          <a class="interface-card" href="./assets/interface/list-and-details.png" aria-labelledby="interface-list-and-details">
+            <figure>
+              <img src="./assets/interface/list-and-details.png" width="1280" height="960" loading="lazy" decoding="async" alt="Слева прокручиваемый барабан названий, справа обложка и описание Burnout.">
+              <figcaption id="interface-list-and-details">Список и описание <span aria-hidden="true">↗</span></figcaption>
+            </figure>
+          </a>
+          <a class="interface-card" href="./assets/interface/cover-grid.png" aria-labelledby="interface-cover-grid">
+            <figure>
+              <img src="./assets/interface/cover-grid.png" width="1280" height="960" loading="lazy" decoding="async" alt="Сетка игровых обложек с открытым меню выбора вида библиотеки.">
+              <figcaption id="interface-cover-grid">Сетка обложек и меню видов <span aria-hidden="true">↗</span></figcaption>
+            </figure>
+          </a>
+          <a class="interface-card" href="./assets/interface/compact-list.png" aria-labelledby="interface-compact-list">
+            <figure>
+              <img src="./assets/interface/compact-list.png" width="1280" height="960" loading="lazy" decoding="async" alt="Иконки, названия, регионы и форматы игр в двух колонках.">
+              <figcaption id="interface-compact-list">Компактный список <span aria-hidden="true">↗</span></figcaption>
+            </figure>
+          </a>
         </div>
       </div>
     </section>
