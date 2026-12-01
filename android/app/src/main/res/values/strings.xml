@@ -211,6 +211,7 @@
   <string name="settings_aspect_3_2" translatable="false">3:2</string>
   <string name="settings_aspect_16_10" translatable="false">16:10</string>
   <string name="settings_aspect_16_9">16:9 (widescreen games)</string>
+  <string name="settings_aspect_20_9" translatable="false">20:9</string>
   <string name="settings_aspect_21_9" translatable="false">21:9</string>
   <string name="settings_aspect_stretch">Stretch to the screen</string>
   <string name="settings_fxaa">FXAA anti-aliasing</string>
@@ -628,7 +629,12 @@
   <string name="replay_enable">Enable video replay</string>
   <string name="replay_disable">Disable video replay</string>
   <string name="exp_key_loupe">Game magnifier 2× (hold)</string>
-  <string name="replay_save">Save last 20 seconds</string>
+  <string name="replay_save">Save video replay</string>
+  <string name="replay_duration">Video replay length</string>
+  <string name="replay_duration_next">Applies the next time you enable video replay.</string>
+  <string name="replay_duration_seconds">%1$d s</string>
+  <string name="replay_duration_minutes">%1$d min</string>
+  <string name="replay_duration_minutes_seconds">%1$d min %2$d s</string>
   <string name="replay_enabled">Video replay enabled</string>
   <string name="replay_disabled">Video replay disabled</string>
   <string name="replay_turn_on_first">Enable video replay in the pause menu first</string>

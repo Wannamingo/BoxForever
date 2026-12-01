@@ -25,9 +25,25 @@
     <item quantity="other">%1$d игры</item>
   </plurals>
   <string name="ui_library_recent">Недавно играли</string>
+  <string name="ui_library_options">Настройки библиотеки</string>
+  <string name="ui_library_show_recent">Показывать «Недавно играли»</string>
   <string name="ui_library_all">Все игры</string>
+  <string name="ui_library_filter_all">Все</string>
+  <string name="ui_library_filter_recent">Недавние</string>
+  <string name="ui_library_recent_empty">Недавних игр пока нет</string>
+  <string name="ui_library_no_matches">По запросу ничего не найдено</string>
+  <string name="ui_library_perspective">Карусель с перспективой</string>
   <string name="ui_library_covers">Обложки</string>
   <string name="ui_library_list">Компактный список</string>
+  <string name="ui_library_boxes">Карусель от края до края</string>
+  <string name="ui_library_details_view">Список и описание</string>
+  <string name="ui_library_play">Играть</string>
+  <string name="ui_description_loading">Загрузка описания…</string>
+  <string name="ui_description_unavailable">Описание недоступно</string>
+  <string name="ui_carousel_previous">Предыдущая игра</string>
+  <string name="ui_carousel_next">Следующая игра</string>
+  <string name="ui_carousel_position">%1$d из %2$d</string>
+  <string name="ui_carousel_details">Подробнее</string>
   <string name="ui_library_cover_size">Размер обложек</string>
   <string name="ui_library_cover_small">Маленькие</string>
   <string name="ui_library_cover_medium">Средние</string>

@@ -1,5 +1,14 @@
 # Changelog
 
+## BoxForever 3.1.0
+
+Adds direct Xbox CSO playback, two game box carousels, a title wheel, automatic
+cover downloads, optional recent games, and video replays up to three minutes.
+Improves the pause menu and portrait library header, adds Hor+ 20:9, and fixes
+the Crazy Taxi 3 timer spacing in widescreen.
+
+[Release notes in Russian and English](releases/3.1.0.md)
+
 ## BoxForever 3.0.0
 
 Adds cross-device save-state sync through Google Drive and Yandex Disk, slot

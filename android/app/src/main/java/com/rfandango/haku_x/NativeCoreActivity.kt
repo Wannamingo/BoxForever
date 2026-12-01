@@ -1273,20 +1273,25 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val shown = onScreenControlsShown()
     /* savestates: push-buffer mode only (native/state) */
     val states = nativeStatesAvailable()
-    val primary = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.overlay_menu_resume) to {})
-    if (states) {
-      primary += getString(R.string.overlay_menu_save_state) to { saveStates.showSlots(save = true) }
-      primary += getString(R.string.overlay_menu_load_state) to { saveStates.showSlots(save = false) }
-    }
-    primary += getString(R.string.ui_pause_settings) to {
-        val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
-        startActivity(Intent(this, LauncherActivity::class.java).apply {
-          putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_KEY, gameKey())
-          putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
-        })
-    }
+    val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
     val items = mutableListOf<Pair<String, () -> Unit>>(
-      getString(android.R.string.cancel) to ::showMenu,
+      getString(exit) to ::requestExitGame,
+      getString(R.string.overlay_menu_resume) to {},
+    )
+    if (states) {
+      items += getString(R.string.overlay_menu_save_state) to { saveStates.showSlots(save = true) }
+      items += getString(R.string.overlay_menu_load_state) to { saveStates.showSlots(save = false) }
+    }
+    val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
+    items += getString(R.string.ui_pause_settings) to {
+      startActivity(Intent(this, LauncherActivity::class.java).apply {
+        putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_KEY, gameKey())
+        putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
+      })
+    }
+    val replayEnabled = Build.VERSION.SDK_INT >= 29 && videoReplay?.enabled == true
+    if (replayEnabled) items += getString(R.string.replay_save) to ::saveVideoReplay
+    items += listOf(
       getString(R.string.game_restart) to ::confirmRestartGame,
       getString(R.string.overlay_menu_edit) to ::editControls,
       getString(if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show) to ::toggleControls,
@@ -1301,25 +1306,15 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (runCheats.isNotEmpty() || trainerRelease != null || CheatHints.forGame(this, gameKey()).isNotEmpty()) {
       items += getString(R.string.overlay_menu_cheats) to ::showCheats
     }
-    val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
     items += getString(R.string.exp_key_screenshot) to { experience.screenshot() }
     if (Build.VERSION.SDK_INT >= 29) {
-      val replayEnabled = videoReplay?.enabled == true
       items += getString(if (replayEnabled) R.string.replay_disable else R.string.replay_enable) to ::toggleVideoReplay
-      if (replayEnabled) primary += getString(R.string.replay_save) to ::saveVideoReplay
     }
     items += getString(R.string.renderer_movie_toggle) to { runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT) }
-    items += getString(exit) to ::requestExitGame
-    val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
-    primary += getString(R.string.ux_more) to { showPausePanel(title, items, ::showMenu) }
-    showPausePanel(title, primary)
-  }
-
-  private fun showPausePanel(title: String?, items: List<Pair<String, () -> Unit>>, back: (() -> Unit)? = null) {
-    val panel = com.rfandango.haku_x.ui.PauseMenu(this, title, items)
+    val panel = com.rfandango.haku_x.ui.PauseMenu(this, title, items, initialActionIndex = 1)
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action -> action(); dialog.dismiss() }
-    panel.attach(dialog, back)
+    panel.attach(dialog)
   }
 
   private fun showPicturePreview() {

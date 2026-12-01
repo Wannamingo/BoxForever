@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="ux_more">Ещё</string>
   <string name="ux_basics">Основные</string>
   <string name="ux_all_settings">Все настройки</string>
   <string name="ux_details">Подробнее</string>
@@ -21,8 +20,8 @@
   <string name="ux_loupe_search_path">Управление · Назначить Select + кнопка</string>
   <string name="ux_clip_search_path">Пауза · Видеоповторы · Android 10 или новее</string>
   <string name="ux_gun_search_path">Настройки игры · Управление · Нужен перезапуск</string>
-  <string name="ux_clip_command">Сохранить последние 20 секунд в игре</string>
-  <string name="ux_clip_closed">Запустите игру. Откройте «Пауза → Ещё» и включите видеоповторы.</string>
+  <string name="ux_clip_command">Сохранить видеоповтор в игре</string>
+  <string name="ux_clip_closed">Запустите игру, откройте меню паузы и включите видеоповторы.</string>
   <string name="ux_clip_enable_hint">Включите видеоповторы, чтобы начать запись игрового видео.</string>
   <string name="ux_overrides">Изменено для этой игры</string>
   <string name="ux_overrides_empty">Для этой игры нет переопределений.</string>

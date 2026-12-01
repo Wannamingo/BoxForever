@@ -5,6 +5,7 @@ import com.rfandango.haku_x.R
 internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.extra_profile, SettingsCategory.GRAPHICS, "performance balanced quality preset profile производительность баланс качество профиль"),
   SettingsEntry(R.string.extra_hud, SettingsCategory.DISPLAY, "hud position size opacity temperature положение размер прозрачность температура"),
+  SettingsEntry(R.string.replay_duration, SettingsCategory.DISPLAY, "replay video clip length duration видеоповтор запись клип длина длительность"),
   SettingsEntry(R.string.extra_brightness, SettingsCategory.GRAPHICS, "brightness picture image яркость изображение"),
   SettingsEntry(R.string.extra_contrast, SettingsCategory.GRAPHICS, "contrast picture контраст изображение"),
   SettingsEntry(R.string.extra_saturation, SettingsCategory.GRAPHICS, "saturation color colour насыщенность цвет"),
@@ -16,7 +17,7 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.settings_theme, SettingsCategory.DISPLAY, "dark light theme тема темная светлая"),
   SettingsEntry(R.string.settings_fps_limit, SettingsCategory.DISPLAY, "fps 30 60 90 120 limit фпс кадры ограничение"),
   SettingsEntry(R.string.settings_uncap, SettingsCategory.DISPLAY, "uncapped vsync frame rate вертикальная синхронизация"),
-  SettingsEntry(R.string.settings_aspect, SettingsCategory.DISPLAY, "4:3 3:2 16:10 16:9 21:9 stretch aspect ratio экран пропорции растянуть"),
+  SettingsEntry(R.string.settings_aspect, SettingsCategory.DISPLAY, "4:3 3:2 16:10 16:9 20:9 21:9 stretch aspect ratio экран пропорции растянуть"),
   SettingsEntry(R.string.settings_horplus, SettingsCategory.DISPLAY, "hor+ widescreen fov широкий экран поле зрения"),
   SettingsEntry(R.string.settings_show_fps, SettingsCategory.DISPLAY, "hud fps temperature cpu gpu battery температура батарея"),
   SettingsEntry(R.string.hdd_title, SettingsCategory.SYSTEM, "hdd saves data backup диск сохранения данные копия"),

@@ -19,6 +19,7 @@ import android.view.Surface
 import android.view.SurfaceView
 import android.widget.Toast
 import androidx.annotation.Keep
+import com.rfandango.haku_x.data.GameSettingsProvider
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
@@ -58,7 +59,7 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
         message(R.string.replay_disabled)
         return@post
       }
-      val next = Session(request)
+      val next = Session(request, GameSettingsProvider.replayDuration(app))
       session = next
       protect(next) {
         next.open()
@@ -88,17 +89,13 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
       val current = session ?: return@post message(R.string.replay_no_clip)
       protect(current) {
         drain(current)
-        val clip = current.buffer.clip()
-        val video = current.videoFormat
-        val audio = current.audioFormat
-        if (clip == null || video == null || audio == null) {
-          message(R.string.replay_no_clip)
-          return@protect
-        }
+        val video = current.videoFormat ?: return@protect message(R.string.replay_no_clip)
+        val audio = current.audioFormat ?: return@protect message(R.string.replay_no_clip)
+        val clip = current.buffer.clip() ?: return@protect message(R.string.replay_no_clip)
         saving = true
         message(R.string.replay_saving)
         Thread({
-          val success = runCatching { export(clip, video, audio) }.onFailure {
+          val success = runCatching { clip.use { export(it, video, audio) } }.onFailure {
             Log.w(TAG, "Could not save replay", it)
           }.isSuccess
           message(if (success) R.string.replay_saved else R.string.replay_failed)
@@ -122,8 +119,9 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     if (shuttingDown && pendingCopies == 0) thread.quitSafely()
   }
 
-  private inner class Session(val request: Int) {
-    val buffer = ReplayBuffer()
+  private inner class Session(val request: Int, seconds: Int) {
+    val cache = File(app.cacheDir, "replay-buffer")
+    val buffer = ReplayBuffer(cache, seconds)
     val graphics = ReplayEncoderSurface(WIDTH, HEIGHT)
     var video: MediaCodec? = null
     var audio: MediaCodec? = null
@@ -141,6 +139,7 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     var bitmap: Bitmap? = null // accessed on the main thread
 
     fun open() {
+      prepareReplayCache(cache)
       val encoder = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
         info.isEncoder && info.isHardwareAccelerated && runCatching {
           val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -274,10 +273,8 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
             val buffer = checkNotNull(codec.getOutputBuffer(index))
             buffer.position(info.offset)
             buffer.limit(info.offset + info.size)
-            val packet = ByteArray(info.size)
-            buffer.get(packet)
-            current.buffer.add(ReplayBuffer.Packet(info.presentationTimeUs, packet,
-              video && info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0), video)
+            current.buffer.add(info.presentationTimeUs, buffer, video,
+              video && info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0)
           }
         } finally {
           codec.releaseOutputBuffer(index, false)
@@ -314,6 +311,7 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     current.closed = true
     work.removeCallbacks(pump)
     if (current.activeSince != 0L) nativeAudioEnabled(false)
+    runCatching { current.buffer.close() }.onFailure { Log.w(TAG, "Could not close replay cache", it) }
     current.graphics.close()
     for (codec in listOfNotNull(current.audio, current.video)) {
       runCatching { codec.stop() }
@@ -335,9 +333,11 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
         val info = MediaCodec.BufferInfo()
         val samples = (clip.video.map { videoTrack to it } + clip.audio.map { audioTrack to it })
           .sortedBy { it.second.timeUs }
+        val data = ByteBuffer.allocate(samples.maxOf { it.second.size })
         for ((track, packet) in samples) {
-          info.set(0, packet.bytes.size, packet.timeUs - start, if (packet.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-          muxer.writeSampleData(track, ByteBuffer.wrap(packet.bytes), info)
+          clip.read(packet, data)
+          info.set(0, packet.size, packet.timeUs - start, if (packet.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+          muxer.writeSampleData(track, data, info)
         }
         muxer.stop()
       } finally {
@@ -375,5 +375,15 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     private const val WIDTH = 1280
     private const val HEIGHT = 720
     private const val FRAME_NS = 1_000_000_000L / 30
+    private var cachePrepared = false
+
+    @Synchronized private fun prepareReplayCache(directory: File) {
+      check(directory.isDirectory || directory.mkdirs()) { "Could not create replay cache" }
+      if (cachePrepared) return
+      // The native process ended without closing a previous recording.
+      directory.listFiles()?.filter { it.name.startsWith("packets-") && it.extension == "bin" }
+        ?.forEach { it.delete() }
+      cachePrepared = true
+    }
   }
 }

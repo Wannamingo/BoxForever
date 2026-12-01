@@ -24,9 +24,25 @@
     <item quantity="other">%1$d juegos</item>
   </plurals>
   <string name="ui_library_recent">Jugado recientemente</string>
+  <string name="ui_library_options">Opciones de la biblioteca</string>
+  <string name="ui_library_show_recent">Mostrar juegos recientes</string>
   <string name="ui_library_all">Todos los juegos</string>
+  <string name="ui_library_filter_all">Todos</string>
+  <string name="ui_library_filter_recent">Recientes</string>
+  <string name="ui_library_recent_empty">No hay juegos recientes</string>
+  <string name="ui_library_no_matches">No hay juegos que coincidan con la búsqueda</string>
+  <string name="ui_library_perspective">Carrusel en perspectiva</string>
   <string name="ui_library_covers">Cuadrícula de carátulas</string>
   <string name="ui_library_list">Lista compacta</string>
+  <string name="ui_library_boxes">Carrusel de lado a lado</string>
+  <string name="ui_library_details_view">Lista y detalles</string>
+  <string name="ui_library_play">Jugar</string>
+  <string name="ui_description_loading">Cargando descripción…</string>
+  <string name="ui_description_unavailable">Descripción no disponible</string>
+  <string name="ui_carousel_previous">Juego anterior</string>
+  <string name="ui_carousel_next">Juego siguiente</string>
+  <string name="ui_carousel_position">%1$d de %2$d</string>
+  <string name="ui_carousel_details">Detalles</string>
   <string name="ui_library_cover_size">Tamaño de portada</string>
   <string name="ui_library_cover_small">Pequeño</string>
   <string name="ui_library_cover_medium">Medio</string>

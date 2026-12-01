@@ -79,7 +79,7 @@ class CalibrationStore(private val context: Context) {
     val overrides = GameOverrides(context, game)
     val run = RunSettings(AppPrefs(context), overrides)
     val horPlus = if (run.horPlusActive) when (run.aspectRatio) {
-      "3:2", "16:10", "21:9" -> "|horplus=${run.aspectRatio}"
+      "3:2", "16:10", "20:9", "21:9" -> "|horplus=${run.aspectRatio}"
       else -> "|horplus"
     } else ""
     return digest(deviceKey(context, overrides.gpuDriver)+"|aniso="+options[ExperienceSetting.ANISOTROPY]+"|movie="+options[ExperienceSetting.MOVIE_ASPECT]+

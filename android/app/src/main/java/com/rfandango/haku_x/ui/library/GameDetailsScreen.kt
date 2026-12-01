@@ -101,6 +101,7 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
   if (transfer && disc != null) GameTransferDialog(game, disc) { transfer = false }
   if (media) GameMediaDialog(key) { media = false }
   var coverRevision by remember { mutableIntStateOf(0) }
+  val cover = rememberGameCover(game, disc, presentation, coverRevision)
   var resumeRevision by remember { mutableIntStateOf(0) }
   LifecycleResumeEffect(Unit) { resumeRevision++; onPauseOrDispose {} }
   val canLoad = remember(store, cloudRevision, archiveRevision, resumeRevision) { store.saved().isNotEmpty() }
@@ -147,7 +148,7 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
   SubScreen(title = stringResource(R.string.game_details_title), subtitle = game.title, onBack = onBack, snackbar = snackbar) { padding ->
     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
       Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        GameCover(game, disc, icon, presentation, coverRevision, Modifier.width(96.dp).height(144.dp))
+        GameCover(game, icon, cover, Modifier.width(96.dp).height(144.dp))
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
           Text(game.title, style = MaterialTheme.typography.titleLarge)
           if (id != null) Text("$id · v${disc?.version}", style = MaterialTheme.typography.bodyMedium)
@@ -185,7 +186,9 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
       ActionItem(stringResource(R.string.game_data_import), stringResource(R.string.game_data_import_desc), null,
         enabled = id != null && !busy) { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
       Section(stringResource(R.string.game_details_library))
-      ActionItem(stringResource(R.string.ui_library_set_cover), null, null) { pickCover.launch(arrayOf("image/*")) }
+      if ((!loading || disc != null) && cover?.automatic == false) {
+        ActionItem(stringResource(R.string.ui_library_set_cover), null, null) { pickCover.launch(arrayOf("image/*")) }
+      }
       ActionItem(stringResource(R.string.ux_media), null, null) { media = true }
       ActionItem(stringResource(R.string.game_pin_shortcut), null, null) {
         scope.launch {
@@ -200,8 +203,8 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
           message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         }
       }
-      if (presentation.coverFile(game, disc).isFile) ActionItem(stringResource(R.string.ui_library_remove_cover), null, null) {
-        scope.launch { withContext(Dispatchers.IO) { presentation.coverFile(game, disc).delete() }; coverRevision++ }
+      if (cover?.automatic == false && cover.bitmap != null) ActionItem(stringResource(R.string.ui_library_remove_cover), null, null) {
+        scope.launch { withContext(Dispatchers.IO) { presentation.clearCustomCover(game, disc) }; coverRevision++ }
       }
       if (disc?.isFullDump == true && game.kind == GameKind.IMAGE) {
         ActionItem(stringResource(R.string.library_menu_convert), null, Icons.Filled.Build) { onConvert(game) }

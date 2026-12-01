@@ -29,6 +29,7 @@ static const struct {
     [NC_ASPECT_3_2] = { "3:2", 3.0f / 2.0f },
     [NC_ASPECT_16_10] = { "16:10", 16.0f / 10.0f },
     [NC_ASPECT_16_9] = { "16:9", 16.0f / 9.0f },
+    [NC_ASPECT_20_9] = { "20:9", 20.0f / 9.0f },
     [NC_ASPECT_21_9] = { "21:9", 21.0f / 9.0f },
     [NC_ASPECT_STRETCH] = { "stretch", 0 },
 };
@@ -271,6 +272,15 @@ static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, bool expan
     } else {
         *sy = wa / fa;
     }
+    /* Some 20:9 panels round the pixel dimensions. Remove their small bars
+     * with a uniform scale so the game keeps its projected proportions. */
+    const bool fill = g_horplus && aspect == NC_ASPECT_20_9 && !g_movie_w &&
+                      wa >= fa * 0.99f && wa <= fa * 1.01f;
+    if (fill) {
+        const float scale = wa > fa ? wa / fa : fa / wa;
+        *sx *= scale;
+        *sy *= scale;
+    }
     /* One line when the source/window/setting changes: verifies the actual
      * rectangle handed to the Vulkan presenter, without a per-frame trace. */
     static uint64_t last_frame, last_window;
@@ -278,9 +288,13 @@ static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, bool expan
     const uint64_t frame = (uint64_t)fw << 32 | fh, window = (uint64_t)ww << 32 | wh;
     const int mode = aspect * 2 + g_widescreen + (g_movie_w ? (g_movie_w*4096+g_movie_h)*16:0);
     if (frame != last_frame || window != last_window || mode != last_mode) {
-        const uint32_t vw = (uint32_t)(ww * *sx + 0.5f), vh = (uint32_t)(wh * *sy + 0.5f);
+        const uint32_t qw = (uint32_t)(ww * *sx + 0.5f), qh = (uint32_t)(wh * *sy + 0.5f);
+        const uint32_t vw = qw < ww ? qw : ww, vh = qh < wh ? qh : wh;
         nc_log("hakuX-app", "present layout: aspect=%s frame=%ux%u window=%ux%u viewport=%ux%u offset=%u,%u",
                aspect_modes[aspect].name, fw, fh, ww, wh, vw, vh, (ww - vw) / 2, (wh - vh) / 2);
+        if (qw != vw || qh != vh) {
+            nc_log("hakuX-app", "present layout: uniform fill quad=%ux%u", qw, qh);
+        }
         last_frame = frame;
         last_window = window;
         last_mode = mode;

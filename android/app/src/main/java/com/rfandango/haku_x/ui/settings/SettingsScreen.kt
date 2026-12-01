@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,6 +33,7 @@ import com.rfandango.haku_x.BuildConfig
 import com.rfandango.haku_x.GpuDriverHelper
 import com.rfandango.haku_x.NativeCoreActivity
 import com.rfandango.haku_x.R
+import com.rfandango.haku_x.ReplayBuffer
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.Logs
 import com.rfandango.haku_x.data.PreviousVersion
@@ -98,6 +100,8 @@ fun SettingsScreen(
   var showHitches by remember { mutableStateOf(prefs.showHitches) }
   var scale by remember { mutableFloatStateOf(prefs.renderScale) }
   var aspect by remember { mutableStateOf(prefs.aspectRatio) }
+  var replayDuration by remember { mutableIntStateOf(prefs.replayDuration) }
+  var replayDurationDialog by remember { mutableStateOf(false) }
   var horPlus by remember { mutableStateOf(prefs.horPlus) }
   var fxaa by remember { mutableStateOf(prefs.fxaa) }
   var upscale by remember { mutableStateOf(prefs.upscaleFilter) }
@@ -334,6 +338,17 @@ fun SettingsScreen(
         ListItem(headlineContent = { Text(stringResource(R.string.extra_hud)) },
           supportingContent = { Text(stringResource(R.string.extra_hud_desc)) },
           modifier = Modifier.clickable(onClick = onHudSettings))
+      }
+      SettingsTarget(R.string.replay_duration) {
+        val supported = Build.VERSION.SDK_INT >= 29
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.replay_duration)) },
+          supportingContent = {
+            Text(if (supported) replayDurationLabel(replayDuration) + ". " + stringResource(R.string.replay_duration_next)
+              else stringResource(R.string.replay_requires_android10))
+          },
+          modifier = Modifier.clickable(enabled = supported) { replayDurationDialog = true },
+        )
       }
       if (BuildConfig.DEBUG) {
         SettingsTarget(R.string.settings_show_hitches) {
@@ -602,6 +617,15 @@ fun SettingsScreen(
       onDismiss = { frameRateDialog = false },
     )
   }
+  if (replayDurationDialog) {
+    ChoiceDialog(
+      title = stringResource(R.string.replay_duration),
+      options = ReplayBuffer.DURATIONS.map { it to replayDurationLabel(it) },
+      current = replayDuration,
+      onPick = { replayDuration = it; prefs.replayDuration = it; replayDurationDialog = false },
+      onDismiss = { replayDurationDialog = false },
+    )
+  }
   if (languageDialog) {
     ChoiceDialog(
       title = stringResource(R.string.settings_language),
@@ -705,6 +729,13 @@ fun SettingsScreen(
 
 /** The app's themes: the phone's, light, dark. */
 private val THEMES = listOf(AppPrefs.THEME_SYSTEM, AppPrefs.THEME_LIGHT, AppPrefs.THEME_DARK)
+
+@Composable
+private fun replayDurationLabel(seconds: Int): String = when {
+  seconds < 60 -> stringResource(R.string.replay_duration_seconds, seconds)
+  seconds % 60 == 0 -> stringResource(R.string.replay_duration_minutes, seconds / 60)
+  else -> stringResource(R.string.replay_duration_minutes_seconds, seconds / 60, seconds % 60)
+}
 
 private fun themeLabel(value: String) = when (value) {
   AppPrefs.THEME_LIGHT -> R.string.settings_theme_light
@@ -815,6 +846,7 @@ internal fun aspectLabel(value: String) = when (value) {
   "3:2" -> R.string.settings_aspect_3_2
   "16:10" -> R.string.settings_aspect_16_10
   "16:9" -> R.string.settings_aspect_16_9
+  "20:9" -> R.string.settings_aspect_20_9
   "21:9" -> R.string.settings_aspect_21_9
   "stretch" -> R.string.settings_aspect_stretch
   else -> R.string.settings_aspect_auto

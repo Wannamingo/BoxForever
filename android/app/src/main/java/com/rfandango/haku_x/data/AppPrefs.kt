@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.edit
 import com.rfandango.haku_x.NativeCoreActivity
+import com.rfandango.haku_x.ReplayBuffer
 import java.util.Locale
 
 /**
@@ -40,6 +41,14 @@ class AppPrefs(context: Context) {
   var showBasicSettings: Boolean
     get() = sp.getBoolean("show_basic_settings", true)
     set(value) = sp.edit { putBoolean("show_basic_settings", value) }
+
+  var replayDuration: Int
+    get() = sp.getInt("replay_duration", ReplayBuffer.DEFAULT_SECONDS)
+      .takeIf { it in ReplayBuffer.DURATIONS } ?: ReplayBuffer.DEFAULT_SECONDS
+    set(value) {
+      require(value in ReplayBuffer.DURATIONS)
+      sp.edit { putInt("replay_duration", value) }
+    }
 
   var setupComplete: Boolean
     get() = sp.getBoolean(KEY_SETUP_COMPLETE, false)
@@ -262,7 +271,7 @@ class AppPrefs(context: Context) {
 
   companion object {
     const val NAME = "x1box_prefs"
-    internal val ASPECTS = listOf("auto", "4:3", "3:2", "16:10", "16:9", "21:9", "stretch")
+    internal val ASPECTS = listOf("auto", "4:3", "3:2", "16:10", "16:9", "20:9", "21:9", "stretch")
     private const val KEY_GAMES_FOLDER = "gamesFolderUri"
     private const val KEY_GAMES_FOLDERS = "gamesFolders"
     private const val KEY_SETUP_COMPLETE = "setup_complete"

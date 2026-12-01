@@ -568,7 +568,12 @@
   <string name="replay_enable">Включить видеоповторы</string>
   <string name="replay_disable">Выключить видеоповторы</string>
   <string name="exp_key_loupe">Игровая лупа 2× (удерживать)</string>
-  <string name="replay_save">Сохранить последние 20 секунд</string>
+  <string name="replay_save">Сохранить видеоповтор</string>
+  <string name="replay_duration">Длительность видеоповтора</string>
+  <string name="replay_duration_next">Действует при следующем включении видеоповторов.</string>
+  <string name="replay_duration_seconds">%1$d с</string>
+  <string name="replay_duration_minutes">%1$d мин</string>
+  <string name="replay_duration_minutes_seconds">%1$d мин %2$d с</string>
   <string name="replay_enabled">Видеоповторы включены</string>
   <string name="replay_disabled">Видеоповторы выключены</string>
   <string name="replay_turn_on_first">Сначала включите видеоповторы в меню паузы</string>

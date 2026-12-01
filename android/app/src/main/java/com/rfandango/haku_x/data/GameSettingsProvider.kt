@@ -7,15 +7,19 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import com.rfandango.haku_x.ReplayBuffer
 
-/** The launcher process owns per_game_settings. The game process submits edits here. */
+/** The game process accesses launcher-owned settings here. */
 class GameSettingsProvider : ContentProvider() {
   override fun onCreate() = true
 
   override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+    val app = context ?: return null
+    if (method == REPLAY_DURATION) {
+      return Bundle().apply { putInt(REPLAY_DURATION, AppPrefs(app).replayDuration) }
+    }
     if (method != SET_PICTURE || arg.isNullOrBlank() || extras == null ||
       !extras.containsKey(CONTRAST) || !extras.containsKey(GAMMA)) return null
-    val app = context ?: return null
     val saved = GameOverrides(app, arg).setPicturePreview(extras.getInt(CONTRAST), extras.getInt(GAMMA))
     return Bundle().apply { putBoolean(SAVED, saved) }
   }
@@ -32,6 +36,16 @@ class GameSettingsProvider : ContentProvider() {
     private const val CONTRAST = "contrast"
     private const val GAMMA = "gamma"
     private const val SAVED = "saved"
+    private const val REPLAY_DURATION = "replayDuration"
+
+    internal fun replayDuration(context: Context): Int {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      return runCatching {
+        context.contentResolver.call(endpoint, REPLAY_DURATION, null, null)
+          ?.getInt(REPLAY_DURATION, ReplayBuffer.DEFAULT_SECONDS)
+      }.onFailure { Log.w("hakuX-settings", "Could not read the replay duration", it) }
+        .getOrNull()?.takeIf { it in ReplayBuffer.DURATIONS } ?: ReplayBuffer.DEFAULT_SECONDS
+    }
 
     internal fun savePicture(context: Context, game: String, contrast: Int, gamma: Int): Boolean {
       val endpoint = Uri.parse("content://${context.packageName}.game-settings")

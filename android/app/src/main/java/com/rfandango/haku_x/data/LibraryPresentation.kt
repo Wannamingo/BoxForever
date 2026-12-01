@@ -11,12 +11,26 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 
+internal enum class LibraryView(val id: String) {
+  LIST("list"), COVERS("covers"), BOXES("boxes"), PERSPECTIVE("perspective"), DETAILS("details")
+}
+
 /** UI-only preferences and bounded, app-owned cover copies; never writes to game folders. */
 class LibraryPresentation(private val context: Context) {
   private val prefs = context.getSharedPreferences("library_ui", Context.MODE_PRIVATE)
-  var covers: Boolean
-    get() = prefs.getBoolean("covers", true)
-    set(value) { prefs.edit { putBoolean("covers", value) } }
+  internal var view: LibraryView
+    get() {
+      val selection = prefs.getString("view", null)
+      if (selection == "discs") return LibraryView.BOXES
+      return LibraryView.entries.firstOrNull { it.id == selection }
+        ?: if (prefs.getBoolean("covers", true)) LibraryView.COVERS else LibraryView.LIST
+    }
+    set(value) {
+      prefs.edit {
+        putString("view", value.id)
+        if (value == LibraryView.LIST || value == LibraryView.COVERS) putBoolean("covers", value == LibraryView.COVERS)
+      }
+    }
   var coverSize: Int
     get() = prefs.getInt("cover_size", 1).coerceIn(0, 2)
     set(value) { prefs.edit { putInt("cover_size", value.coerceIn(0, 2)) } }
@@ -30,6 +44,14 @@ class LibraryPresentation(private val context: Context) {
     val key = if (disc != null && disc.titleId != 0L) "${disc.titleId}.${disc.version}" else game.uri.toString()
     val name = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
     return File(context.filesDir, "covers/$name.jpg")
+  }
+
+  internal fun customCover(game: Game, disc: DiscInfo?): File? =
+    coverFile(game, disc).takeIf { it.isFile } ?: coverFile(game, null).takeIf { it.isFile }
+
+  internal fun clearCustomCover(game: Game, disc: DiscInfo?) {
+    coverFile(game, disc).delete()
+    if (disc != null) coverFile(game, null).delete()
   }
 
   fun importCover(game: Game, disc: DiscInfo?, uri: Uri) {

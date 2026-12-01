@@ -538,7 +538,12 @@
   <string name="replay_enable">Activar repetición de vídeo</string>
   <string name="replay_disable">Desactivar repetición de vídeo</string>
   <string name="exp_key_loupe">Lupa de juego 2× (mantener pulsado)</string>
-  <string name="replay_save">Guardar los últimos 20 segundos</string>
+  <string name="replay_save">Guardar repetición de vídeo</string>
+  <string name="replay_duration">Duración de la repetición de vídeo</string>
+  <string name="replay_duration_next">Se aplica la próxima vez que actives la repetición de vídeo.</string>
+  <string name="replay_duration_seconds">%1$d s</string>
+  <string name="replay_duration_minutes">%1$d min</string>
+  <string name="replay_duration_minutes_seconds">%1$d min %2$d s</string>
   <string name="replay_enabled">Repetición de vídeo activada</string>
   <string name="replay_disabled">Repetición de vídeo desactivada</string>
   <string name="replay_turn_on_first">Activa primero la repetición de vídeo en el menú de pausa</string>

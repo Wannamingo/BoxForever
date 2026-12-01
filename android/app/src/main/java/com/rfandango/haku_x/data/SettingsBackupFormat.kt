@@ -1,6 +1,7 @@
 package com.rfandango.haku_x.data
 
 import com.rfandango.haku_x.GpuDriverHelper
+import com.rfandango.haku_x.ReplayBuffer
 import com.rfandango.haku_x.overlay.ControlId
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,7 +24,8 @@ internal object SettingsBackupFormat {
     "console_network" to setOf("off", "lan", "kai", AppPrefs.NET_INSIGNIA),
   )
   val appKeys = booleans + choices.keys + setOf("frame_rate_limit", "render_scale", "render_scale_fraction",
-    "console_clock_offset", "network_lan_peers", "network_kai_engine", "network_insignia_dns") + PictureControl.entries.map { it.setting.key }
+    "console_clock_offset", "network_lan_peers", "network_kai_engine", "network_insignia_dns", "replay_duration") +
+    PictureControl.entries.map { it.setting.key }
 
   data class Snapshot(val preferences: Map<String, Map<String, Any>>, val documents: Map<String, String?>,
     val language: String, val created: Long, val performance: Map<String, String> = emptyMap()) {
@@ -38,7 +40,7 @@ internal object SettingsBackupFormat {
 
   fun portableKey(store: String, key: String): Boolean = when (store) {
     "x1box_prefs" -> key in appKeys
-    "library_ui" -> key in setOf("covers", "cover_size")
+    "library_ui" -> key in setOf("covers", "cover_size", "show_recent", "view")
     "per_game_settings" -> key.length <= 4096 && key.substringBeforeLast('/', "").isNotEmpty() &&
       key.substringAfterLast('/').let { setting ->
         setting in setOf(GameOverrides.GPU_DRIVER_KEY, GameOverrides.GYROSCOPE_MODE_KEY,
@@ -129,11 +131,16 @@ internal object SettingsBackupFormat {
       })
       return value
     }
-    if ((store == "library_ui" && key == "covers") || key in booleans) { require(value is Boolean); return value }
-    if (key == "cover_size") return integer(value, 0, 2)
+    if (store == "library_ui") return when (key) {
+      "cover_size" -> integer(value, 0, 2)
+      "view" -> { require(value is String && LibraryView.entries.any { it.id == value }); value }
+      else -> { require(value is Boolean); value }
+    }
+    if (key in booleans) { require(value is Boolean); return value }
     if (key in choices) { require(value is String && value in choices.getValue(key)); return value }
     return when (key) {
       "frame_rate_limit" -> integer(value, 0, 240)
+      "replay_duration" -> integer(value, 20, 180).also { require(it in ReplayBuffer.DURATIONS) }
       "render_scale" -> integer(value, 1, 4)
       "render_scale_fraction" -> { require(value is Number && value.toFloat() in RenderScale.choices); value.toFloat() }
       "console_clock_offset" -> { require(value is Number && value.toDouble() == value.toLong().toDouble()); value.toLong() }

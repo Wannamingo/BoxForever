@@ -2,8 +2,11 @@ package com.rfandango.haku_x.ui.library
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -21,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
@@ -28,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
@@ -41,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Shared by the full library, search results and recent-game cards. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GameLaunchDialog(
   game: Game,
@@ -52,6 +58,7 @@ internal fun GameLaunchDialog(
 ) {
   val context = LocalContext.current
   val configuration = LocalConfiguration.current
+  val landscape = configuration.screenWidthDp > configuration.screenHeightDp
   val key = GameOverrides.gameKey(disc?.titleId ?: 0L, disc?.version ?: 0L, game.relativePath)
   var store by remember(game.uri, key) { mutableStateOf<SaveStateStore?>(null) }
   var latest by remember(game.uri, key) { mutableStateOf<SaveStateStore.SavedState?>(null) }
@@ -76,6 +83,8 @@ internal fun GameLaunchDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    modifier = if (landscape) Modifier.widthIn(max = 540.dp).fillMaxWidth(.9f) else Modifier,
+    properties = DialogProperties(usePlatformDefaultWidth = !landscape),
     title = {
       Text(stringResource(R.string.library_launch_title, game.title), maxLines = 3, overflow = TextOverflow.Ellipsis)
     },
@@ -101,18 +110,23 @@ internal fun GameLaunchDialog(
             )
           }
         }
+      }
+    },
+    confirmButton = {
+      FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
         OutlinedButton(
           onClick = { onDismiss(); onLaunch(game) },
           enabled = !checking,
-          modifier = Modifier.fillMaxWidth().then(
-            if (!checking && latest == null) Modifier.focusRequester(rememberFocusOnShow()) else Modifier,
-          ),
+          modifier = if (!checking && latest == null) Modifier.focusRequester(rememberFocusOnShow()) else Modifier,
         ) { Text(stringResource(R.string.library_launch_new)) }
         Button(
           enabled = !checking && latest != null,
-          modifier = Modifier.fillMaxWidth().then(
-            if (!checking && latest != null) Modifier.focusRequester(rememberFocusOnShow()) else Modifier,
-          ),
+          modifier = if (!checking && latest != null) Modifier.focusRequester(rememberFocusOnShow()) else Modifier,
           onClick = {
             val states = store
             if (!checking && states != null) {
@@ -134,9 +148,6 @@ internal fun GameLaunchDialog(
           },
         ) { Text(stringResource(R.string.library_launch_latest)) }
       }
-    },
-    confirmButton = {
-      TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
     },
   )
 }

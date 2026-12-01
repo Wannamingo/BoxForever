@@ -13,4 +13,12 @@
     <item>Compara el ajuste de gamma y el contraste en un fotograma pausado. Consulta y comparte capturas y clips desde la ficha del juego.</item>
     <item>Se corrigieron destellos y huecos blancos en el follaje de Psychonauts con el controlador Mali-G57 r40p0 del sistema.</item>
   </string-array>
+  <string-array name="release_310_changes">
+    <item>Explora dos carruseles de cajas de juegos o usa la rueda de títulos con portada y descripción.</item>
+    <item>Descarga automática de portadas cuando están disponibles. Puedes elegir una portada propia u ocultar los juegos recientes.</item>
+    <item>Salir es la primera opción del menú de pausa. El mando sigue enfocado en Continuar al abrir el menú, y todas las acciones están en una sola lista.</item>
+    <item>Elige una duración de repetición de vídeo entre 20 segundos y 3 minutos.</item>
+    <item>Hor+ admite 20:9 y se corrigió el espaciado del cronómetro de Crazy Taxi 3 en pantalla panorámica.</item>
+    <item>Abre imágenes CSO de Xbox directamente desde la microSD, incluidas las divididas en varios archivos.</item>
+  </string-array>
 </resources>

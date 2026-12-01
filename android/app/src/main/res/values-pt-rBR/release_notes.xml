@@ -13,4 +13,12 @@
     <item>Compare gama e contraste em um quadro pausado. Veja e compartilhe capturas e clipes na página do jogo.</item>
     <item>Foram corrigidos flashes e falhas brancas na folhagem em Psychonauts com o driver Mali-G57 r40p0 do sistema.</item>
   </string-array>
+  <string-array name="release_310_changes">
+    <item>Explore dois carrosséis de caixas de jogos ou use o seletor giratório de títulos com capa e descrição.</item>
+    <item>As capas disponíveis são baixadas automaticamente. Você pode escolher uma capa própria ou ocultar os jogos recentes.</item>
+    <item>Sair é a primeira opção do menu de pausa. O foco do controle continua em Retomar ao abrir o menu, com todas as ações em uma lista.</item>
+    <item>Escolha uma duração de replay entre 20 segundos e 3 minutos.</item>
+    <item>Hor+ é compatível com 20:9 e o espaçamento do cronômetro de Crazy Taxi 3 foi corrigido no modo widescreen.</item>
+    <item>Abra imagens CSO do Xbox direto do cartão microSD, inclusive imagens divididas em vários arquivos.</item>
+  </string-array>
 </resources>

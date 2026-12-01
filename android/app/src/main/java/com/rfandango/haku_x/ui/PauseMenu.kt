@@ -3,6 +3,7 @@ package com.rfandango.haku_x.ui
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -19,7 +20,8 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.ui.theme.AppTheme
 
 /** View-based sidebar: fits SDL's Activity and preserves the existing menu pause lifecycle. */
-class PauseMenu(private val context: Context, gameTitle: String?, actions: List<Pair<String, () -> Unit>>) {
+class PauseMenu(private val context: Context, gameTitle: String?, actions: List<Pair<String, () -> Unit>>,
+                private val initialActionIndex: Int) {
   private val density = context.resources.displayMetrics.density
   private fun dp(value: Int) = (value * density).toInt()
   private val dark = AppTheme.isDark(context)
@@ -59,16 +61,11 @@ class PauseMenu(private val context: Context, gameTitle: String?, actions: List<
     val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     scroll.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     for ((index, item) in actions.withIndex()) {
-      val button = Button(context).apply {
+      val button = MenuButton(context).apply {
         text = item.first; isAllCaps = false; textSize = 16f; gravity = Gravity.CENTER_VERTICAL or Gravity.START
         minHeight = dp(48); setPadding(dp(16), dp(8), dp(16), dp(8)); setTextColor(menuTextColor)
-        background = background(if (dark) Color.rgb(30, 43, 32) else Color.rgb(230, 240, 228), if (index == 0) accent else Color.TRANSPARENT)
+        background = background(if (dark) Color.rgb(30, 43, 32) else Color.rgb(230, 240, 228), if (index == initialActionIndex) accent else Color.TRANSPARENT)
         isFocusableInTouchMode = true
-        // Take focus on press so the normal Button click still runs on release.
-        setOnTouchListener { button, event ->
-          if (event.actionMasked == MotionEvent.ACTION_DOWN) button.requestFocus()
-          false
-        }
         setOnFocusChangeListener { _, focused ->
           background = background(if (focused) (if (dark) Color.rgb(48, 77, 35) else Color.rgb(201, 231, 184))
             else if (dark) Color.rgb(30, 43, 32) else Color.rgb(230, 240, 228), if (focused) accent else Color.TRANSPARENT)
@@ -82,25 +79,25 @@ class PauseMenu(private val context: Context, gameTitle: String?, actions: List<
     }
   }
 
-  fun attach(dialog: AlertDialog, back: (() -> Unit)? = null) {
+  fun attach(dialog: AlertDialog) {
     dialog.window?.apply {
       setBackgroundDrawableResource(android.R.color.transparent)
       setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
       setLayout(minOf((context.resources.displayMetrics.widthPixels * .7f).toInt(), dp(400)), ViewGroup.LayoutParams.MATCH_PARENT)
       setDimAmount(.55f)
     }
+    val initial = buttons.getOrNull(initialActionIndex)
     dialog.setOnKeyListener { _, key, event ->
       when (key) {
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START -> {
           if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
             val clicked = dialog.currentFocus?.takeIf { it in buttons }?.performClick() ?: false
-            if (!clicked) buttons.firstOrNull()?.performClick()
+            if (!clicked) initial?.performClick()
           }
           true
         }
         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
           if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-            back?.invoke()
             dialog.dismiss()
           }
           true
@@ -108,9 +105,27 @@ class PauseMenu(private val context: Context, gameTitle: String?, actions: List<
         else -> false
       }
     }
-    buttons.firstOrNull()?.let { first ->
-      first.requestFocus()
-      first.post { if (dialog.isShowing && dialog.currentFocus !in buttons) first.requestFocus() }
+    initial?.let { button ->
+      button.requestFocus()
+      button.post { if (dialog.isShowing && dialog.currentFocus !in buttons) button.requestFocus() }
     }
+  }
+
+  private class MenuButton(context: Context) : Button(context) {
+    private var handlingTouchRelease = false
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+      handlingTouchRelease = event.actionMasked == MotionEvent.ACTION_UP
+      return try {
+        super.onTouchEvent(event)
+      } finally {
+        handlingTouchRelease = false
+      }
+    }
+
+    // View normally takes focus on a tap before dispatching a click. Keep the
+    // gamepad focus in place so the same tap can activate this button directly.
+    override fun requestFocus(direction: Int, previouslyFocusedRect: Rect?): Boolean =
+      !handlingTouchRelease && super.requestFocus(direction, previouslyFocusedRect)
   }
 }

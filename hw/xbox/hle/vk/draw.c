@@ -4429,7 +4429,11 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                 }
                 if (overlay && !rt->horplus_layout.tiled_panel) {
                     const bool world = rt->horplus_world_frame == frame;
-                    const int anchor = hle_horplus_anchor(box, world, c->count, &rt->horplus_layout);
+                    int anchor = hle_horplus_anchor(box, world, c->count, &rt->horplus_layout);
+                    if (world && c->count == 4 && g_hle.title.xbe.title_id == 0x53450004u &&
+                        hle_horplus_crazy_taxi_timer_fraction(box)) {
+                        anchor = HLE_HORPLUS_LEFT;
+                    }
                     float cuts[2];
                     int anchors[3];
                     const bool split = check_split && !rt->horplus_layout.tiled_panel &&

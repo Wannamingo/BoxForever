@@ -538,7 +538,12 @@
   <string name="replay_enable">Ativar replay de vídeo</string>
   <string name="replay_disable">Desativar replay de vídeo</string>
   <string name="exp_key_loupe">Lupa de jogo 2× (manter pressionado)</string>
-  <string name="replay_save">Salvar os últimos 20 segundos</string>
+  <string name="replay_save">Salvar replay de vídeo</string>
+  <string name="replay_duration">Duração do replay de vídeo</string>
+  <string name="replay_duration_next">Vale na próxima vez que você ativar o replay de vídeo.</string>
+  <string name="replay_duration_seconds">%1$d s</string>
+  <string name="replay_duration_minutes">%1$d min</string>
+  <string name="replay_duration_minutes_seconds">%1$d min %2$d s</string>
   <string name="replay_enabled">Replay de vídeo ativado</string>
   <string name="replay_disabled">Replay de vídeo desativado</string>
   <string name="replay_turn_on_first">Ative primeiro o replay de vídeo no menu de pausa</string>

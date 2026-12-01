@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="ux_more">More</string>
   <string name="ux_basics">Basics</string>
   <string name="ux_all_settings">All settings</string>
   <string name="ux_details">Details</string>
@@ -21,8 +20,8 @@
   <string name="ux_loupe_search_path">Controls · Assign Select + button</string>
   <string name="ux_clip_search_path">Pause · Video replay · Android 10 or later</string>
   <string name="ux_gun_search_path">Game settings · Controls · Restart required</string>
-  <string name="ux_clip_command">Save the last 20 seconds in game</string>
-  <string name="ux_clip_closed">Start a game. Open Pause, then More, and enable video replay.</string>
+  <string name="ux_clip_command">Save a video replay in game</string>
+  <string name="ux_clip_closed">Start a game, open Pause and enable video replay.</string>
   <string name="ux_clip_enable_hint">Enable video replay now to start buffering your game.</string>
   <string name="ux_overrides">Changed for this game</string>
   <string name="ux_overrides_empty">This game has no overrides.</string>

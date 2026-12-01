@@ -165,6 +165,14 @@ static void test_horplus_projection(void)
 
 static void test_horplus_overlay_layout(void)
 {
+    const HleHorplusBox taxi_fraction_left = { 0.309f, 0.137f, 0.345f, 0.201f };
+    const HleHorplusBox taxi_fraction_right = { 0.345f, 0.137f, 0.381f, 0.201f };
+    const HleHorplusBox taxi_seconds = { 0.296f, 0.074f, 0.356f, 0.137f };
+    HT_CHECK(hle_horplus_crazy_taxi_timer_fraction(taxi_fraction_left));
+    HT_CHECK(hle_horplus_crazy_taxi_timer_fraction(taxi_fraction_right));
+    HT_CHECK(!hle_horplus_crazy_taxi_timer_fraction(taxi_seconds));
+    HT_CHECK(!hle_horplus_crazy_taxi_timer_fraction((HleHorplusBox){ 0.309f, 0.137f, 0.52f, 0.201f }));
+
     const HleHorplusBox left = { 0.05f, 0.70f, 0.27f, 0.94f };
     const HleHorplusBox right = { 0.72f, 0.70f, 0.95f, 0.94f };
     const HleHorplusBox menu_tile = { 0.04f, 0.03f, 0.20f, 0.97f };

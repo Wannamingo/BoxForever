@@ -19,6 +19,16 @@ typedef struct HleHorplusLayout {
 
 enum { HLE_HORPLUS_LEFT = -1, HLE_HORPLUS_CENTER, HLE_HORPLUS_RIGHT, HLE_HORPLUS_KEEP };
 
+/* Crazy Taxi 3 draws the small timer digits in a separate row under the
+ * seconds. Match those digit quads in the upper-left HUD. */
+static inline bool hle_horplus_crazy_taxi_timer_fraction(HleHorplusBox box)
+{
+    return box.left >= 0.26f && box.right <= 0.46f &&
+           box.right - box.left >= 0.025f && box.right - box.left <= 0.055f &&
+           box.top >= 0.12f && box.top <= 0.155f &&
+           box.bottom >= 0.185f && box.bottom <= 0.22f;
+}
+
 typedef struct HleHorplusBands {
     float left[3], right[3];
     unsigned used;
