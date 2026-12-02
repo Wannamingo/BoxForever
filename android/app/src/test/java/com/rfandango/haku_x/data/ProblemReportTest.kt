@@ -18,7 +18,8 @@ class ProblemReportTest {
   @Test fun exportsLatestObservationsAndFiltersPrivateWarnings() {
     val log = """
       12-02 10:00:00.001 100 101 I hakuX-hle-back: vk: device "Mali-G615" api 1.3.247 driver 0x42 floor=ok
-      12-02 10:00:00.002 100 101 I hakuX-hle-back: vk: driver "Arm" (r44p1)
+      12-02 10:00:00.002 100 101 I hakuX-hle-back: vk: driver "Arm" (id 9) r44p1
+      12-02 10:00:00.002 100 101 I hakuX-hle-back: vk: driver family Arm system
       12-02 10:00:00.003 100 101 I hakuX-report: display: 1.25 128
       12-02 10:00:01.001 100 100 I hakuX-report: metrics: 600 22000 36000 2 24
       12-02 10:00:04.001 100 100 I hakuX-report: metrics: 600 24000 41000 4 56
@@ -27,7 +28,7 @@ class ProblemReportTest {
       12-02 10:00:06.002 100 101 E OtherApp: custom error
     """.trimIndent()
     val evidence = ProblemReport.readEvidence(log.reader().buffered())
-    assertEquals("device \"Mali-G615\" api 1.3.247 driver 0x42 · \"Arm\" (r44p1)", evidence.driver)
+    assertEquals("device \"Mali-G615\" api 1.3.247 driver 0x42 · \"Arm\" (id 9) r44p1", evidence.driver)
     assertEquals(ProblemReport.Metrics(600, 24000, 41000, 4, 56), evidence.metrics)
     assertEquals("1.25", evidence.scale)
     assertEquals("128", evidence.ramMb)

@@ -79,7 +79,7 @@ internal object ProblemReport {
       val message = (locations.find(raw)?.let { raw.substring(0, it.range.first) + "[path]" } ?: raw).take(320)
       if (tag == "hakuX-hle-back") {
         if (message.startsWith("vk: device ")) device = message.substringBefore(" floor=").removePrefix("vk: ")
-        if (message.startsWith("vk: driver ")) driver = message.removePrefix("vk: driver ")
+        if (message.startsWith("vk: driver \"")) driver = message.removePrefix("vk: driver ")
       }
       if (tag == TAG && message.startsWith("metrics: ")) {
         val values = message.removePrefix("metrics: ").split(' ').mapNotNull(String::toLongOrNull).toLongArray()
