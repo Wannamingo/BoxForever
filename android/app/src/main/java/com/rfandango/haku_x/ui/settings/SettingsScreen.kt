@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -88,6 +89,7 @@ fun SettingsScreen(
   }
   val sound = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
   var folders by remember { mutableStateOf(prefs.gamesFolders) }
+  var showLegacyMigration by rememberSaveable { mutableStateOf(false) }
   var replacing by remember { mutableStateOf<Uri?>(null) }     /* the folder a pick replaces; null: adds */
   var removing by remember { mutableStateOf<Uri?>(null) }
   var uncapped by remember { mutableStateOf(prefs.uncapped) }
@@ -129,19 +131,28 @@ fun SettingsScreen(
   var uiLanguage by remember { mutableStateOf(com.rfandango.haku_x.data.UiLanguage.current(context)) }
   val dark = appInDarkTheme()
 
+  val snackbar = remember { SnackbarHostState() }
   val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
     val old = replacing
     replacing = null
     if (uri != null) {
       Storage.persistPermission(context, uri)
-      prefs.gamesFolders = if (old != null) folders.map { if (it == old) uri else it } else folders + uri
-      folders = prefs.gamesFolders
-      if (old != null && old !in folders) {
-        Storage.releasePermission(context, old)
+      if (!Storage.hasReadPermission(context, uri)) Storage.persistPermission(context, uri, write = false)
+      if (Storage.hasReadPermission(context, uri)) {
+        prefs.gamesFolders = if (old != null) folders.map { if (it == old) uri else it } else folders + uri
+        folders = prefs.gamesFolders
+        if (old != null && old !in folders) Storage.releasePermission(context, old)
+      } else {
+        snackbar.notify(scope, context.getString(R.string.migration_folder_permission))
       }
     }
   }
-  val snackbar = remember { SnackbarHostState() }
+  fun addGamesFolder() {
+    replacing = null
+    pickFolder.launch(folders.lastOrNull())
+  }
+  if (showLegacyMigration) LegacyMigrationWizard(onClose = { showLegacyMigration = false },
+    addFolder = ::addGamesFolder, folderCount = folders.size)
   /* The folder the logs' ZIP goes to (data/Logs.kt). */
   val pickLogsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
     if (uri != null) {
@@ -201,7 +212,10 @@ fun SettingsScreen(
       ListItem(headlineContent = { Text(stringResource(R.string.settings_section_games)) },
         supportingContent = { Text(if (folders.isEmpty()) stringResource(R.string.ux_folder_count, 0)
           else folders.joinToString("\n") { Storage.folderLabel(context, it) }) },
-        modifier = Modifier.clickable { replacing = null; pickFolder.launch(folders.lastOrNull()) })
+        modifier = Modifier.clickable(onClick = ::addGamesFolder))
+      androidx.compose.material3.TextButton(onClick = { showLegacyMigration = true }) {
+        Text(stringResource(R.string.migration_title))
+      }
       androidx.compose.material3.Button(onClick = { selectBasics(false) }) { Text(stringResource(R.string.ux_all_settings)) }
       androidx.compose.material3.TextButton(onClick = { showBasicsHelp = true }) { Text(stringResource(R.string.ux_details)) }
     },
@@ -251,10 +265,12 @@ fun SettingsScreen(
           title = stringResource(R.string.settings_games_folder_add),
           summary = stringResource(R.string.settings_games_folder_add_desc),
           icon = Icons.Filled.Add,
-        ) {
-          replacing = null
-          pickFolder.launch(folders.lastOrNull())
-        }
+        ) { addGamesFolder() }
+      }
+      SettingsTarget(R.string.migration_title) {
+        ListItem(headlineContent = { Text(stringResource(R.string.migration_title)) },
+          supportingContent = { Text(stringResource(R.string.migration_entry)) },
+          modifier = Modifier.clickable { showLegacyMigration = true })
       }
 
     }

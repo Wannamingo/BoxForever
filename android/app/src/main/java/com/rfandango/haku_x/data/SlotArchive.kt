@@ -227,12 +227,13 @@ internal object SlotArchive {
   }
 
   // The native container writes a section table followed by CACHE v1/v2 (native/state/cache.def).
-  internal fun references(file: File, key: String): Set<String> = RandomAccessFile(file, "r").use { input ->
+  internal fun references(file: File, key: String?): Set<String> = RandomAccessFile(file, "r").use { input ->
     fun u32() = Integer.reverseBytes(input.readInt())
     fun u64() = java.lang.Long.reverseBytes(input.readLong())
     require(u32() == 0x31535848 && u32() == 1)
     val header = u32()
-    require(header in 4..4096 && u32().toUInt() == key.substringBefore('.').toUInt(16))
+    val titleId = u32().toUInt()
+    require(header in 4..4096 && (key == null || titleId == key.substringBefore('.').toUInt(16)))
     input.seek(12L + header)
     val count = u32()
     require(count in 1..128)

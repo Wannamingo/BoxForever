@@ -27,7 +27,7 @@ object Backup {
   /** A hakuX zip's marker: "backup" (this) or "saves" (SaveArchive), when made, and what it holds. */
   class Info(val kind: String, val created: Long, val states: Boolean, val caches: Boolean)
 
-  private fun isCache(name: String) = name.matches(Regex("(?i)partition[345]|raw-partition[345]\\.bin"))
+  internal fun isCache(name: String) = name.matches(Regex("(?i)partition[345]|raw-partition[345]\\.bin"))
 
   /** The marker entry, first in a zip. */
   fun putMarker(zip: ZipOutputStream, info: Info) {
@@ -82,7 +82,7 @@ object Backup {
       zip.setLevel(Deflater.BEST_SPEED)
       putMarker(zip, Info("backup", System.currentTimeMillis(), states, caches))
       for ((name, f) in list) {
-        zip.putNextEntry(ZipEntry(if (f.isDirectory) "$name/" else name).apply { time = f.lastModified() })
+        zip.putNextEntry(ZipEntry(if (name == "hdd" || f.isDirectory) "$name/" else name).apply { time = f.lastModified() })
         if (f.isFile) {
           f.inputStream().use { i ->
             while (true) {
@@ -101,13 +101,16 @@ object Backup {
     return XboxHdd.Result(files, done, emptyList())
   }
 
-  /**
-   * The backup in input (size bytes, for the progress) restored over native: written aside first, then
-   * swapped in for the disk and, if it has them, the savestates. Cache drives it doesn't have stay.
-   */
-  fun restore(input: InputStream, size: Long, native: File, progress: XboxHdd.Progress): XboxHdd.Result {
-    native.mkdirs()
-    val tmp = Files.createTempDirectory(native.toPath(), ".restore-").toFile()
+  internal data class Prepared(val info: Info, val stage: File, val files: Int, val bytes: Long) {
+    val workspace get() = stage.parentFile!!
+    fun discard() { workspace.deleteRecursively() }
+  }
+
+  /** Validate a complete archive on the destination volume before offering or installing its contents. */
+  internal fun prepare(input: InputStream, size: Long, parent: File, allowSaves: Boolean,
+    progress: XboxHdd.Progress): Prepared {
+    parent.mkdirs()
+    val tmp = Files.createTempDirectory(parent.toPath(), ".restore-").toFile()
     val stage = File(tmp, "stage").apply { mkdir() }
     val root = stage.canonicalPath + File.separator
     val incoming = File(tmp, "backup.zip")
@@ -115,7 +118,6 @@ object Backup {
     val seen = HashSet<String>()
     var files = 0
     var bytes = 0L
-    var keepRecovery = false
     val buf = ByteArray(1 shl 16)
     try {
       input.use { source -> incoming.outputStream().buffered().use { output ->
@@ -132,19 +134,36 @@ object Backup {
         val list = zip.entries().asSequence().toList()
         val marker = list.firstOrNull()?.takeIf { it.name == MARKER && it.size in 1..4096 }
           ?: throw IOException("not a hakuX backup")
-        val info = zip.getInputStream(marker).use(::parse)
-        if (info.kind != "backup") throw IOException("not a hakuX backup")
+        val markerCrc = CRC32()
+        val properties = CheckedInputStream(zip.getInputStream(marker), markerCrc).use { stream ->
+          Properties().apply { load(stream) }
+        }
+        if (markerCrc.value != marker.crc || properties.getProperty("format") != "1") throw IOException("Invalid backup marker")
+        val info = Info(properties.getProperty("kind", ""), properties.getProperty("created")?.toLongOrNull() ?: 0,
+          properties.getProperty("states") == "true", properties.getProperty("caches") == "true")
+        if (info.kind != "backup" && !(allowSaves && info.kind == "saves" && !info.states && !info.caches)) {
+          throw IOException("Unsupported backup format")
+        }
         val total = list.sumOf { if (it.isDirectory) 0L else it.size.coerceAtLeast(0L) }
         for (e in list.drop(1)) {
           val name = e.name.replace('\\', '/').trimEnd('/')
           val f = File(stage, name)
           val underHdd = name == "hdd" || name.startsWith("hdd/")
           val underStates = name == "states" || name.startsWith("states/")
-          if ((!underHdd && !(info.states && underStates)) || name.split('/').any { it == "." || it == ".." || it.isEmpty() } ||
-              !f.canonicalPath.startsWith(root) || !seen.add(f.canonicalPath)) {
+          val pieces = name.split('/')
+          val allowed = if (info.kind == "backup") underHdd || (info.states && underStates) else
+            pieces.first() in setOf("UDATA", "TDATA") && when (pieces.size) {
+              1 -> e.isDirectory
+              2 -> e.isDirectory && titleFolder.matches(pieces[1])
+              else -> titleFolder.matches(pieces[1])
+            }
+          if (!allowed || name.length > 4096 || pieces.size > 128 || pieces.any {
+              it == "." || it == ".." || it.isEmpty() || it.any { c -> c.code < 32 || c == ':' }
+            } || !f.canonicalPath.startsWith(root) || !seen.add(name.lowercase(java.util.Locale.ROOT))) {
             throw IOException("Invalid or duplicate entry in backup")
           }
           if (e.isDirectory) {
+            if (e.size != 0L) throw IOException("A backup directory contains file data")
             if (!f.isDirectory && !f.mkdirs()) throw IOException("Cannot stage a backup directory")
             if (e.time != -1L) dirTimes += f to e.time
           } else {
@@ -173,12 +192,32 @@ object Backup {
         info
       }
       val hdd = File(stage, "hdd")
-      if (!hdd.walkTopDown().any { it.isFile }) throw IOException("Backup has no Xbox HDD files")
+      if (info.kind == "backup" && !hdd.walkTopDown().any { it.isFile } &&
+          !(allowSaves && info.states && File(stage, "states").walkTopDown().any { it.isFile })) {
+        throw IOException("Backup has no Xbox data")
+      }
+      if (info.kind == "saves" && files == 0) throw IOException("Backup has no Xbox save files")
       for ((d, t) in dirTimes.asReversed()) d.setLastModified(t)
 
       if (!info.caches && hdd.listFiles().orEmpty().any { isCache(it.name) }) {
         throw IOException("Backup contains undeclared cache drives")
       }
+      return Prepared(info, stage, files, bytes)
+    } catch (error: Exception) {
+      tmp.deleteRecursively()
+      throw error
+    }
+  }
+
+  private val titleFolder = Regex("[0-9a-fA-F]{8}")
+
+  /** Replace the disk and, if present, the states. This is the full restore from the HDD screen. */
+  fun restore(input: InputStream, size: Long, native: File, progress: XboxHdd.Progress): XboxHdd.Result {
+    val prepared = prepare(input, size, native, allowSaves = false, progress)
+    val (info, stage, files, bytes) = prepared
+    val tmp = prepared.workspace
+    var keepRecovery = false
+    try {
       fun install() {
         val originals = File(tmp, "originals").apply { mkdir() }
         val moved = ArrayList<Pair<File, File>>()

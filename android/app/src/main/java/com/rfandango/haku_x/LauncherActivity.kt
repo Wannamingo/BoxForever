@@ -287,6 +287,10 @@ class LauncherActivity : ComponentActivity() {
     state: String? = null,
     memory: Int? = null,
   ) {
+    if (com.rfandango.haku_x.data.LegacyMigration.pending(this)) {
+      android.widget.Toast.makeText(this, R.string.migration_recovery_before_game, android.widget.Toast.LENGTH_LONG).show()
+      return
+    }
     AppPrefs(this).rememberLaunch(uri, relativePath, title)
     com.rfandango.haku_x.data.LibraryPresentation(this).record(uri.toString())
     startActivity(Intent(this, NativeCoreActivity::class.java).apply {

@@ -1,6 +1,8 @@
 package com.rfandango.haku_x
 
 import android.app.Application
+import android.util.Log
+import com.rfandango.haku_x.data.LegacyMigration
 import com.rfandango.haku_x.data.Logs
 import java.io.File
 
@@ -15,6 +17,8 @@ class HakuXApplication : Application() {
      * process (":native") starts its own log in NativeCoreActivity. */
     if (getProcessName() == packageName) {
       Logs.startApp(this)
+      runCatching { LegacyMigration.resumeAfterProcessExit(this) }
+        .onFailure { Log.w("boxforever-migration", "Interrupted transfer requires recovery", it) }
       GpuDriverHelper.init(this)
       dropPerfMaps()
     }

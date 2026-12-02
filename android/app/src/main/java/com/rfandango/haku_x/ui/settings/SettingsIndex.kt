@@ -12,6 +12,7 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.extra_gamma, SettingsCategory.GRAPHICS, "gamma dark shadow гамма темно тени"),
   SettingsEntry(R.string.extra_sharpness, SettingsCategory.GRAPHICS, "sgsr sharpness резкость четкость"),
   SettingsEntry(R.string.settings_games_folder_add, SettingsCategory.GAMES, "games folder iso xiso default.xbe папка игры образы"),
+  SettingsEntry(R.string.migration_title, SettingsCategory.GAMES, "2.0.0 migrate transfer backup zip json old перенос миграция старая версия сохранения копия"),
   SettingsEntry(R.string.settings_overlay, SettingsCategory.CONTROLS, "touch controls overlay экранные кнопки"),
   SettingsEntry(R.string.controllers_title, SettingsCategory.CONTROLS, "gamepad controller mapping геймпад кнопки управление"),
   SettingsEntry(R.string.settings_theme, SettingsCategory.DISPLAY, "dark light theme тема темная светлая"),
