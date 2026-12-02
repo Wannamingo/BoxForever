@@ -38,6 +38,10 @@ import com.rfandango.haku_x.data.Controllers
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.GyroscopeMode
+import com.rfandango.haku_x.data.TouchControlProfile
+import com.rfandango.haku_x.data.RacingSteering
+import com.rfandango.haku_x.data.GameSettingsProvider
+import com.rfandango.haku_x.ui.common.labelRes
 import com.rfandango.haku_x.data.Logs
 import com.rfandango.haku_x.data.ModCatalog
 import com.rfandango.haku_x.data.CheatHints
@@ -512,6 +516,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         GameSetting.VIDEO_1080I.key to settings.video1080i.toString(),
         GameSetting.PAL60.key to settings.pal60.toString(),
         GameSetting.TOUCH_LIGHT_GUN.key to touchLightGun.toString(),
+        GameSetting.TOUCH_PROFILE.key to touchControlProfile.id,
+        GameSetting.RACING_GYRO.key to racingGyro.toString(),
+        GameSetting.RACING_STEERING.key to racingSteering.id,
       )
       if (!extra.enabled(com.rfandango.haku_x.data.ExperienceSetting.DYNAMIC)) {
         applied[GameSetting.RENDER_SCALE.key] =
@@ -535,6 +542,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       setTheme(R.style.Theme_HakuX_Game_Dark)
     }
     discArg = openDisc()
+    val key = gameKey()
+    if (TouchControlProfile.availableForGame(key).size > 1) {
+      val settings = GameSettingsProvider.touchSettings(this, key)
+      savedTouchProfile = settings.profile
+      racingGyro = settings.racingGyro
+      racingSteering = settings.racingSteering
+      val temporary = if (savedInstanceState == null) intent.getStringExtra(EXTRA_SESSION_TOUCH_PROFILE)
+        else savedInstanceState.getString(EXTRA_SESSION_TOUCH_PROFILE)
+      sessionTouchProfile = TouchControlProfile.selection(key, temporary)
+    }
     Logs.startGame(this, gameName(), when {
       intent.getBooleanExtra(EXTRA_RELAUNCH, false) -> "relaunched into another XBE"
       intent.hasExtra(EXTRA_LOADSTATE) -> "loading a savestate"
@@ -567,6 +584,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    if (sessionTouchProfile != null) outState.putString(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
+  }
+
   /**
    * The emulation stops while the activity is paused (the device suspends,
    * another app in front) or the menu is open, and goes on where it stopped
@@ -597,6 +619,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val want = activityPaused || menuDialogs > 0 || editorBar != null
     if (want) {
       stopLoupe()
+      if (nativePaused != true) resetProfileInput()
       if (touchLightGun) {
         gunPointer = -1
         nativeLightGun(GUN_CLEAR, 0f, 0f)
@@ -636,7 +659,30 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   private fun syncGyroscope() {
     gyroscope?.setActive(!activityPaused && menuDialogs == 0 && editorBar == null &&
-      !calibration.trial && !fatalShown && hasWindowFocus())
+      !calibration.trial && !fatalShown && hasWindowFocus() &&
+      (touchControlProfile != TouchControlProfile.RACING || onScreenControlsShown()))
+  }
+
+  private fun configureGyroscope() {
+    val game = gameOverrides()
+    val mode = if (touchControlProfile == TouchControlProfile.RACING) {
+      if (racingGyro) GyroscopeMode.STEERING else GyroscopeMode.OFF
+    } else {
+      game?.gyroscopeMode ?: GyroscopeMode.OFF
+    }
+    val current = gyroscope
+    if (mode == GyroscopeMode.OFF) {
+      current?.setActive(false)
+      gyroscope = null
+      return
+    }
+    gyroscope = (current ?: GameGyroscope(this, { window.decorView.display?.rotation ?: Surface.ROTATION_0 },
+      overlayBridge::setGyroscope)).apply {
+      if (this.mode != mode) setActive(false)
+      this.mode = mode
+      racingResponse = touchControlProfile == TouchControlProfile.RACING
+      sensitivity = game?.gyroscopeSensitivity ?: 100
+    }
   }
 
   /**
@@ -713,6 +759,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       Intent(this, RelaunchActivity::class.java)
         .putExtra(EXTRA_DVD_URI, uri)
         .putExtra(EXTRA_LOADSTATE, path)
+        .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
         .apply { if (memory != null) putExtra(EXTRA_BOOT_RAM, memory) }
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
@@ -731,16 +778,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     super.onResume()
     experience.reload(gameKey())
     com.rfandango.haku_x.data.CalibrationStore.active(this,gameKey())
-    val game = gameOverrides()
-    val mode = game?.gyroscopeMode ?: GyroscopeMode.OFF
-    gyroscope?.setActive(false)
-    gyroscope = if (mode == GyroscopeMode.OFF) null else {
-      (gyroscope ?: GameGyroscope(this, { window.decorView.display?.rotation ?: Surface.ROTATION_0 },
-        overlayBridge::setGyroscope)).apply {
-        this.mode = mode
-        sensitivity = game?.gyroscopeSensitivity ?: 100
-      }
+    if (TouchControlProfile.supportsRacing(gameKey())) {
+      val settings = GameSettingsProvider.touchSettings(this, gameKey())
+      racingGyro = settings.racingGyro
+      racingSteering = settings.racingSteering
+      onScreenController?.setRacingSteering(racingSteering)
     }
+    configureGyroscope()
     activityPaused = false
     syncPause() /* where it stopped (onPause), unless the menu is open */
     handleReplayRequest()
@@ -785,7 +829,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    */
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) hideSystemBars() else stopLoupe()
+    if (hasFocus) hideSystemBars() else {
+      stopLoupe()
+      resetProfileInput()
+    }
     syncGyroscope()
   }
 
@@ -1159,6 +1206,15 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private val touchLightGun by lazy {
     gameOverrides()?.get(GameSetting.TOUCH_LIGHT_GUN) == "true" && !calibration.trial
   }
+  private var savedTouchProfile = TouchControlProfile.CLASSIC
+  private var sessionTouchProfile: TouchControlProfile? = null
+  private val touchControlProfile get() = sessionTouchProfile ?: savedTouchProfile
+  private var racingGyro = false
+  private var racingSteering = RacingSteering.WHEEL
+
+  private fun resetProfileInput() {
+    if (touchControlProfile != TouchControlProfile.CLASSIC) onScreenController?.resetAllInputs()
+  }
   private var gunButtons: View? = null
   private var gunPointer = -1
   private val gunLocation = IntArray(2)
@@ -1220,9 +1276,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       setupLightGunButtons()
       return
     }
-    val overlay = OnScreenController(this).apply {
+    val profile = touchControlProfile
+    val overlay = OnScreenController(this, profile = profile, racingSteering = racingSteering).apply {
       layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
+    if (profile != TouchControlProfile.CLASSIC) Log.i(TAG, "touch profile: ${profile.id}")
     overlay.setControllerListener(overlayBridge)
     overlay.onMenuButtonTapped = { showMenu() }
     overlay.onVisibilityToggleTapped = ::toggleControls
@@ -1258,6 +1316,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun toggleControls() {
     controlsShown = !onScreenControlsShown()
     updateControllerVisibility()
+    syncGyroscope()
   }
 
   private fun hasGamepad() = Controllers.connected().isNotEmpty()
@@ -1302,6 +1361,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
       })
     }
+    if (!touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
+      items += getString(R.string.game_touch_profile) to ::showTouchProfiles
+    }
+    if (!touchLightGun && touchControlProfile == TouchControlProfile.RACING) {
+      items += getString(R.string.game_racing_steering_status, getString(racingSteering.labelRes)) to ::showRacingSteering
+      if (GameGyroscope.supported(this)) {
+        items += getString(R.string.game_racing_gyro_status,
+          getString(if (racingGyro) R.string.game_settings_on else R.string.game_settings_off)) to ::showRacingGyro
+      }
+    }
     val replayEnabled = Build.VERSION.SDK_INT >= 29 && videoReplay?.enabled == true
     if (replayEnabled) items += getString(R.string.replay_save) to ::saveVideoReplay
     items += listOf(
@@ -1329,6 +1398,108 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action -> action(); dialog.dismiss() }
     panel.attach(dialog)
+  }
+
+  private fun showTouchProfiles() {
+    val key = gameKey()
+    val options = TouchControlProfile.availableForGame(key)
+    var pending = touchControlProfile
+    val dialog = showMenuDialog(AlertDialog.Builder(this)
+      .setTitle(R.string.game_touch_profile)
+      .setSingleChoiceItems(options.map { getString(it.labelRes) }.toTypedArray(), options.indexOf(pending)) { _, which ->
+        pending = options[which]
+      }
+      .setNegativeButton(R.string.game_touch_use_this_session, null)
+      .setPositiveButton(R.string.game_touch_remember_for_game, null)
+      .setNeutralButton(android.R.string.cancel, null))
+    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+      sessionTouchProfile = pending
+      applyTouchProfile()
+      dialog.dismiss()
+    }
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+      if (GameSettingsProvider.saveTouchProfile(this, key, pending)) {
+        savedTouchProfile = pending
+        sessionTouchProfile = null
+        applyTouchProfile()
+        dialog.dismiss()
+      } else {
+        Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
+      }
+    }
+    dialog.setOnKeyListener { _, keyCode, event ->
+      when (keyCode) {
+        KeyEvent.KEYCODE_BUTTON_A -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            val list = dialog.listView
+            val index = list.selectedItemPosition
+            if (dialog.currentFocus === list && index >= 0) {
+              list.performItemClick(list.selectedView, index, list.getItemIdAtPosition(index))
+            } else {
+              dialog.currentFocus?.performClick()
+            }
+          }
+          true
+        }
+        KeyEvent.KEYCODE_BUTTON_B -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.cancel()
+          true
+        }
+        else -> false
+      }
+    }
+  }
+
+  private fun applyTouchProfile() {
+    val profile = touchControlProfile
+    onScreenController?.setTouchProfile(profile)
+    configureGyroscope()
+    syncGyroscope()
+    launchSettings?.let { active ->
+      launchSettings = active.copy(values = active.values + (GameSetting.TOUCH_PROFILE.key to profile.id))
+      publishSettings.run()
+    }
+    Log.i(TAG, "touch profile: ${profile.id} (${if (sessionTouchProfile != null) "session" else "saved"})")
+  }
+
+  private fun showRacingGyro() {
+    val choices = listOf(R.string.game_settings_off, R.string.game_settings_on).map(::getString).toTypedArray()
+    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.game_racing_gyro)
+      .setSingleChoiceItems(choices, if (racingGyro) 1 else 0) { dialog, which ->
+        val enabled = which == 1
+        if (GameSettingsProvider.saveRacingGyro(this, gameKey(), enabled)) {
+          racingGyro = enabled
+          configureGyroscope()
+          launchSettings?.let { active ->
+            launchSettings = active.copy(values = active.values + (GameSetting.RACING_GYRO.key to enabled.toString()))
+            publishSettings.run()
+          }
+          Log.i(TAG, "racing gyroscope: ${if (enabled) "on" else "off"}")
+          dialog.dismiss()
+        } else {
+          Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
+        }
+      }.setNegativeButton(android.R.string.cancel, null))
+  }
+
+  private fun showRacingSteering() {
+    val choices = RacingSteering.entries
+    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.game_racing_steering)
+      .setSingleChoiceItems(choices.map { getString(it.labelRes) }.toTypedArray(), choices.indexOf(racingSteering)) { dialog, which ->
+        val mode = choices[which]
+        if (GameSettingsProvider.saveRacingSteering(this, gameKey(), mode)) {
+          racingSteering = mode
+          onScreenController?.setRacingSteering(mode)
+          launchSettings?.let { active ->
+            launchSettings = active.copy(values = active.values + (GameSetting.RACING_STEERING.key to mode.id))
+            publishSettings.run()
+          }
+          Log.i(TAG, "racing steering: ${mode.id}")
+          dialog.dismiss()
+        } else {
+          Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
+        }
+      }.setNegativeButton(android.R.string.cancel, null))
   }
 
   private fun showProblemReport() {
@@ -1598,6 +1769,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       Intent(this, RelaunchActivity::class.java)
         .putExtra(EXTRA_DVD_URI, uri)
         .putExtra(EXTRA_BOOT_RAM, runningRamMb())
+        .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
           intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
@@ -1740,6 +1912,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     loupe.owner?.let { if (router?.assignment?.containsKey(it) != true) stopLoupe() }
     syncPads()
     updateControllerVisibility()
+    syncGyroscope()
   }
 
   /** The on-screen controller's whole state, sent to the core on every change. */
@@ -1825,6 +1998,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** Boot into the savestate at this path (SaveStates' Load state). */
     const val EXTRA_BOOT_RAM = "boot_ram_mb"
     const val EXTRA_LOADSTATE = "loadstate"
+    internal const val EXTRA_SESSION_TOUCH_PROFILE = "session_touch_profile"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */
     private const val PICK_TRAINER = 0x422
     const val EXTRA_RESTART = "restart"

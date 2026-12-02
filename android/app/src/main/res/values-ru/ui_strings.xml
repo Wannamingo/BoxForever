@@ -49,7 +49,8 @@
   <string name="ui_library_cover_medium">Средние</string>
   <string name="ui_library_cover_large">Крупные</string>
   <string name="ui_library_set_cover">Выбрать обложку</string>
-  <string name="ui_library_remove_cover">Убрать свою обложку</string>
+  <string name="ui_library_remove_cover">Вернуть автоматическую обложку</string>
+  <string name="ui_library_cover_restore_error">Не удалось убрать свою обложку.</string>
   <string name="ui_library_cover_error">Не удалось прочитать изображение обложки</string>
   <string name="ui_pause_title">Игра приостановлена</string>
   <string name="ui_pause_settings">Настройки игры</string>

@@ -48,7 +48,8 @@
   <string name="ui_library_cover_medium">Médio.</string>
   <string name="ui_library_cover_large">Grande</string>
   <string name="ui_library_set_cover">Escolher capa</string>
-  <string name="ui_library_remove_cover">Remover capa personalizada</string>
+  <string name="ui_library_remove_cover">Restaurar capa automática</string>
+  <string name="ui_library_cover_restore_error">Não foi possível remover a capa personalizada.</string>
   <string name="ui_library_cover_error">Não foi possível ler esta imagem da capa</string>
   <string name="ui_pause_title">Jogo pausado</string>
   <string name="ui_pause_settings">Configurações do jogo</string>

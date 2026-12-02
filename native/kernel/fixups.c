@@ -68,8 +68,12 @@ static uint32_t mailbox_stub(NcKernel *k, uint32_t va)
 
 static bool section_mapped(const NcVm *vm, uint32_t va, uint32_t len)
 {
-    for (uint32_t p = va & ~(NC_PAGE - 1); p < va + len; p += NC_PAGE) {
-        if (nc_vm_phys(vm, p) == UINT32_MAX) {
+    const uint64_t end = (uint64_t)va + len;
+    if (!len || end > UINT64_C(0x100000000)) {
+        return false;
+    }
+    for (uint64_t p = va & ~(NC_PAGE - 1); p < end; p += NC_PAGE) {
+        if (nc_vm_phys(vm, (uint32_t)p) == UINT32_MAX) {
             return false;
         }
     }
@@ -267,8 +271,17 @@ void nc_kernel_section_fixups(NcKernel *k, uint32_t va, uint32_t len, const char
 void nc_kernel_loaded_fixups(NcKernel *k)
 {
     const uint32_t base = k->xbe_base;
+    const uint32_t header_size = nc_vm_rd32(k->vm, base + 0x108);
     const uint32_t nsec = nc_vm_rd32(k->vm, base + 0x11C), secs = nc_vm_rd32(k->vm, base + 0x120);
-    for (uint32_t i = 0; i < nsec && i < 256; i++) {
+    if (!nsec || nsec > HLE_XBE_MAX_SECTIONS || secs < base) {
+        return;
+    }
+    const uint32_t offset = secs - base, table_size = nsec * 0x38;
+    if (offset > header_size || table_size > header_size - offset ||
+        !section_mapped(k->vm, secs, table_size)) {
+        return;
+    }
+    for (uint32_t i = 0; i < nsec; i++) {
         const uint32_t s = secs + i * 0x38;
         const uint32_t va = nc_vm_rd32(k->vm, s + 0x04), vsize = nc_vm_rd32(k->vm, s + 0x08);
         if (!nc_vm_rd32(k->vm, s + 0x18) || !vsize || !section_mapped(k->vm, va, vsize)) {
@@ -276,8 +289,12 @@ void nc_kernel_loaded_fixups(NcKernel *k)
         }
         const uint32_t name = nc_vm_rd32(k->vm, s + 0x14);
         char nm[9] = "?";
-        if (name && nc_vm_phys(k->vm, name) != UINT32_MAX) {
-            snprintf(nm, sizeof(nm), "%s", (const char *)nc_vm_host(k->vm, name));
+        if (name >= base && name - base < header_size) {
+            const uint32_t available = header_size - (name - base);
+            const uint32_t count = available < sizeof(nm) - 1 ? available : sizeof(nm) - 1;
+            if (section_mapped(k->vm, name, count)) {
+                snprintf(nm, sizeof(nm), "%.*s", (int)count, (const char *)nc_vm_host(k->vm, name));
+            }
         }
         if (section_fixups(k, va, vsize, nm) && k->cpu) {
             nc_cpu_invalidate(k->cpu, va, vsize);

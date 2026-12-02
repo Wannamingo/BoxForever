@@ -137,21 +137,23 @@ static void test_lookups(void)
 
 /* fx_build_xbe() has room for 18 section headers; this moves them to
  * 0x1000 (names after them) so nsec up to HLE_XBE_MAX_SECTIONS + 1 fit.
- * Section i is "S<i>" at 0x11000 + i * 0x1000, the last one "XGRPH". */
-static uint8_t big[0x6000];
+ * Section i is "S<i>", the last one "XGRPH". */
+static uint8_t big[0xA000];
+enum { MANY_TABLE = 0x1000, MANY_SECTION_SIZE = 56, MANY_FIRST_VA = 0x10000 + sizeof(big) };
 
 static uint32_t build_many_sections(unsigned nsec)
 {
-    fx_build_xbe(big, sizeof(big), 0x00012345, false, NULL, 0, k_libs, 3,
+    fx_build_xbe(big, sizeof(big), MANY_FIRST_VA, false, NULL, 0, k_libs, 3,
                  0x4D530064);
     fx_w32(big, 0x108, sizeof(big));              /* sizeof_headers */
+    fx_w32(big, 0x10C, sizeof(big) + nsec * 0x1000);
     fx_w32(big, 0x11C, nsec);
-    fx_w32(big, 0x120, 0x10000 + 0x1000);
-    uint32_t name_off = 0x1000 + nsec * 56;
+    fx_w32(big, 0x120, 0x10000 + MANY_TABLE);
+    uint32_t name_off = MANY_TABLE + nsec * MANY_SECTION_SIZE;
     for (unsigned i = 0; i < nsec; i++) {
-        uint32_t s = 0x1000 + i * 56;
+        uint32_t s = MANY_TABLE + i * MANY_SECTION_SIZE;
         fx_w32(big, s + 0x00, 0x06);
-        fx_w32(big, s + 0x04, 0x11000 + i * 0x1000);
+        fx_w32(big, s + 0x04, MANY_FIRST_VA + i * 0x1000);
         fx_w32(big, s + 0x08, 0x1000);
         fx_w32(big, s + 0x0C, 0x1000 + i * 0x1000);
         fx_w32(big, s + 0x10, 0x1000);
@@ -176,16 +178,24 @@ static void test_many_sections(void)
     }
     HT_EQ_U32(x.nsections, 107);
     HT_EQ_STR(x.sections[96].name, "S96");
-    HT_EQ_U32(x.sections[96].va, 0x11000 + 96 * 0x1000);
+    HT_EQ_U32(x.sections[96].va, MANY_FIRST_VA + 96 * 0x1000);
     HT_EQ_STR(x.sections[106].name, "XGRPH");
-    HT_EQ_U32(x.sections[106].va, 0x11000 + 106 * 0x1000);
+    HT_EQ_U32(x.sections[106].va, MANY_FIRST_VA + 106 * 0x1000);
     HT_EQ_U32(x.sections[106].raw_off, 0x1000 + 106 * 0x1000);
     const HleXbeSection *s = hle_xbe_find_section(&x, "XGRPH");
     HT_CHECK(s == &x.sections[106]);
-    s = hle_xbe_section_at(&x, 0x11000 + 100 * 0x1000 + 0x10);
+    s = hle_xbe_section_at(&x, MANY_FIRST_VA + 100 * 0x1000 + 0x10);
     HT_CHECK(s && strcmp(s->name, "S100") == 0);
     HT_EQ_U32(x.nlibs, 3);
     HT_EQ_U32(x.title_id, 0x4D530064);
+
+    const unsigned spikeout_sections = 398;
+    len = build_many_sections(spikeout_sections);
+    HT_EQ_INT(hle_xbe_parse(big, len, &x), HLE_XBE_OK);
+    HT_EQ_U32(x.nsections, spikeout_sections);
+    HT_CHECK(hle_xbe_find_section(&x, "XGRPH") == &x.sections[spikeout_sections - 1]);
+    const uint32_t truncated = MANY_TABLE + spikeout_sections * MANY_SECTION_SIZE - 1;
+    HT_EQ_INT(hle_xbe_parse(big, truncated, &x), HLE_XBE_ERR_RANGE);
 
     len = build_many_sections(HLE_XBE_MAX_SECTIONS);
     HT_EQ_INT(hle_xbe_parse(big, len, &x), HLE_XBE_OK);

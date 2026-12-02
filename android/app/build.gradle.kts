@@ -34,8 +34,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 54
-    versionName = if (boxForeverBridge) "1.9.1" else "3.1.0"
+    versionCode = if (boxForeverBridge) 42 else 55
+    versionName = if (boxForeverBridge) "1.9.1" else "3.1.1"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"
 

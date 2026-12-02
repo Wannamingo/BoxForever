@@ -1,10 +1,18 @@
 package com.rfandango.haku_x.ui.update
 
+import com.rfandango.haku_x.R
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReleaseNotesTest {
+  @Test fun release311ShowsItsOwnNotesAfterAnUpgrade() {
+    assertEquals(R.array.release_311_changes, releaseNotesFor(55))
+    assertTrue(shouldShowReleaseNotes(55, 54, updatedInPlace = true))
+    assertFalse(shouldShowReleaseNotes(55, 55, updatedInPlace = true))
+  }
+
   @Test fun upgradeShowsNotesOnlyWhenTheVersionHasNotBeenSeen() {
     assertTrue(shouldShowReleaseNotes(52, 51, updatedInPlace = true))
     assertTrue(shouldShowReleaseNotes(52, 0, updatedInPlace = true))

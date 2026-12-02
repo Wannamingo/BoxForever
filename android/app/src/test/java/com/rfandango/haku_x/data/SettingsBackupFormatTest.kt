@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.data
 
+import com.rfandango.haku_x.overlay.OverlayStore
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,11 +15,15 @@ class SettingsBackupFormatTest {
       "per_game_settings" to mapOf("12345678.1/fps_limit" to "60", "12345678.1/upscale" to "fsr",
         "12345678.1/aspect" to "16:10", "path:folder/game/render_scale" to "2.5", "path:folder/game/aspect" to "3:2",
         "12345678.1/gpu_driver" to "system", "path:folder/game/gpu_driver" to "Unified-0.5.2.zip",
-        "12345678.1/gyroscope_mode" to "steering", "12345678.1/gyroscope_sensitivity" to "150"),
+        "12345678.1/gyroscope_mode" to "steering", "12345678.1/gyroscope_sensitivity" to "150",
+        "4541005B.2/touch_profile" to "racing", "4541005B.2/racing_gyro" to "true",
+        "4541005B.2/racing_steering" to "arrows"),
       "library_ui" to mapOf("covers" to true, "cover_size" to 2),
     ),
     SettingsBackupFormat.files.associateWith { name -> when (name) {
       "overlay_layout.json" -> """{"version":2,"controls":{"A":{"x":0.8,"y":0.7,"r":0.072,"v":true,"o":0},"VISIBILITY":{"x":0.4,"y":0.2,"r":0.05,"v":false,"o":0}}}"""
+      OverlayStore.SHOOTER_FILE -> """{"version":2,"controls":{"RIGHT_TRIGGER":{"x":0.88,"y":0.76,"r":0.085,"v":true,"o":0.5}}}"""
+      OverlayStore.RACING_FILE -> """{"version":2,"controls":{"LEFT_TRIGGER":{"x":0.74,"y":0.84,"r":0.092,"v":true,"o":0.5}}}"""
       "experience-settings.json" -> """{"global":{"post_mask":3,"volume":75},"games":{"12345678.1":{"anisotropy":4},"87654321.2":{"volume":50}},"hotkeys":{"MENU":108}}"""
       "hud-settings.json" -> """{"enabled":true,"size":12,"position":"TOP_RIGHT","background":0,"speed":true}"""
       "controllers.json" -> """{"slots":[{"mode":"auto","key":"","name":""}],"profiles":{"m:controller":{"deadzoneL":0.1,"bind":{"A":["k96"],"LS_X":["a0+"]}}},"names":{"m:controller":"Test pad"}}"""
@@ -34,18 +39,32 @@ class SettingsBackupFormatTest {
     assertEquals(sample().preferences, restored.preferences)
     assertTrue(restored.preferences.getValue("x1box_prefs").getValue("render_scale_fraction") is Float)
     assertTrue(restored.preferences.getValue("x1box_prefs").getValue("console_clock_offset") is Long)
-    assertEquals(3, restored.gameCount)
+    assertEquals(4, restored.gameCount)
     assertEquals("ru", restored.language)
     val controls = JSONObject(restored.documents.getValue("overlay_layout.json")!!).getJSONObject("controls")
     assertEquals(0.0, controls.getJSONObject("A").getDouble("o"), 0.0)
     assertEquals(0.4, controls.getJSONObject("VISIBILITY").getDouble("x"), 0.0)
     assertFalse(controls.getJSONObject("VISIBILITY").getBoolean("v"))
+    val shooter = JSONObject(restored.documents.getValue(OverlayStore.SHOOTER_FILE)!!).getJSONObject("controls")
+    assertEquals(0.76, shooter.getJSONObject("RIGHT_TRIGGER").getDouble("y"), 0.0)
+    val racing = JSONObject(restored.documents.getValue(OverlayStore.RACING_FILE)!!).getJSONObject("controls")
+    assertEquals(0.84, racing.getJSONObject("LEFT_TRIGGER").getDouble("y"), 0.0)
     assertEquals(sample().performance.keys, restored.performance.keys)
   }
 
   @Test fun missingPrivateFilesRepresentDefaultSettings() {
     val snapshot = sample().copy(documents = SettingsBackupFormat.files.associateWith { null }, performance = emptyMap())
     assertEquals(snapshot, SettingsBackupFormat.decode(SettingsBackupFormat.encode(snapshot)))
+  }
+
+  @Test fun oldBackupWithoutOptionalControlLayoutsStillOpens() {
+    val old = root()
+    old.getJSONObject("files").remove(OverlayStore.SHOOTER_FILE)
+    old.getJSONObject("files").remove(OverlayStore.RACING_FILE)
+    val restored = SettingsBackupFormat.decode(old.toString())
+    assertNull(restored.documents.getValue(OverlayStore.SHOOTER_FILE))
+    assertFalse(JSONObject(SettingsBackupFormat.encode(restored)).getJSONObject("files").has(OverlayStore.SHOOTER_FILE))
+    assertNull(restored.documents.getValue(OverlayStore.RACING_FILE))
   }
 
   @Test fun devicePathsPermissionsAndSetupFlagsCannotBeImported() {

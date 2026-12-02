@@ -30,6 +30,9 @@ enum class GameSetting(val key: String) {
   PAL60("pal60"),
   AV_PACK("av_pack"),
   TOUCH_LIGHT_GUN("touch_light_gun"),
+  TOUCH_PROFILE("touch_profile"),
+  RACING_GYRO("racing_gyro"),
+  RACING_STEERING("racing_steering"),
 }
 
 enum class GyroscopeMode(val id: String) {
@@ -75,6 +78,22 @@ class GameOverrides(context: Context, val game: String) {
   operator fun set(setting: GameSetting, value: String?) = sp.edit {
     if (value == null) remove(key(setting)) else putString(key(setting), value)
   }
+
+  internal fun saveTouchProfile(profile: TouchControlProfile): Boolean =
+    profile in TouchControlProfile.availableForGame(game) &&
+      sp.edit().putString(key(GameSetting.TOUCH_PROFILE), profile.id).commit()
+
+  internal val racingGyro: Boolean get() = get(GameSetting.RACING_GYRO) == "true"
+
+  internal fun saveRacingGyro(enabled: Boolean): Boolean =
+    TouchControlProfile.supportsRacing(game) &&
+      sp.edit().putString(key(GameSetting.RACING_GYRO), enabled.toString()).commit()
+
+  internal val racingSteering get() = RacingSteering.fromId(get(GameSetting.RACING_STEERING))
+
+  internal fun saveRacingSteering(mode: RacingSteering): Boolean =
+    TouchControlProfile.supportsRacing(game) &&
+      sp.edit().putString(key(GameSetting.RACING_STEERING), mode.id).commit()
 
   internal fun setPicturePreview(contrast: Int, gamma: Int): Boolean = sp.edit()
     .putString(key(GameSetting.CONTRAST), PictureControl.CONTRAST.sanitize(contrast).toString())
@@ -175,6 +194,9 @@ class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
     game?.get(control.setting)?.toIntOrNull() ?: app.picture(control))
   val ramMb get() = XboxMemory.parse(game?.get(GameSetting.RAM_MB)) ?: XboxMemory.RETAIL
   val touchLightGun get() = bool(GameSetting.TOUCH_LIGHT_GUN, false)
+  val touchControlProfile get() = TouchControlProfile.forGame(game?.game.orEmpty(), game?.get(GameSetting.TOUCH_PROFILE))
+  val racingGyro get() = game?.racingGyro == true
+  val racingSteering get() = game?.racingSteering ?: RacingSteering.WHEEL
   val language get() = text(GameSetting.LANGUAGE, app.language)
   val screenFormat get() = text(GameSetting.SCREEN_FORMAT, app.screenFormat)
   val video480p get() = bool(GameSetting.VIDEO_480P, app.video480p)

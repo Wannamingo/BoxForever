@@ -48,7 +48,8 @@
   <string name="ui_library_cover_medium">Medio</string>
   <string name="ui_library_cover_large">Grande</string>
   <string name="ui_library_set_cover">Elegir portada</string>
-  <string name="ui_library_remove_cover">Quitar portada personalizada</string>
+  <string name="ui_library_remove_cover">Restaurar portada automática</string>
+  <string name="ui_library_cover_restore_error">No se pudo quitar la portada personalizada.</string>
   <string name="ui_library_cover_error">No se pudo leer esta imagen de la portada</string>
   <string name="ui_pause_title">Juego pausado</string>
   <string name="ui_pause_settings">Configuración del juego</string>

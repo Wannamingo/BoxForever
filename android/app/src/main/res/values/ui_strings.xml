@@ -49,7 +49,8 @@
   <string name="ui_library_cover_medium">Medium</string>
   <string name="ui_library_cover_large">Large</string>
   <string name="ui_library_set_cover">Choose cover</string>
-  <string name="ui_library_remove_cover">Remove custom cover</string>
+  <string name="ui_library_remove_cover">Restore automatic cover</string>
+  <string name="ui_library_cover_restore_error">Could not remove the custom cover.</string>
   <string name="ui_library_cover_error">Could not read this cover image</string>
   <string name="ui_pause_title">Game paused</string>
   <string name="ui_pause_settings">Game settings</string>

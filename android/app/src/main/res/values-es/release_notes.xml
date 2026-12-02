@@ -21,4 +21,12 @@
     <item>Hor+ admite 20:9 y se corrigió el espaciado del cronómetro de Crazy Taxi 3 en pantalla panorámica.</item>
     <item>Abre imágenes CSO de Xbox directamente desde la microSD, incluidas las divididas en varios archivos.</item>
   </string-array>
+  <string-array name="release_311_changes">
+    <item>El asistente de migración desde 2.0.0 muestra el contenido de la copia, protege las ranuras ocupadas y permite guardar una copia nueva primero.</item>
+    <item>La biblioteca ahora admite favoritos, colecciones y carátulas personalizadas para cualquier juego.</item>
+    <item>Compara las versiones local y en la nube de la ranura 1 por fecha, dispositivo y vista previa. Restaura una copia en una ranura libre.</item>
+    <item>Elige el perfil táctil desde la ficha del juego o la pausa. Halo 2 permite apuntar y disparar con un dedo. Burnout 3 ofrece volante o flechas, pedales y giroscopio.</item>
+    <item>Correcciones gráficas en Halo 2, Area 51, Republic Commando, Max Payne 2 y Midtown Madness 3. Mejor actualización de texturas y compatibilidad con más secciones de XBE.</item>
+    <item>Crea un informe local desde la ficha del juego o la pausa con el controlador Vulkan, los ajustes y las métricas disponibles.</item>
+  </string-array>
 </resources>

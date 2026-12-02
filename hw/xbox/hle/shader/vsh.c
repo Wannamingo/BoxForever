@@ -273,6 +273,7 @@ typedef struct ProjectionValue {
 
 typedef struct ProjectionTrace {
     ProjectionValue reg[13][4]; /* R0..R11 and oPos (the R12 alias) */
+    ProjectionKind address;    /* A0 starts at zero */
     unsigned in_mask, cmp_mask;
     int next_origin;
 } ProjectionTrace;
@@ -350,8 +351,14 @@ static ProjectionValue projection_input(const ProjectionTrace *trace, const Nv2a
             value = (ProjectionValue){ .kind = PROJ_VERTEX, .origin = 1 + 4 * (int)input->index + (int)swizzle,
                                        .geometry = swizzle < 3 };
         }
-    } else if (input->type == NV2ART_CONTEXT && !input->is_relative) {
-        value = (ProjectionValue){ .kind = PROJ_UNIFORM };
+    } else if (input->type == NV2ART_CONTEXT) {
+        if (!input->is_relative || trace->address == PROJ_UNIFORM) {
+            value = (ProjectionValue){ .kind = PROJ_UNIFORM };
+        } else if (trace->address == PROJ_VERTEX || trace->address == PROJ_DOT) {
+            /* Indexed bone matrices vary with the selected bone. Treat
+             * them as vertex-dependent data without position provenance. */
+            value = (ProjectionValue){ .kind = PROJ_VERTEX };
+        }
     }
     if (input->is_negated && (varying(value) || value.kind == PROJ_RECIPROCAL)) {
         value.origin = -value.origin;
@@ -451,6 +458,7 @@ static ProjectionValue projection_result(ProjectionTrace *trace, const Nv2aVshOp
     ProjectionValue result = { .kind = PROJ_UNKNOWN };
     switch (op->opcode) {
     case NV2AOP_MOV:
+    case NV2AOP_ARL:
         return a;
     case NV2AOP_DP3:
     case NV2AOP_DP4:
@@ -465,6 +473,15 @@ static ProjectionValue projection_result(ProjectionTrace *trace, const Nv2aVshOp
         return a.kind == PROJ_UNIFORM ? a : result;
     case NV2AOP_ADD:
         result = projection_sum(a, b);
+        break;
+    case NV2AOP_MIN:
+    case NV2AOP_MAX:
+        /* A clamp before projection can vary the position, but loses any
+         * reciprocal or perspective-divide provenance. */
+        if ((varying(a) || a.kind == PROJ_UNIFORM) && (varying(b) || b.kind == PROJ_UNIFORM)) {
+            result.kind = varying(a) || varying(b) ? PROJ_VERTEX : PROJ_UNIFORM;
+            result.geometry = a.geometry || b.geometry;
+        }
         break;
     case NV2AOP_MUL:
     case NV2AOP_MAD:
@@ -511,6 +528,9 @@ static void projection_step(ProjectionTrace *trace, const Nv2aVshStep *step)
         }
         for (unsigned j = 0; j < 2; j++) {
             const Nv2aVshOutput *out = &ops[i]->outputs[j];
+            if (out->type == NV2ART_ADDRESS) {
+                trace->address = result[i][0].kind;
+            }
             const unsigned reg = out->type == NV2ART_TEMPORARY ? out->index :
                 out->type == NV2ART_OUTPUT && out->index == 0 ? 12 : 13;
             if (reg <= 12) {

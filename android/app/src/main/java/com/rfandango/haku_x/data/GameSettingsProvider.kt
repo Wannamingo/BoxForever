@@ -18,10 +18,33 @@ class GameSettingsProvider : ContentProvider() {
     if (method == REPLAY_DURATION) {
       return Bundle().apply { putInt(REPLAY_DURATION, AppPrefs(app).replayDuration) }
     }
-    if (method != SET_PICTURE || arg.isNullOrBlank() || extras == null ||
-      !extras.containsKey(CONTRAST) || !extras.containsKey(GAMMA)) return null
-    val saved = GameOverrides(app, arg).setPicturePreview(extras.getInt(CONTRAST), extras.getInt(GAMMA))
-    return Bundle().apply { putBoolean(SAVED, saved) }
+    if (arg.isNullOrBlank()) return null
+    val overrides = GameOverrides(app, arg)
+    return when (method) {
+      GET_TOUCH_PROFILE -> Bundle().apply {
+        putString(PROFILE, overrides[GameSetting.TOUCH_PROFILE])
+        putBoolean(RACING_GYRO, overrides.racingGyro)
+        putString(RACING_STEERING, overrides.racingSteering.id)
+      }
+      SET_TOUCH_PROFILE -> {
+        val profile = TouchControlProfile.selection(arg, extras?.getString(PROFILE)) ?: return null
+        Bundle().apply { putBoolean(SAVED, overrides.saveTouchProfile(profile)) }
+      }
+      SET_RACING_GYRO -> {
+        if (extras == null || !extras.containsKey(RACING_GYRO)) return null
+        Bundle().apply { putBoolean(SAVED, overrides.saveRacingGyro(extras.getBoolean(RACING_GYRO))) }
+      }
+      SET_RACING_STEERING -> {
+        val mode = RacingSteering.entries.firstOrNull { it.id == extras?.getString(RACING_STEERING) } ?: return null
+        Bundle().apply { putBoolean(SAVED, overrides.saveRacingSteering(mode)) }
+      }
+      SET_PICTURE -> {
+        if (extras == null || !extras.containsKey(CONTRAST) || !extras.containsKey(GAMMA)) return null
+        val saved = overrides.setPicturePreview(extras.getInt(CONTRAST), extras.getInt(GAMMA))
+        Bundle().apply { putBoolean(SAVED, saved) }
+      }
+      else -> null
+    }
   }
 
   override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
@@ -33,6 +56,13 @@ class GameSettingsProvider : ContentProvider() {
 
   companion object {
     private const val SET_PICTURE = "setPicture"
+    private const val GET_TOUCH_PROFILE = "getTouchProfile"
+    private const val SET_TOUCH_PROFILE = "setTouchProfile"
+    private const val SET_RACING_GYRO = "setRacingGyro"
+    private const val SET_RACING_STEERING = "setRacingSteering"
+    private const val PROFILE = "profile"
+    private const val RACING_GYRO = "racingGyro"
+    private const val RACING_STEERING = "racingSteering"
     private const val CONTRAST = "contrast"
     private const val GAMMA = "gamma"
     private const val SAVED = "saved"
@@ -55,6 +85,42 @@ class GameSettingsProvider : ContentProvider() {
       }
       return runCatching { context.contentResolver.call(endpoint, SET_PICTURE, game, values)?.getBoolean(SAVED) }
         .onFailure { Log.w("hakuX-settings", "Could not store picture controls", it) }.getOrNull() == true
+    }
+
+    internal data class TouchSettings(val profile: TouchControlProfile, val racingGyro: Boolean, val racingSteering: RacingSteering)
+
+    internal fun touchSettings(context: Context, game: String): TouchSettings {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      val result = runCatching { context.contentResolver.call(endpoint, GET_TOUCH_PROFILE, game, null) }
+        .onFailure { Log.w("hakuX-settings", "Could not read the touch profile", it) }.getOrNull()
+      if (result != null) {
+        return TouchSettings(TouchControlProfile.forGame(game, result.getString(PROFILE)), result.getBoolean(RACING_GYRO),
+          RacingSteering.fromId(result.getString(RACING_STEERING)))
+      }
+      val overrides = GameOverrides(context, game)
+      return TouchSettings(TouchControlProfile.forGame(game, overrides[GameSetting.TOUCH_PROFILE]), overrides.racingGyro,
+        overrides.racingSteering)
+    }
+
+    internal fun saveTouchProfile(context: Context, game: String, profile: TouchControlProfile): Boolean {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      val values = Bundle().apply { putString(PROFILE, profile.id) }
+      return runCatching { context.contentResolver.call(endpoint, SET_TOUCH_PROFILE, game, values)?.getBoolean(SAVED) }
+        .onFailure { Log.w("hakuX-settings", "Could not store the touch profile", it) }.getOrNull() == true
+    }
+
+    internal fun saveRacingGyro(context: Context, game: String, enabled: Boolean): Boolean {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      val values = Bundle().apply { putBoolean(RACING_GYRO, enabled) }
+      return runCatching { context.contentResolver.call(endpoint, SET_RACING_GYRO, game, values)?.getBoolean(SAVED) }
+        .onFailure { Log.w("hakuX-settings", "Could not store racing gyroscope", it) }.getOrNull() == true
+    }
+
+    internal fun saveRacingSteering(context: Context, game: String, mode: RacingSteering): Boolean {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      val values = Bundle().apply { putString(RACING_STEERING, mode.id) }
+      return runCatching { context.contentResolver.call(endpoint, SET_RACING_STEERING, game, values)?.getBoolean(SAVED) }
+        .onFailure { Log.w("hakuX-settings", "Could not store racing steering", it) }.getOrNull() == true
     }
   }
 }

@@ -7,17 +7,18 @@
 #define HW_XBOX_HLE_PB_PBRES_H
 
 #include "hw/xbox/hle/front/cmd.h"
+#include "hw/xbox/hle/tex/xdk_res.h"
 
 /* Arena space for the next submission; HLE_ARENA_FULL if none. */
 uint32_t hle_draw_arena_alloc(uint32_t len, uint8_t **ptr);
 void hle_draw_hd_texture_pack(const char *path);
 /* The same, 16 bytes aligned instead of 256 (a draw's indices). */
 uint32_t hle_draw_arena_alloc16(uint32_t len, uint8_t **ptr);
-/* The texels of header words h5 (P8: palette pal, npal entries) defined as
- * object id's image (HLE_OP_TEX); id, or 0 if they can't be. *bytes: the
- * span of guest memory they came from. */
-uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const uint32_t *pal, uint32_t npal,
-                             uint32_t *bytes);
+/* Parse header words h5 so the caller can track the source before upload. */
+bool hle_draw_tex_desc(const uint32_t h5[5], HleResDesc *d, HleResInfo *info);
+/* Define object id's image (HLE_OP_TEX) from the parsed texture. */
+bool hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d,
+                         const HleResInfo *info, const uint32_t *pal, uint32_t npal);
 /* The video overlay's surface (header words h5, YUY2 / UYVY) as B8G8R8A8 in
  * the arena: its offset, HLE_ARENA_FULL = none. */
 uint32_t hle_draw_overlay_upload(const uint32_t h5[5], uint32_t *w, uint32_t *h);

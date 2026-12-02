@@ -50,8 +50,12 @@ class LibraryPresentation(private val context: Context) {
     coverFile(game, disc).takeIf { it.isFile } ?: coverFile(game, null).takeIf { it.isFile }
 
   internal fun clearCustomCover(game: Game, disc: DiscInfo?) {
-    coverFile(game, disc).delete()
-    if (disc != null) coverFile(game, null).delete()
+    val files = if (disc == null) listOf(coverFile(game, null))
+      else listOf(coverFile(game, disc), coverFile(game, null))
+    for (file in files.distinct()) {
+      AtomicFile(file).delete()
+      if (file.exists()) throw IOException("Could not remove custom cover")
+    }
   }
 
   fun importCover(game: Game, disc: DiscInfo?, uri: Uri) {

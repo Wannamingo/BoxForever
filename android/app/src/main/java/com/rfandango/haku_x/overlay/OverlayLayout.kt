@@ -2,6 +2,7 @@ package com.rfandango.haku_x.overlay
 
 import android.content.Context
 import android.util.AtomicFile
+import com.rfandango.haku_x.data.TouchControlProfile
 import org.json.JSONObject
 import java.io.File
 
@@ -59,14 +60,23 @@ class OverlayLayout(val controls: MutableMap<ControlId, ControlSpec>) {
  * fractions of its height. Missing: the defaults for the screen at hand.
  */
 object OverlayStore {
-  private const val FILE = "overlay_layout.json"
+  internal const val CLASSIC_FILE = "overlay_layout.json"
+  internal const val SHOOTER_FILE = "overlay_layout_shooter.json"
+  internal const val RACING_FILE = "overlay_layout_racing.json"
   /** Half see-through: the game stays visible under the controls. */
   const val DEFAULT_OPACITY = 0.5f
 
-  fun load(context: Context, w: Float, h: Float): OverlayLayout {
-    val layout = defaults(w, h)
-    val file = AtomicFile(File(context.filesDir, FILE))
-    if (!file.baseFile.isFile && !File(context.filesDir, "$FILE.bak").isFile) {
+  private fun fileName(profile: TouchControlProfile) = when (profile) {
+    TouchControlProfile.CLASSIC -> CLASSIC_FILE
+    TouchControlProfile.SHOOTER -> SHOOTER_FILE
+    TouchControlProfile.RACING -> RACING_FILE
+  }
+
+  fun load(context: Context, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): OverlayLayout {
+    val layout = defaults(w, h, profile)
+    val name = fileName(profile)
+    val file = AtomicFile(File(context.filesDir, name))
+    if (!file.baseFile.isFile && !File(context.filesDir, "$name.bak").isFile) {
       return layout
     }
     try {
@@ -82,12 +92,12 @@ object OverlayStore {
         spec.opacity = c.optDouble("o", DEFAULT_OPACITY.toDouble()).toFloat().coerceIn(MIN_OPACITY, 1f)
       }
     } catch (_: Exception) {
-      return defaults(w, h)
+      return defaults(w, h, profile)
     }
     return layout
   }
 
-  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float): Boolean {
+  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): Boolean {
     if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return false
     if (layout.controls.values.any { !it.cx.isFinite() || !it.cy.isFinite() || !it.radius.isFinite() || !it.opacity.isFinite() }) return false
     val controls = JSONObject()
@@ -104,7 +114,7 @@ object OverlayStore {
       put("version", 2)
       put("controls", controls)
     }
-    val file = AtomicFile(File(context.filesDir, FILE))
+    val file = AtomicFile(File(context.filesDir, fileName(profile)))
     var stream: java.io.FileOutputStream? = null
     return try {
       val bytes = root.toString().toByteArray(Charsets.UTF_8)
@@ -120,7 +130,7 @@ object OverlayStore {
 
   /** Back to the defaults (the file goes). */
   fun reset(context: Context) {
-    File(context.filesDir, FILE).delete()
+    File(context.filesDir, CLASSIC_FILE).delete()
   }
 
   const val MIN_OPACITY = 0f
@@ -134,7 +144,9 @@ object OverlayStore {
    * black above them; the right stick below and inside them; back, the jewel
    * (the menu) and start at the bottom centre; the triggers in the top corners.
    */
-  fun defaults(w: Float, h: Float): OverlayLayout {
+  fun defaults(w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): OverlayLayout {
+    val shooter = profile == TouchControlProfile.SHOOTER
+    val racing = profile == TouchControlProfile.RACING
     val c = LinkedHashMap<ControlId, ControlSpec>()
     fun put(id: ControlId, x: Float, y: Float, r: Float, visible: Boolean = true) {
       c[id] = ControlSpec(id, x, y, r, visible)
@@ -154,7 +166,7 @@ object OverlayStore {
 
     put(ControlId.LEFT_STICK, h * 0.27f, h * 0.43f, h * 0.135f)
     put(ControlId.DPAD, h * 0.58f, h * 0.78f, h * 0.125f)
-    put(ControlId.RIGHT_STICK, w - h * 0.58f, h * 0.78f, h * 0.125f)
+    put(ControlId.RIGHT_STICK, w - h * 0.58f, h * 0.78f, h * 0.125f, visible = profile == TouchControlProfile.CLASSIC)
     put(ControlId.LEFT_STICK_CLICK, h * 0.10f, h * 0.72f, h * 0.045f)
     put(ControlId.RIGHT_STICK_CLICK, w - h * 0.33f, h * 0.92f, h * 0.045f)
 
@@ -164,7 +176,29 @@ object OverlayStore {
     put(ControlId.START, w / 2 + h * 0.2f, h * 0.9f, pill)
 
     put(ControlId.LEFT_TRIGGER, h * 0.12f, h * 0.12f, h * 0.075f)
-    put(ControlId.RIGHT_TRIGGER, w - h * 0.12f, h * 0.12f, h * 0.075f)
+    if (racing) {
+      put(ControlId.LEFT_STICK, h * .278f, h * .83f, h * .247f)
+      put(ControlId.DPAD, h * .10f, h * .15f, h * .06f)
+      put(ControlId.X, w - h * .407f, h * .106f, h * .086f)
+      put(ControlId.Y, w - h * .145f, h * .106f, h * .086f)
+      put(ControlId.B, w - h * .657f, h * .857f, h * .082f)
+      put(ControlId.A, w - h * .366f, h * .582f, h * .090f)
+      c.getValue(ControlId.WHITE).visible = false
+      c.getValue(ControlId.BLACK).visible = false
+      c.getValue(ControlId.LEFT_STICK_CLICK).visible = false
+      c.getValue(ControlId.RIGHT_STICK_CLICK).visible = false
+      val pauseX = w * .465f
+      put(ControlId.MENU, pauseX, h * .074f, h * .040f)
+      put(ControlId.BACK, pauseX - h * .135f, h * .074f, h * .045f)
+      put(ControlId.START, pauseX + h * .135f, h * .074f, h * .045f)
+      put(ControlId.LEFT_TRIGGER, w - h * .426f, h * .83f, h * .114f)
+      put(ControlId.RIGHT_TRIGGER, w - h * .161f, h * .813f, h * .126f)
+      for (spec in c.values) spec.opacity = .85f
+    } else if (shooter) {
+      put(ControlId.RIGHT_TRIGGER, w - h * 0.28f, h * 0.76f, h * 0.085f)
+    } else {
+      put(ControlId.RIGHT_TRIGGER, w - h * 0.12f, h * 0.12f, h * 0.075f)
+    }
     put(ControlId.QUICK_SAVE, w / 2 - h * 0.105f, h * 0.61f, pill, visible = false)
     put(ControlId.QUICK_LOAD, w / 2 + h * 0.105f, h * 0.61f, pill, visible = false)
     put(ControlId.VISIBILITY, w / 2, h * 0.13f, h * 0.05f, visible = false)

@@ -27,12 +27,18 @@ import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.GraphicsOptions
 import com.rfandango.haku_x.data.GyroscopeMode
+import com.rfandango.haku_x.data.TouchControlProfile
+import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.data.RenderScale
 import com.rfandango.haku_x.data.PictureControl
 import com.rfandango.haku_x.ui.common.ChoiceDialog
 import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.Hint
 import com.rfandango.haku_x.ui.common.Section
+import com.rfandango.haku_x.ui.common.TouchProfileDialog
+import com.rfandango.haku_x.ui.common.RacingGyroAction
+import com.rfandango.haku_x.ui.common.RacingSteeringAction
+import com.rfandango.haku_x.ui.common.labelRes
 import com.rfandango.haku_x.ui.driver.GpuDriverViewModel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +104,9 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
   var editing by remember { mutableStateOf<Overridable?>(null) }
   var driverChoice by remember(gameKey) { mutableStateOf(overrides.gpuDriver) }
   var resetting by remember { mutableStateOf(false) }
+  var choosingTouchProfile by remember(gameKey) { mutableStateOf(false) }
+  val hasProfileChoice = TouchControlProfile.availableForGame(gameKey).size > 1
+  val touchProfile = TouchControlProfile.forGame(gameKey, values[GameSetting.TOUCH_PROFILE])
   var changedOnly by remember(gameKey) { mutableStateOf(false) }
   var activeGame by remember(gameKey) { mutableStateOf(false) }
   val session by produceState<com.rfandango.haku_x.data.ActiveGameSettings.Session?>(null, gameKey) {
@@ -130,7 +139,9 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
       replayCommandEntry,
       SettingsEntry(R.string.game_gyro_mode, SettingsCategory.CONTROLS, "gyro motion tilt steering aiming"),
       SettingsEntry(R.string.game_gyro_sensitivity, SettingsCategory.CONTROLS),
-    ) + GlobalSettingsIndex.filter { it.title in listOf(R.string.extra_profile, R.string.settings_gpu_driver_title) ||
+    ) + (if (hasProfileChoice) listOf(SettingsEntry(R.string.game_touch_profile, SettingsCategory.CONTROLS,
+      "shooter racing swipe look camera fire wheel pedals шутер гонки руль педали")) else emptyList()) +
+      GlobalSettingsIndex.filter { it.title in listOf(R.string.extra_profile, R.string.settings_gpu_driver_title) ||
       it.title in PictureControl.entries.map { pictureLabel(it) } } +
       ExperienceIndex.filter { it.category != SettingsCategory.CONTROLS }.map {
         if (it.category == SettingsCategory.APP) it.copy(category = SettingsCategory.GRAPHICS) else it
@@ -192,6 +203,19 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
         } else if (field == GameSetting.TOUCH_LIGHT_GUN) {
           OverrideSummary(stringResource(R.string.game_light_gun), onOff(chosen), onOff("false"),
             live?.let { onOff(it) }, live != null && live != chosen)
+        } else if (field == GameSetting.TOUCH_PROFILE && hasProfileChoice) {
+          val active = live?.let { TouchControlProfile.forGame(gameKey, it) }
+          OverrideSummary(stringResource(R.string.game_touch_profile), stringResource(touchProfile.labelRes),
+            stringResource(R.string.game_touch_classic), active?.let { stringResource(it.labelRes) },
+            active != null && active != touchProfile)
+        } else if (field == GameSetting.RACING_GYRO && TouchControlProfile.supportsRacing(gameKey)) {
+          OverrideSummary(stringResource(R.string.game_racing_gyro), onOff(chosen), onOff("false"),
+            live?.let { onOff(it) }, live != null && live != chosen)
+        } else if (field == GameSetting.RACING_STEERING && TouchControlProfile.supportsRacing(gameKey)) {
+          val active = live?.let { RacingSteering.fromId(it) }
+          OverrideSummary(stringResource(R.string.game_racing_steering), stringResource(RacingSteering.fromId(chosen).labelRes),
+            stringResource(R.string.game_racing_wheel), active?.let { stringResource(it.labelRes) },
+            live != null && live != chosen)
         }
       }
       if (gyroMode != GyroscopeMode.OFF) OverrideSummary(
@@ -214,6 +238,28 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     if (selected == SettingsCategory.GRAPHICS) Hint(stringResource(R.string.game_restart_graphics_hint))
     if (selected == SettingsCategory.DISPLAY) Hint(stringResource(R.string.game_restart_fps_hint))
     SettingsGroup(selected == SettingsCategory.CONTROLS) {
+      if (hasProfileChoice) {
+        val focus = remember { FocusRequester() }
+        SettingsTarget(R.string.game_touch_profile, focus) {
+          ListItem(
+            headlineContent = { Text(stringResource(R.string.game_touch_profile)) },
+            supportingContent = { Text(stringResource(touchProfile.labelRes)) },
+            modifier = Modifier.settingsActionFocus(focus) { choosingTouchProfile = true }
+              .clickable { choosingTouchProfile = true },
+          )
+        }
+        if (TouchControlProfile.supportsShooter(gameKey)) Hint(stringResource(R.string.game_touch_shooter_hint))
+      }
+      if (touchProfile == TouchControlProfile.RACING) {
+        RacingSteeringAction(RacingSteering.fromId(values[GameSetting.RACING_STEERING])) { mode ->
+          if (overrides.saveRacingSteering(mode)) values[GameSetting.RACING_STEERING] = mode.id
+          else android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
+        }
+        RacingGyroAction(values[GameSetting.RACING_GYRO] == "true") { enabled ->
+          if (overrides.saveRacingGyro(enabled)) values[GameSetting.RACING_GYRO] = enabled.toString()
+          else android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
+        }
+      }
       androidx.compose.runtime.key(gameKey, experienceRevision) { GameGyroscopeRows(overrides) }
       ReplaySearchRow(gameKey)
       val gunFocus = remember { FocusRequester() }
@@ -292,6 +338,20 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     onConfirm = { overrides.clear(); com.rfandango.haku_x.data.ExperienceStore(context).clear(gameKey)
       experienceRevision++; GameSetting.entries.forEach { values[it] = null }; driverChoice = null; resetting = false },
     onDismiss = { resetting = false },
+  )
+
+  if (choosingTouchProfile) TouchProfileDialog(
+    game = gameKey,
+    current = touchProfile,
+    onPick = { profile ->
+      if (overrides.saveTouchProfile(profile)) {
+        values[GameSetting.TOUCH_PROFILE] = profile.id
+        choosingTouchProfile = false
+      } else {
+        android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
+      }
+    },
+    onDismiss = { choosingTouchProfile = false },
   )
 
   editing?.let { item ->

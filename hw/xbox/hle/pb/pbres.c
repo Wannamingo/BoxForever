@@ -237,7 +237,7 @@ static bool yuv_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d)
 
 /* What header words h5 describe, when it is a kind of texture the back end
  * defines (else logged, the first few). */
-static bool tex_desc(const uint32_t h5[5], HleResDesc *dp, HleResInfo *rip)
+bool hle_draw_tex_desc(const uint32_t h5[5], HleResDesc *dp, HleResInfo *rip)
 {
     HleResDesc d;
     HleResInfo ri;
@@ -538,19 +538,13 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
     return true;
 }
 
-uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const uint32_t *pal, uint32_t npal,
-                             uint32_t *bytes)
+bool hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d,
+                         const HleResInfo *info, const uint32_t *pal, uint32_t npal)
 {
-    HleResDesc d;
-    HleResInfo ri;
-    if (!tex_desc(h5, &d, &ri)) {
-        return 0;
+    if (d->fmt == HLE_XFMT_YUY2 || d->fmt == HLE_XFMT_UYVY) {
+        return yuv_define(id, h5, d);        /* movies: converted to A8R8G8B8 */
     }
-    *bytes = ri.bytes;
-    if (d.fmt == HLE_XFMT_YUY2 || d.fmt == HLE_XFMT_UYVY) {
-        return yuv_define(id, h5, &d) ? id : 0;        /* movies: converted to A8R8G8B8 */
-    }
-    return tex_define(id, h5, &d, &ri, pal, npal) ? id : 0;
+    return tex_define(id, h5, d, info, pal, npal);
 }
 
 /* The overlay is not a texture object: the video decoder rewrites it every

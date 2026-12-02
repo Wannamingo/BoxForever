@@ -6,7 +6,7 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.1.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.1.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
 [Official BoxForever website](https://wannamingo.github.io/BoxForever/)
 
@@ -14,14 +14,16 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.1.0
+## What's new in BoxForever 3.1.1
 
-- **Library.** Browse an edge-to-edge or perspective game box carousel, or use the rotating title list with descriptions. Covers download automatically when available, Recently Played is optional, and the header fits narrow portrait screens.
-- **Pause menu and replays.** Exit is listed first, with controller focus on Resume when the menu opens. All actions are in one scrollable list. Set replay length from 20 seconds to 3 minutes.
-- **Hor+ and Crazy Taxi 3.** Adds 20:9 without stretching and fixes timer spacing at 20:9 and 16:9.
-- **CSO from microSD.** Run single-file or split Xbox images directly. Keep all parts of a split image in the same folder.
+- Move your saves and settings from 2.0.0. The migration wizard previews the backup, protects occupied slots and can save the current setup first.
+- Library favorites, custom collections and a custom cover for any game.
+- Compare local and cloud versions of slot 1 by date, device and preview. Restore a cloud copy to a free slot.
+- Choose touch profiles on the game page or in pause. Halo 2 adds swipe aiming and fire while aiming. Burnout 3 adds racing controls with a wheel or arrows and optional gyroscope steering.
+- Rendering fixes for Halo 2, Area 51, Republic Commando, Max Payne 2 and Midtown Madness 3, plus improved texture refresh and support for larger XBE section tables.
+- Create a local problem report from a game page or pause, with the actual Vulkan driver, game settings and available performance data.
 
-[Full 3.1.0 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0#english)
+[Full 3.1.1 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1#english)
 
 ## Features introduced in BoxForever 3.0.0
 
@@ -46,11 +48,11 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 ## Installation
 
-1. Download the signed APK. Version 3.1.0 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
+1. Download the signed APK. Version 3.1.1 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
 2. Open the library and select the folder containing your ISO, XISO, CCI, CHD or CSO images. You can also launch games from folders containing `default.xbe`.
 3. Choose a global driver in Settings or set a driver for an individual game in its settings. Options include System Vulkan, MaliSX2 0.6.1, Unified 0.5.1, experimental Unified 0.5.15, and ZIP import.
 
-Video replay requires Android 10 and hardware H.264 encoding. To launch 3.1.0 from ES-DE, use a profile that targets `io.github.wannamingo.boxforever`. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
+Video replay requires Android 10 and hardware H.264 encoding. To launch 3.1.1 from ES-DE, use a profile that targets `io.github.wannamingo.boxforever`. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Compatibility
 
@@ -58,7 +60,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.1.0 source is available under the `boxforever-v3.1.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
+The 3.1.1 source is available under the `boxforever-v3.1.1` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
 
 ## License and credits
 

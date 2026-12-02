@@ -512,7 +512,10 @@ private fun GameList(
             Spacer(Modifier.height(8.dp))
           }
           Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!covers) TitleIcon(game, icons[game.uri], iconShape, colors.surfaceVariant, colors.onSurfaceVariant)
+            if (!covers) {
+              val artwork = rememberGameCover(game, disc, presentation, coverRevision, includeAutomatic = false)
+              TitleIcon(game, artwork?.bitmap ?: icons[game.uri], iconShape, colors.surfaceVariant, colors.onSurfaceVariant)
+            }
             Column(Modifier.weight(1f).padding(start = if (covers) 0.dp else 12.dp, end = 4.dp)) {
               Text(game.title, style = titleStyle, maxLines = if (covers) 2 else if (landscape) 1 else 3, overflow = TextOverflow.Ellipsis)
               if (disc != null && disc.titleId != 0L) IdLine(disc, idStyle)

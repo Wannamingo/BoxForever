@@ -21,4 +21,12 @@
     <item>Hor+ supports 20:9. The spacing of the Crazy Taxi 3 timer is fixed in widescreen.</item>
     <item>Open Xbox CSO images directly from microSD, including images split into multiple files.</item>
   </string-array>
+  <string-array name="release_311_changes">
+    <item>Move your saves and settings from 2.0.0. The migration wizard previews the backup, protects occupied slots and can save the current setup first.</item>
+    <item>Library favorites, custom collections and a custom cover for any game.</item>
+    <item>Compare local and cloud versions of slot 1 by date, device and preview. Restore a cloud copy to a free slot.</item>
+    <item>Choose touch profiles on the game page or in pause. Halo 2 adds swipe aiming and fire while aiming. Burnout 3 adds racing controls with a wheel or arrows and optional gyroscope steering.</item>
+    <item>Rendering fixes for Halo 2, Area 51, Republic Commando, Max Payne 2 and Midtown Madness 3, plus improved texture refresh and support for larger XBE section tables.</item>
+    <item>Create a local problem report from a game page or pause, with the actual Vulkan driver, game settings and available performance data.</item>
+  </string-array>
 </resources>

@@ -29,6 +29,39 @@ static inline bool hle_horplus_crazy_taxi_timer_fraction(HleHorplusBox box)
            box.bottom >= 0.185f && box.bottom <= 0.22f;
 }
 
+/* Halo 2 draws the center tutorial prompt as separate backing and glyph
+ * quads. Keep their common center even when the prompt crosses the normal
+ * central HUD bounds or follows an overlapping screen-space effect. */
+static inline bool hle_horplus_halo2_center_hint(HleHorplusBox box)
+{
+    return box.left >= 0.35f && box.right <= 0.65f &&
+           box.top >= 0.43f && box.bottom <= 0.57f;
+}
+
+/* The triangle can extend beyond the viewport as long as all of its corners
+ * are covered. Inset the viewport samples to tolerate the guest raster bias. */
+static inline bool hle_horplus_covers_viewport(const float triangle[3][2])
+{
+    const float lo = 0.01f, hi = 0.99f;
+    const float area =
+        (triangle[1][0] - triangle[0][0]) * (triangle[2][1] - triangle[0][1]) -
+        (triangle[1][1] - triangle[0][1]) * (triangle[2][0] - triangle[0][0]);
+    if (!isfinite(area) || area == 0.0f) {
+        return false;
+    }
+    for (unsigned edge = 0; edge < 3; edge++) {
+        const float *a = triangle[edge], *b = triangle[(edge + 1) % 3];
+        for (unsigned corner = 0; corner < 4; corner++) {
+            const float x = corner & 1 ? hi : lo, y = corner & 2 ? hi : lo;
+            const float side = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+            if (!isfinite(side) || (area > 0.0f ? side < 0.0f : side > 0.0f)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 typedef struct HleHorplusBands {
     float left[3], right[3];
     unsigned used;

@@ -3,6 +3,7 @@ package com.rfandango.haku_x.data
 import com.rfandango.haku_x.GpuDriverHelper
 import com.rfandango.haku_x.ReplayBuffer
 import com.rfandango.haku_x.overlay.ControlId
+import com.rfandango.haku_x.overlay.OverlayStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -12,7 +13,9 @@ import java.io.InputStream
 internal object SettingsBackupFormat {
   const val MAX_BYTES = 2 * 1024 * 1024
   const val FORMAT = "BoxForever-settings-backup"
-  val files = setOf("overlay_layout.json", "experience-settings.json", "hud-settings.json", "controllers.json", "mod_choices.json")
+  private val baseFiles = setOf(OverlayStore.CLASSIC_FILE,
+    "experience-settings.json", "hud-settings.json", "controllers.json", "mod_choices.json")
+  val files = baseFiles + setOf(OverlayStore.SHOOTER_FILE, OverlayStore.RACING_FILE)
   val stores = setOf("x1box_prefs", "per_game_settings", "library_ui")
   val profileName = Regex("[0-9a-f]{64}\\.json")
   private val booleans = setOf(GameSetting.HORPLUS.key, "uncap_fps", "async_shaders", "prebuild_shaders", "show_hitches", "show_fps",
@@ -61,7 +64,11 @@ internal object SettingsBackupFormat {
     val prefs = JSONObject()
     snapshot.preferences.forEach { (name, values) -> prefs.put(name, JSONObject(values)) }
     val documents = JSONObject()
-    snapshot.documents.forEach { (name, text) -> documents.put(name, text?.let(::JSONObject) ?: JSONObject.NULL) }
+    snapshot.documents.forEach { (name, text) ->
+      if (name in baseFiles || text != null) {
+        documents.put(name, text?.let(::JSONObject) ?: JSONObject.NULL)
+      }
+    }
     val text = JSONObject().put("format", FORMAT).put("version", 1).put("created", snapshot.created)
       .put("language", snapshot.language).put("preferences", prefs).put("files", documents)
       .put("performance", JSONObject().apply { snapshot.performance.forEach { (name, data) -> put(name, JSONObject(data)) } }).toString(2)
@@ -101,7 +108,9 @@ internal object SettingsBackupFormat {
         preference(store, key, source.get(key))
       }
     }
-    val docs = root.getJSONObject("files"); require(docs.namesSet() == files)
+    val docs = root.getJSONObject("files")
+    val names = docs.namesSet()
+    require(names.containsAll(baseFiles) && files.containsAll(names))
     val documents = files.associateWith { name ->
       if (docs.isNull(name)) null else docs.getJSONObject(name).also { document(name, it) }.toString()
     }
@@ -153,7 +162,7 @@ internal object SettingsBackupFormat {
   private fun document(name: String, json: JSONObject) {
     tree(json)
     when (name) {
-      "overlay_layout.json" -> {
+      OverlayStore.CLASSIC_FILE, OverlayStore.SHOOTER_FILE, OverlayStore.RACING_FILE -> {
         integer(json.get("version"), 1, 2)
         val controls = json.getJSONObject("controls")
         require(controls.length() <= ControlId.entries.size)

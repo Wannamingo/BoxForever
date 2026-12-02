@@ -3572,7 +3572,8 @@ static bool horplus_perspective(const HleCmdDraw *c, const HleVshKey *key)
 
 static bool hud_bounds(const HleCmdDraw *c, bool rhw, uint32_t in_mask, const HleFfPush *pc,
                        const VkVertexInputAttributeDescription2EXT *attrs, uint32_t count,
-                       float visible_y_scale, HleHorplusBands *bands, HleHorplusBox *box, const char **path)
+                       float visible_y_scale, bool allow_composite_triangle,
+                       HleHorplusBands *bands, HleHorplusBox *box, const char **path)
 {
     if (c->count < 3 || c->count > HUD_MAX_VERTICES ||
         (c->prim != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST &&
@@ -3627,6 +3628,7 @@ static bool hud_bounds(const HleCmdDraw *c, bool rhw, uint32_t in_mask, const Hl
     }
 
     uint32_t offset = c->vb_off, stride = c->stride, field = 0, components = 4;
+    bool normalized_short = false;
     bool guest = (c->guest_vb & HLE_DRAW_GUEST_FVF) != 0;
     if (c->nbind) {
         uint32_t i = 0;
@@ -3645,10 +3647,17 @@ static bool hud_bounds(const HleCmdDraw *c, bool rhw, uint32_t in_mask, const Hl
         case VK_FORMAT_R32G32_SFLOAT: components = 2; break;
         case VK_FORMAT_R32G32B32_SFLOAT: components = 3; break;
         case VK_FORMAT_R32G32B32A32_SFLOAT: components = 4; break;
+        case VK_FORMAT_R16G16_SNORM:
+            if (g_hle.title.xbe.title_id != 0x4d53002au) {
+                return false;
+            }
+            components = 2;
+            normalized_short = true;
+            break;
         default: return 0;
         }
     }
-    const uint32_t bytes = components * sizeof(float);
+    const uint32_t bytes = components * (normalized_short ? sizeof(int16_t) : sizeof(float));
     if (!stride || field > stride || bytes > stride - field) {
         return 0;
     }
@@ -3683,13 +3692,24 @@ static bool hud_bounds(const HleCmdDraw *c, bool rhw, uint32_t in_mask, const Hl
     }
     *box = (HleHorplusBox){ INFINITY, INFINITY, -INFINITY, -INFINITY };
     float tri_left = INFINITY, tri_right = -INFINITY;
+    float triangle[3][2];
+    bool oversized = false;
     for (uint32_t j = 0; j < c->count; j++) {
         uint16_t index = (uint16_t)j;
         if (indices) {
             memcpy(&index, indices + j * sizeof(index), sizeof(index));
         }
         float v[4] = { 0, 0, 0, 1 };
-        memcpy(v, vertices + (size_t)index * stride + field, bytes);
+        const uint8_t *input = vertices + (size_t)index * stride + field;
+        if (normalized_short) {
+            /* Match the Vulkan SNORM fetch for Midtown's packed HUD position. */
+            int16_t position[2];
+            memcpy(position, input, sizeof(position));
+            v[0] = fmaxf((float)position[0] / INT16_MAX, -1.0f);
+            v[1] = fmaxf((float)position[1] / INT16_MAX, -1.0f);
+        } else {
+            memcpy(v, input, bytes);
+        }
         if (evaluate) {
             memset(cpu.output_regs, 0, sizeof(cpu.output_regs));
             memset(cpu.temp_regs, 0, sizeof(cpu.temp_regs));
@@ -3706,9 +3726,18 @@ static bool hud_bounds(const HleCmdDraw *c, bool rhw, uint32_t in_mask, const Hl
             if (axis == 1) {
                 xy[axis] *= visible_y_scale;
             }
-            if (!isfinite(xy[axis]) || xy[axis] < -0.6f || xy[axis] > 1.6f) {
+            if (!isfinite(xy[axis])) {
                 return false;
             }
+            if (xy[axis] < -0.6f || xy[axis] > 1.6f) {
+                if (!allow_composite_triangle) {
+                    return false;
+                }
+                oversized = true;
+            }
+        }
+        if (allow_composite_triangle) {
+            memcpy(triangle[j], xy, sizeof(xy));
         }
         box->left = MIN(box->left, xy[0]);
         box->right = MAX(box->right, xy[0]);
@@ -3724,7 +3753,7 @@ static bool hud_bounds(const HleCmdDraw *c, bool rhw, uint32_t in_mask, const Hl
             }
         }
     }
-    return true;
+    return !oversized || hle_horplus_covers_viewport(triangle);
 }
 
 void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, uint32_t ds_id,
@@ -4409,10 +4438,23 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             HleHorplusBands bands = { 0 };
             const bool check_split = rt->horplus_world_frame == frame &&
                 overlay && c->prim == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && c->count >= 12 && c->count % 3 == 0;
-            if ((c->count <= 6 || (overlay && !rt->horplus_layout.tiled_panel)) &&
+            /* Midtown copies the expanded scene with a single oversized
+             * screen-space triangle (0,0), (4w,0), (0,4h). Its vertices
+             * fall outside the range used for HUD placement. */
+            const bool allow_composite_triangle = g_hle.title.xbe.title_id == 0x4d53002au &&
+                c->count == 3 && !s->rs[RS_ZENABLE] && (k.wmask & 7);
+            const bool have_bounds = (c->count <= 6 || (overlay && !rt->horplus_layout.tiled_panel)) &&
                 !g_probe.nvsh && !g_hle_gpucut &&
                 hud_bounds(c, rhw, prog ? k.vk.in_mask : 0, &pc, ad, na, (float)th / visible_h,
-                           check_split ? &bands : NULL, &box, &path)) {
+                           allow_composite_triangle, check_split ? &bands : NULL, &box, &path);
+            if (allow_composite_triangle && g_psf_frame >= 0 && frame == (uint64_t)g_psf_frame + 1) {
+                const HleVkSurf *image = tex_surface(c->tex[0], rt_id);
+                hle_log("hakuX-hle", "widescreen: Midtown triangle %.16llx rt=%u src=%u bounds=%u frame=%llu source_frame=%llu",
+                        (unsigned long long)c->vsh, rt_id, c->tex[0], have_bounds,
+                        (unsigned long long)frame,
+                        (unsigned long long)(image ? image->horplus_world_frame : 0));
+            }
+            if (have_bounds) {
                 /* The scene can be presented after a fullscreen post-effect.
                  * Only a used, live scene texture can transfer this evidence. */
                 if (!s->rs[RS_ZENABLE] && c->count <= 6 && box.left <= 0.04f && box.right >= 0.96f &&
@@ -4421,7 +4463,12 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                         const bool used = s->psh ? samples((k.pk.tex_modes >> (5 * stage)) & 31u) :
                             stage < k.ps.nstages;
                         const HleVkSurf *source = used ? tex_surface(c->tex[stage], rt_id) : NULL;
-                        if (source && source->horplus_world_frame == frame) {
+                        /* In Midtown the scanout boundary can fall between scene drawing
+                         * and the post-process that samples it. A full color clear drops
+                         * the marker, and only the immediately prior frame can carry over. */
+                        if (source && (source->horplus_world_frame == frame ||
+                            (allow_composite_triangle && frame > 1 &&
+                             source->horplus_world_frame == frame - 1))) {
                             rt->horplus_world_frame = frame;
                             break;
                         }
@@ -4433,6 +4480,10 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                     if (world && c->count == 4 && g_hle.title.xbe.title_id == 0x53450004u &&
                         hle_horplus_crazy_taxi_timer_fraction(box)) {
                         anchor = HLE_HORPLUS_LEFT;
+                    }
+                    if (world && c->count == 4 && g_hle.title.xbe.title_id == 0x4d530064u &&
+                        hle_horplus_halo2_center_hint(box)) {
+                        anchor = HLE_HORPLUS_CENTER;
                     }
                     float cuts[2];
                     int anchors[3];

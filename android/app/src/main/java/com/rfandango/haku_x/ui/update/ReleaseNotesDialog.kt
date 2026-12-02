@@ -28,6 +28,7 @@ import com.rfandango.haku_x.ui.common.ActionItem
 internal fun releaseNotesFor(version: Int): Int? = when (version) {
   53 -> R.array.release_300_changes
   54 -> R.array.release_310_changes
+  55 -> R.array.release_311_changes
   else -> null
 }
 

@@ -178,6 +178,24 @@ bool hle_mem_written(uint32_t pa, uint32_t len)
     return hle_host_mem_test_and_clear(hle_ram_addr_base() + lo, hi - lo);
 }
 
+HleMemWriteStamp hle_mem_write_stamp(uint32_t pa, uint32_t len)
+{
+    HleMemWriteStamp stamp = {0};
+    const uint64_t end = (uint64_t)pa + len;
+    if (!g_wseq || !len || end > g_ram) {
+        return stamp;
+    }
+    const uint32_t first = pa >> 12, last = (end - 1) >> 12;
+    stamp.first = __atomic_load_n(&g_wseq[first], __ATOMIC_RELAXED);
+    if (first != last) {
+        stamp.last = __atomic_load_n(&g_wseq[last], __ATOMIC_RELAXED);
+        for (uint32_t p = first + 1; p < last; p++) {
+            stamp.middle += __atomic_load_n(&g_wseq[p], __ATOMIC_RELAXED);
+        }
+    }
+    return stamp;
+}
+
 void hle_mem_mark_written(uint32_t pa, uint32_t len)
 {
     if (!len || (uint64_t)pa + len > g_ram) {

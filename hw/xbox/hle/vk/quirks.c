@@ -35,6 +35,14 @@ static bool adreno_730_0615_60(const HleDriver *d)
            !strcmp(d->props.deviceName, "Adreno (TM) 730");
 }
 
+static bool needs_state_after_pipeline(const HleDriver *d)
+{
+    return adreno_730_0615_60(d) ||
+           (g_hle.title.xbe.title_id == 0x4D530064u && qualcomm_proprietary(d) &&
+            d->props.driverVersion == 0x802fa01cu &&
+            !strcmp(d->props.deviceName, "Adreno (TM) 750"));
+}
+
 static bool mesa_turnip(const HleDriver *d)
 {
     return d->drv.driverID == VK_DRIVER_ID_MESA_TURNIP;
@@ -154,10 +162,10 @@ static const HleQuirk k_quirks[] = {
      * layer with a per-vertex mask (v4); after a pipeline change the draw
      * read v4 from offset 144 of the vertex instead of 64 (wrong letters). */
     { HLE_QUIRK_VI_AFTER_PIPELINE, "vi_after_pipeline", qualcomm_proprietary },
-    /* Huawei Adreno 730, Qualcomm 0615.60: Crazy Taxi 3 lost distant road
-     * and sky draws. Re-emitting state on pipeline binds restores the scene
-     * with extended dynamic state still enabled. */
-    { HLE_QUIRK_STATE_AFTER_PIPELINE, "state_after_pipeline", adreno_730_0615_60 },
+    /* Re-recording draw state after a pipeline bind restores the distant
+     * road and sky in Crazy Taxi 3 on Huawei Adreno 730 (0615.60), and the
+     * missing Ivory Tower walls in Halo 2 on Lenovo's stock Adreno 750. */
+    { HLE_QUIRK_STATE_AFTER_PIPELINE, "state_after_pipeline", needs_state_after_pipeline },
     /* The same driver misdraws Crazy Taxi 3's building strips with dynamic
      * topology even with state_after_pipeline. Baking topology alone matches
      * Turnip with the other extended states still dynamic. */

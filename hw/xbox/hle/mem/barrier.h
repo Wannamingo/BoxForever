@@ -38,6 +38,12 @@ void hle_mem_host_wrote(uint32_t pa, uint32_t len);
  * then cleared)? Texture snapshots use it to see writes made without Lock
  * (spec §5.5 "dirty bitmap over the object's range"). True when unknown. */
 bool hle_mem_written(uint32_t pa, uint32_t len);
+typedef struct HleMemWriteStamp {
+    uint64_t middle;            /* sum of the write counts for the interior pages */
+    uint32_t first, last;       /* last is zero when the range fits on one page */
+} HleMemWriteStamp;
+/* Sample reported page writes without consuming the shared dirty bits. */
+HleMemWriteStamp hle_mem_write_stamp(uint32_t pa, uint32_t len);
 /* Guest RAM written by the emulated GPU (a copy the decode performs): the
  * next hle_mem_written() over it sees the write. */
 void hle_mem_mark_written(uint32_t pa, uint32_t len);

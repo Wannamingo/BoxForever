@@ -173,6 +173,11 @@ static void test_horplus_overlay_layout(void)
     HT_CHECK(!hle_horplus_crazy_taxi_timer_fraction(taxi_seconds));
     HT_CHECK(!hle_horplus_crazy_taxi_timer_fraction((HleHorplusBox){ 0.309f, 0.137f, 0.52f, 0.201f }));
 
+    HT_CHECK(hle_horplus_halo2_center_hint((HleHorplusBox){ 0.388f, 0.470f, 0.613f, 0.532f }));
+    HT_CHECK(hle_horplus_halo2_center_hint((HleHorplusBox){ 0.593f, 0.477f, 0.604f, 0.521f }));
+    HT_CHECK(!hle_horplus_halo2_center_hint((HleHorplusBox){ 0.048f, 0.746f, 0.248f, 0.813f }));
+    HT_CHECK(!hle_horplus_halo2_center_hint((HleHorplusBox){ 0.320f, 0.213f, 0.674f, 0.685f }));
+
     const HleHorplusBox left = { 0.05f, 0.70f, 0.27f, 0.94f };
     const HleHorplusBox right = { 0.72f, 0.70f, 0.95f, 0.94f };
     const HleHorplusBox menu_tile = { 0.04f, 0.03f, 0.20f, 0.97f };
@@ -216,6 +221,15 @@ static void test_horplus_overlay_layout(void)
     HT_CHECK(cuts[0] > 0.20f && cuts[0] < 0.75f);
     hle_horplus_triangle(&bands, 0.17f, 0.79f);
     HT_CHECK(!hle_horplus_split(&bands, cuts, anchors));
+
+    const float midtown_composite[3][2] = { { .001f, .001f }, { 4, .001f }, { .001f, 4 } };
+    const float opposite_winding[3][2] = { { .001f, .001f }, { .001f, 4 }, { 4, .001f } };
+    const float clipped_corner[3][2] = { { 0, 0 }, { 4, 0 }, { 0, 1 } };
+    const float degenerate[3][2] = { { 0, 0 }, { 2, 2 }, { 4, 4 } };
+    HT_CHECK(hle_horplus_covers_viewport(midtown_composite));
+    HT_CHECK(hle_horplus_covers_viewport(opposite_winding));
+    HT_CHECK(!hle_horplus_covers_viewport(clipped_corner));
+    HT_CHECK(!hle_horplus_covers_viewport(degenerate));
 }
 
 static void test_horplus_projection_with_vertex_offset(void)
@@ -241,6 +255,45 @@ static void test_horplus_projection_with_vertex_offset(void)
     HT_EQ_INT(mask, 7);
 }
 
+static void test_horplus_projection_with_indexed_constants(void)
+{
+    uint32_t program[][4] = {
+        { 0, 0x01a00200, 0x08000000, 0x00000000 }, /* ARL A0, v1.x */
+        { 0, 0x0046401b, 0x08361800, 0x0f000002 }, /* MUL R0, v0, c[A0 + 50] */
+        { 0, 0x00e0601b, 0x04361800, 0x00001800 }, /* DP4 oPos.w, R0, c[3] */
+        { 0, 0x06000000, 0x000003ff, 0x10180000 }, /* RCC R1.x, R12.w */
+        { 0, 0x0087601b, 0x0400286c, 0x3000c801 }, /* MAD oPos.xy, R0, R1.x, c[59] */
+    };
+    const HleVshKey key = { .in_mask = 3 };
+    unsigned mask = 0;
+    HT_EQ_INT(hle_vsh_perspective_constant(program[0], 5, &key, &mask), 3);
+    HT_EQ_INT(mask, 7);
+
+    /* The vertex-dependent index alone does not prove a 3D position. */
+    program[1][1] = 0x0026401b; /* MOV R0, c[A0 + 50] */
+    program[1][2] = 0x0c000000;
+    HT_EQ_INT(hle_vsh_perspective_constant(program[0], 5, &key, &mask), -1);
+}
+
+static void test_horplus_projection_with_clamped_vertex_offset(void)
+{
+    const uint32_t program[][4] = {
+        { 0, 0x006e2400, 0x1c001554, 0xa8700000 }, /* ADD R7.x, c113.x, -v2.y */
+        { 0, 0x022d201b, 0x080012aa, 0x7f00f824 }, /* MOV R0, v0 */
+        { 0, 0x032d0600, 0x75ff1954, 0xe820884c }, /* MIN R2.x, R7.x, c104.w */
+        { 0, 0x00800a1a, 0x58004868, 0x1e000000 }, /* MAD R0.xyz, v5, R2.x, R0 */
+        { 0, 0x08ec001b, 0x04361800, 0xd0a88800 }, /* DP4 oPos.x, R0, c96 */
+        { 0, 0x00ec201b, 0x04363800, 0x20b04800 }, /* DP4 oPos.y, R0, c97 */
+        { 0, 0x00ec601b, 0x04367800, 0x20b01800 }, /* DP4 oPos.w, R0, c99 */
+        { 0, 0x074e0000, 0x55fe1bff, 0x18580000 }, /* RCC R1.x, R12.w */
+        { 0, 0x0087601a, 0xc400286a, 0xf0b0e801 }, /* MAD oPos.xyz, R12, R1.x, c59 */
+    };
+    const HleVshKey key = { .in_mask = 1u | 1u << 2 | 1u << 5 };
+    unsigned mask = 0;
+    HT_EQ_INT(hle_vsh_perspective_constant(program[0], sizeof(program) / sizeof(*program), &key, &mask), 99);
+    HT_EQ_INT(mask, 7);
+}
+
 int main(void)
 {
     HT_RUN(test_program);
@@ -251,6 +304,8 @@ int main(void)
     HT_RUN(test_overflow);
     HT_RUN(test_horplus_projection);
     HT_RUN(test_horplus_projection_with_vertex_offset);
+    HT_RUN(test_horplus_projection_with_indexed_constants);
+    HT_RUN(test_horplus_projection_with_clamped_vertex_offset);
     HT_RUN(test_horplus_overlay_layout);
     HT_DONE();
 }

@@ -20,6 +20,14 @@ internal class GameGyroscope(
   val available get() = sensor != null
   var mode = GyroscopeMode.OFF
   var sensitivity = 100
+  var racingResponse = false
+    set(value) {
+      if (field == value) return
+      val wasListening = listening
+      setActive(false)
+      field = value
+      if (wasListening) setActive(true)
+    }
   private var listening = false
   private var lastTimestamp = 0L
   private var lastRotation = -1
@@ -29,7 +37,8 @@ internal class GameGyroscope(
     val want = active && mode != GyroscopeMode.OFF && available
     if (listening == want) return
     listening = if (want) {
-      manager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME) == true
+      val samplingPeriod = if (racingResponse) 10_000 else SensorManager.SENSOR_DELAY_GAME
+      manager?.registerListener(this, sensor, samplingPeriod) == true
     } else {
       manager?.unregisterListener(this)
       false
@@ -65,7 +74,7 @@ internal class GameGyroscope(
           steeringAngle = (steeringAngle - z * (elapsed * 1e-9f)).coerceIn(-3.14f, 3.14f)
         }
         lastTimestamp = event.timestamp
-        output(mode, axis(steeringAngle, deadZone = 0.025f, scale = gain / 0.6f), 0f)
+        output(mode, steeringAxis(steeringAngle, gain, racingResponse), 0f)
       }
       GyroscopeMode.AIMING -> {
         val (yaw, pitch) = when (orientation) {
@@ -80,12 +89,21 @@ internal class GameGyroscope(
     }
   }
 
-  private fun axis(value: Float, deadZone: Float, scale: Float): Float =
-    when {
-      value > deadZone -> ((value - deadZone) * scale).coerceAtMost(1f)
-      value < -deadZone -> ((value + deadZone) * scale).coerceAtLeast(-1f)
-      else -> 0f
-    }
-
   override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+  companion object {
+    internal fun steeringAxis(angle: Float, gain: Float, racing: Boolean): Float =
+      if (racing) axis(angle, 0.018f, gain / 0.33f)
+      else axis(angle, 0.025f, gain / 0.6f)
+
+    private fun axis(value: Float, deadZone: Float, scale: Float): Float =
+      when {
+        value > deadZone -> ((value - deadZone) * scale).coerceAtMost(1f)
+        value < -deadZone -> ((value + deadZone) * scale).coerceAtLeast(-1f)
+        else -> 0f
+      }
+
+    fun supported(context: Context): Boolean =
+      context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+  }
 }

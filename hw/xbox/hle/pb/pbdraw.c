@@ -130,6 +130,7 @@ typedef struct PbTex {
     uint32_t pal_hash;
     uint64_t checked;                   /* the epoch it was last checked at */
     uint64_t edge_hash[2];              /* its bytes on its first and last pages, at definition */
+    HleMemWriteStamp writes;
     bool ok;                            /* defined (else it can't be: not again) */
 } PbTex;
 
@@ -153,7 +154,7 @@ static struct {
      * from the depth image (HLE_OP_ZREAD) at each use, or the CPU's bytes
      * when it wrote the memory since (zread) */
     struct {
-        uint32_t id, src, pa, w, h, xfmt;
+        uint32_t id, src, pa, w, h, pitch, xfmt;
         uint64_t edge_hash[2];          /* the memory's bytes on its first and last page */
     } zr[MAX_ZREADS];
     uint64_t zr_uploads;                /* CPU-written zread memory uploaded (debug) */
@@ -194,6 +195,10 @@ static struct {
      * has a frame drawn since the last swap (set at each trap, atomic);
      * flipped_pa, a flip there: the swap that comes is one flipped */
     uint32_t ahead_pa, flipped_pa;
+    /* Recent PCRTC start addresses written by the guest's flip handler.
+     * The guest thread records them and the decoder uses them at swap. */
+    uint32_t scanout_pa[4];
+    unsigned next_scanout_pa;
     uint64_t swap_wseq;                 /* wseq at the last swap */
     uint64_t flipped_presents;
     uint64_t shown;
@@ -1334,6 +1339,47 @@ static void front_stale(const PbObj *o)
 
 static void shown_part(const PbObj *o, uint32_t ax, uint32_t ay, uint32_t *w, uint32_t *h);
 
+static bool scans_out(uint32_t pa)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(g_pd.scanout_pa); i++) {
+        if (pa && __atomic_load_n(&g_pd.scanout_pa[i], __ATOMIC_ACQUIRE) == pa) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Area 51 draws its HUD over the scene in a framebuffer, then rebinds the
+ * scene target before Present. A known framebuffer completed after that
+ * target is the frame to display. */
+static PbObj *frame_after(const PbObj *bound)
+{
+    if (!bound || !g_disp_moded || !g_pd.disp_w || !g_pd.disp_h || scans_out(bound->d.pa)) {
+        return NULL;
+    }
+
+    uint32_t pitch, xfmt;
+    unsigned hz;
+    hle_pb_display_mode_get(&pitch, &xfmt, &hz);
+    PbObj *best = NULL;
+    for (unsigned i = 0; i < g_pd.nobjs; i++) {
+        PbObj *o = &g_pd.objs[i];
+        const HleSurfDesc *d = &o->d;
+        if (o == bound || o->cube || o->tex_view || d->parent || !d->pitch ||
+            o->written <= g_pd.swap_wseq || o->written <= bound->written ||
+            d->w < g_pd.disp_w || d->h < g_pd.disp_h || !scans_out(d->pa)) {
+            continue;
+        }
+        const HleFmtInfo *fi = hle_fmt_info(d->xfmt);
+        if (fi && !(fi->flags & (HLE_FI_DEPTH | HLE_FI_DXT)) &&
+            (!pitch || (d->pitch == pitch && d->xfmt == xfmt)) &&
+            (!best || o->written > best->written)) {
+            best = o;
+        }
+    }
+    return best;
+}
+
 /* FLIP_INCREMENT_WRITE: the frame in the colour target is done; it goes to
  * the display (D3D's vblank handler shows it there too). The display scans
  * out D3D's back buffer, whatever is bound: a target smaller than the
@@ -1361,6 +1407,17 @@ static void swap(void)
             ax = g_pd.frame_aa_x;
             ay = g_pd.frame_aa_y;
         }
+    }
+    PbObj *fb = ax == 1 && ay == 1 ? frame_after(fo) : NULL;
+    if (fb) {
+        static bool s_logged;
+        if (!s_logged) {
+            s_logged = true;
+            hle_log("hakuX-hle-pb", "swap: presenting framebuffer %08x drawn after bound target %08x",
+                    fb->d.pa, fo->d.pa);
+        }
+        id = fb->id;
+        fo = fb;
     }
     /* memory the CPU wrote is the image now: nothing older to fill */
     front_stale(rt_cpu_sync(id) ? NULL : fo);
@@ -1611,8 +1668,23 @@ void hle_pbd_cpu_display(uint32_t pa)
 {
     uint32_t pitch, xfmt, w, h, seq;
     unsigned hz;
-    if (!g_pd.on || g_pd.device) {
-        return;                             /* D3D's: its own frames, flipped */
+    if (!g_pd.on) {
+        return;
+    }
+    if (g_pd.device) {
+        /* PersistDisplay selects a copy of the legal screen with
+         * AvSetDisplayMode. Republic Commando reuses the previous framebuffer
+         * as working memory while the copy is on screen. */
+        const uint32_t id = object_at(pa & 0x0FFFFFFFu);
+        PbObj *o = obj_of(id);
+        const PbObj *shown = obj_of(g_pd.shown_id);
+        if (o && shown && o->d.pa != shown->d.pa) {
+            front_stale(rt_cpu_sync(id) ? NULL : o);
+            present_now(id);
+            hle_log("hakuX-hle-pb", "display mode: presenting framebuffer %08x (%ux%u)",
+                    o->d.pa, o->d.w, o->d.h);
+        }
+        return;
     }
     hle_pb_display_mode_get(&pitch, &xfmt, &hz);
     if (!mode_size(0, &w, &h, &seq)) {
@@ -1738,6 +1810,10 @@ void hle_pb_flipped(uint32_t start)
      * 9-14 ms on, and juddered). The swap that comes is marked flipped, for
      * when no flip follows it (hle_pbd_scanout). */
     const uint32_t pa = start & 0x0FFFFFFFu;
+    if (pa && !scans_out(pa)) {
+        const unsigned i = g_pd.next_scanout_pa++ % ARRAY_SIZE(g_pd.scanout_pa);
+        __atomic_store_n(&g_pd.scanout_pa[i], pa, __ATOMIC_RELEASE);
+    }
     if (pa && __atomic_load_n(&g_pd.ahead_pa, __ATOMIC_ACQUIRE) == pa) {
         __atomic_store_n(&g_pd.flipped_pa, pa, __ATOMIC_RELEASE);
     }
@@ -2288,10 +2364,15 @@ static void tex_evict(void)
  * L16, the words' upper halves its depth's top 16 bits, into the alpha its
  * sky dome blends in by (DST_ALPHA); read from memory the GPU never wrote,
  * the alpha stayed 0 and the sky was the clear colour. */
-static uint32_t zread(uint32_t pa, uint32_t w, uint32_t h, const uint8_t map[4], uint32_t xfmt)
+static uint32_t zread(uint32_t pa, uint32_t w, uint32_t h, uint32_t pitch, const uint8_t map[4], uint32_t xfmt)
 {
     const bool halves = map[0] == HLE_ZREAD_HALVES;
-    const uint32_t bpp = halves ? 2 : 4;
+    const uint32_t row_bytes = w * (halves ? 2u : 4u);
+    pitch = MAX(pitch, row_bytes);
+    /* hle_res_upload stages full rows, including their padding. */
+    if (!w || !h || (uint64_t)pa + (uint64_t)pitch * h > hle_ram_size()) {
+        return 0;
+    }
     const PbObj *src = NULL;
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         const PbObj *o = &g_pd.objs[i];
@@ -2326,7 +2407,7 @@ static uint32_t zread(uint32_t pa, uint32_t w, uint32_t h, const uint8_t map[4],
     }
     unsigned i = 0;
     while (i < g_pd.nzr && !(g_pd.zr[i].pa == pa && g_pd.zr[i].w == w && g_pd.zr[i].h == h &&
-                             g_pd.zr[i].xfmt == xfmt)) {
+                             g_pd.zr[i].pitch == pitch && g_pd.zr[i].xfmt == xfmt)) {
         i++;
     }
     const bool fresh = i == g_pd.nzr;
@@ -2344,26 +2425,28 @@ static uint32_t zread(uint32_t pa, uint32_t w, uint32_t h, const uint8_t map[4],
         g_pd.zr[i].pa = pa;
         g_pd.zr[i].w = w;
         g_pd.zr[i].h = h;
+        g_pd.zr[i].pitch = pitch;
         g_pd.zr[i].xfmt = xfmt;
         HleCmdObj *c = begin(HLE_OP_OBJ_CREATE, sizeof(*c));
         memset(c, 0, sizeof(*c));
         c->s = (HleSurfDesc){ .id = g_pd.zr[i].id, .xfmt = halves ? xfmt : HLE_XFMT_LIN_A8R8G8B8,
-                              .w = w, .h = h, .pa = pa, .pitch = w * bpp, .levels = 1, .faces = 1 };
+                              .w = w, .h = h, .pa = pa, .pitch = pitch, .levels = 1, .faces = 1 };
         hle_fe_commit();
-        hle_log("hakuX-hle-pb", "texture %08x (%ux%u) reads depth target %u", pa, w, h, src->id);
+        hle_log("hakuX-hle-pb", "texture %08x (%ux%u pitch %u) reads depth target %u", pa, w, h, pitch, src->id);
     }
     /* What the CPU wrote into the memory since is the memory's now: its rows
      * go into the texture's image, and the back end converts the depth image
      * again only once the depth buffer is written after them (cmd_zread).
      * Splinter Cell Chaos Theory draws its boot and loading pictures from its
      * depth buffer's memory, written on the CPU: converted from the cleared
-     * depth image instead, they were 0xFFFFFF00, a yellow screen) */
+     * depth image instead, they were 0xFFFFFF00, a yellow screen). Max Payne 2's
+     * widescreen videos use padded rows in the same memory. */
     {
-        const uint32_t len = w * bpp * h;
+        const uint32_t len = pitch * (h - 1) + row_bytes;
         if (fresh ? hle_mem_written(pa, len) : span_written(pa, len, g_pd.zr[i].edge_hash)) {
             const HleRect r = { 0, 0, (int32_t)w, (int32_t)h };
             const int32_t pt[1][2] = { { 0, 0 } };
-            hle_res_upload(g_pd.zr[i].id, pa, w * bpp, 1, &r, pt);
+            hle_res_upload(g_pd.zr[i].id, pa, pitch, 1, &r, pt);
             if (g_pd.zr_uploads++ < 8) {
                 hle_log("hakuX-hle-pb", "texture %08x over depth target %u: the CPU's writes (%ux%u, "
                         "first 8 logged)", pa, src->id, w, h);
@@ -2399,9 +2482,10 @@ static uint64_t span_hash(uint32_t pa, uint32_t len)
     return m ? XXH3_64bits(m, len) : 0;
 }
 
-static void tex_edges_set(PbTex *t)
+static void tex_snapshot(PbTex *t)
 {
     const uint32_t lo = t->pa, hi = lo + t->bytes, p0 = lo & ~4095u, pl = (hi - 1) & ~4095u;
+    t->writes = hle_mem_write_stamp(lo, t->bytes);
     t->edge_hash[0] = span_hash(lo, MIN(hi, p0 + 4096) - lo);
     t->edge_hash[1] = pl != p0 ? span_hash(pl, hi - pl) : 0;
 }
@@ -2411,16 +2495,33 @@ static bool edge_dirty(uint32_t page)
     return hle_host_mem_dirty((uint32_t)(hle_ram_addr_base() + page));
 }
 
-static bool tex_written(const PbTex *t)
+static bool tex_written(PbTex *t)
 {
     if (!t->bytes) {
         return false;
     }
     const uint32_t lo = t->pa, hi = lo + t->bytes, p0 = lo & ~4095u, pl = (hi - 1) & ~4095u;
     const bool mid = pl > p0 + 4096 && hle_mem_written(p0 + 4096, pl - p0 - 4096);
-    const bool first = edge_dirty(p0) && span_hash(lo, MIN(hi, p0 + 4096) - lo) != t->edge_hash[0];
-    const bool last = pl != p0 && edge_dirty(pl) && span_hash(pl, hi - pl) != t->edge_hash[1];
-    return mid || first || last;
+    /* Another resource can consume the dirty bits. Keep each texture's
+     * own snapshot of the write counts. Hash just the bytes on shared pages. */
+    const bool edge0 = edge_dirty(p0), edgel = pl != p0 && edge_dirty(pl);
+    const HleMemWriteStamp writes = hle_mem_write_stamp(lo, t->bytes);
+    const bool first = (edge0 || writes.first != t->writes.first) &&
+                       span_hash(lo, MIN(hi, p0 + 4096) - lo) != t->edge_hash[0];
+    const bool last = pl != p0 && (edgel || writes.last != t->writes.last) &&
+                      span_hash(pl, hi - pl) != t->edge_hash[1];
+    if (mid || writes.middle != t->writes.middle || first || last) {
+        if (!mid && !edge0 && !edgel) {
+            static unsigned logged;
+            if (logged < 8) {
+                logged++;
+                hle_log("hakuX-hle-pb", "texture %08x+%u changed after dirty bits were consumed", lo, t->bytes);
+            }
+        }
+        return true;
+    }
+    t->writes = writes;
+    return false;
 }
 
 /* Palettes hashed, by address (direct-mapped), their bytes kept for the
@@ -2545,8 +2646,8 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
                (MAX(pitch, 64u) / 64 - 1) << HLE_SIZE_PITCH_SHIFT;
         static const uint8_t k_halves[4] = { HLE_ZREAD_HALVES, 0, 0, 0 };
         uint8_t map[4];
-        uint32_t zid = hle_res_zread_map(code, map) ? zread(pa, rect >> 16, rect & 0xFFFF, map, code) :
-                       code == HLE_XFMT_LIN_L16 ? zread(pa, rect >> 16, rect & 0xFFFF, k_halves, code) : 0;
+        uint32_t zid = hle_res_zread_map(code, map) ? zread(pa, rect >> 16, rect & 0xFFFF, pitch, map, code) :
+                       code == HLE_XFMT_LIN_L16 ? zread(pa, rect >> 16, rect & 0xFFFF, pitch, k_halves, code) : 0;
         if (zid) {
             return zid;
         }
@@ -2675,15 +2776,21 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
     }
     if (redefine) {
         const uint32_t h5[5] = { HLE_COMMON_TYPE_TEXTURE | 1, off, 0, fmt, size };
-        uint32_t bytes = 0;
-        t->ok = hle_draw_tex_define(t->id, h5, pal, npal, &bytes) != 0;
+        HleResDesc desc;
+        HleResInfo info;
+        t->ok = hle_draw_tex_desc(h5, &desc, &info) && info.bytes && hle_pa_ptr(pa, info.bytes);
         t->pa = pa;
-        t->bytes = bytes;
+        t->bytes = t->ok ? info.bytes : 0;
         t->pal_hash = pal_hash;
         if (t->ok) {
-            hle_mem_written(pa, bytes);             /* clean from this definition on */
-            tex_edges_set(t);
-            mem_supersedes(pa, bytes);
+            /* Arm writes and snapshot before copying. A CPU write during
+             * the upload must still invalidate this texture at its next use. */
+            hle_mem_written(pa, t->bytes);
+            tex_snapshot(t);
+            t->ok = hle_draw_tex_define(t->id, h5, &desc, &info, pal, npal);
+        }
+        if (t->ok) {
+            mem_supersedes(pa, t->bytes);
             g_pd.tex_defs++;
         }
     }

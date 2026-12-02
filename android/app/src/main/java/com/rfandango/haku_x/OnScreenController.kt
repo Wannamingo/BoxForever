@@ -15,9 +15,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import androidx.annotation.RequiresApi
+import com.rfandango.haku_x.data.TouchControlProfile
+import com.rfandango.haku_x.data.RacingSteering
+import com.rfandango.haku_x.input.SwipeLook
 import com.rfandango.haku_x.overlay.ControlId
 import com.rfandango.haku_x.overlay.ControlKind
 import com.rfandango.haku_x.overlay.ControlPainter
+import com.rfandango.haku_x.overlay.RacingControlPainter
 import com.rfandango.haku_x.overlay.ControlSpec
 import com.rfandango.haku_x.overlay.OverlayLayout
 import com.rfandango.haku_x.overlay.OverlayStore
@@ -42,6 +46,8 @@ class OnScreenController @JvmOverloads constructor(
   context: Context,
   attrs: AttributeSet? = null,
   defStyleAttr: Int = 0,
+  private var profile: TouchControlProfile = TouchControlProfile.CLASSIC,
+  private var racingSteering: RacingSteering = RacingSteering.WHEEL,
 ) : View(context, attrs, defStyleAttr) {
 
   enum class Button {
@@ -80,6 +86,7 @@ class OnScreenController @JvmOverloads constructor(
 
   private var listener: ControllerListener? = null
   private val painter = ControlPainter()
+  private val racingPainter by lazy { RacingControlPainter(context) }
   private var layout: OverlayLayout? = null
   private var defaults: OverlayLayout? = null
   private val density = resources.displayMetrics.density
@@ -92,6 +99,12 @@ class OnScreenController @JvmOverloads constructor(
   private var dpadBits = 0
   private var menuPointer = -1
   private var menuPressed = false
+  private var lookPointer = -1
+  private var aimPointer = -1
+  private val swipeLook = SwipeLook { x, y -> listener?.onStickMoved(Stick.RIGHT, x, y) }
+  private val idleLook = Runnable(swipeLook::idle)
+  private val shooterActive get() = profile == TouchControlProfile.SHOOTER && !minimal
+  private val racing get() = profile == TouchControlProfile.RACING
 
   /** Only enabled utility controls remain when the user hides the game controls. */
   var minimal = false
@@ -119,7 +132,10 @@ class OnScreenController @JvmOverloads constructor(
   private val swipeUp = SwipeUpGestureRecognizer(
     minDistancePx = { max(height * 0.14f, touchSlop * 8f) },
     touchSlopPx = { touchSlop },
-    canStartAt = { x, y -> y >= height * 0.35f && hit(x, y) == null },
+    canStartAt = { x, y ->
+      val menuRegion = if (shooterActive) x < width / 2f && y >= height * 0.75f else y >= height * 0.35f
+      menuRegion && hit(x, y) == null
+    },
     onTriggered = {
       releaseAll()
       onMenuButtonTapped?.invoke()
@@ -166,8 +182,9 @@ class OnScreenController @JvmOverloads constructor(
     if (w == 0 || h == 0) return
     val current = layout
     if (current == null || oldw == 0 || oldh == 0) {
-      layout = OverlayStore.load(context, w.toFloat(), h.toFloat())
+      layout = OverlayStore.load(context, w.toFloat(), h.toFloat(), profile)
     } else {
+      if (profile != TouchControlProfile.CLASSIC) releaseAll()
       // Keep (unsaved) edits through a size change: everything scales with the view.
       val sx = w.toFloat() / oldw
       val sy = h.toFloat() / oldh
@@ -178,7 +195,7 @@ class OnScreenController @JvmOverloads constructor(
         s.radius *= sy
       }
     }
-    defaults = OverlayStore.defaults(w.toFloat(), h.toFloat())
+    defaults = OverlayStore.defaults(w.toFloat(), h.toFloat(), profile)
     if (editing) layout?.let { editSession.begin(it) }
     onLayoutChanged?.invoke()
   }
@@ -286,6 +303,10 @@ class OnScreenController @JvmOverloads constructor(
   }
 
   private fun drawControl(canvas: Canvas, s: ControlSpec) {
+    if (racing) {
+      val state = look(s)
+      if (racingPainter.draw(canvas, s, state.pressed, stickPos[0].x, racingSteering, dpadBits)) return
+    }
     when (s.id.kind) {
       ControlKind.STICK -> {
         val i = stickIndex(s.id)
@@ -350,7 +371,14 @@ class OnScreenController @JvmOverloads constructor(
     editPaint.textAlign = Paint.Align.CENTER
     editPaint.color = Color.WHITE
     editPaint.setShadowLayer(3f * density, 0f, 1f * density, Color.BLACK)
-    val name = if (s.id == ControlId.VISIBILITY) context.getString(R.string.overlay_control_visibility) else s.id.title
+    val name = when {
+      s.id == ControlId.VISIBILITY -> context.getString(R.string.overlay_control_visibility)
+      racing && s.id == ControlId.LEFT_STICK ->
+        context.getString(if (racingSteering == RacingSteering.ARROWS) R.string.game_racing_arrows else R.string.game_racing_wheel)
+      racing && s.id == ControlId.LEFT_TRIGGER -> context.getString(R.string.game_racing_brake)
+      racing && s.id == ControlId.RIGHT_TRIGGER -> context.getString(R.string.game_racing_accelerate)
+      else -> s.id.title
+    }
     val title = if (s.visible) name else "$name (hidden)"
     val ty = if (box.top - 8f * density > 20f * density) box.top - 8f * density else box.bottom + 22f * density
     canvas.drawText(title, s.cx, ty, editPaint)
@@ -408,19 +436,23 @@ class OnScreenController @JvmOverloads constructor(
     if (swipeUp.onTouchEvent(event)) {
       return
     }
+    if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+      releaseAll()
+      return
+    }
     val index = event.actionIndex
     val pointer = event.getPointerId(index)
     when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(event.getX(index), event.getY(index), pointer)
+      MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
+        down(event.getX(index), event.getY(index), pointer, event.eventTime)
       MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-        move(event.getX(i), event.getY(i), event.getPointerId(i))
+        move(event.getX(i), event.getY(i), event.getPointerId(i), event.eventTime)
       }
       MotionEvent.ACTION_POINTER_UP -> up(pointer, event.getX(index), event.getY(index))
       MotionEvent.ACTION_UP -> {
         up(pointer, event.getX(index), event.getY(index))
         releaseAll() // the last finger: nothing can still be held
       }
-      MotionEvent.ACTION_CANCEL -> releaseAll()
     }
   }
 
@@ -431,8 +463,8 @@ class OnScreenController @JvmOverloads constructor(
     var bestScore = Float.MAX_VALUE
     for (s in l.controls.values) {
       if (off(s)) continue
-      val reach = s.radius * ControlPainter.reach(s.id.kind)
-      val score = hypot(x - s.cx, y - s.cy) / reach
+      val score = if (racing) RacingControlPainter.hitScore(s, x, y, racingSteering)
+        else hypot(x - s.cx, y - s.cy) / (s.radius * ControlPainter.reach(s.id.kind))
       if (score <= 1f && score < bestScore) {
         best = s.id
         bestScore = score
@@ -441,8 +473,15 @@ class OnScreenController @JvmOverloads constructor(
     return best
   }
 
-  private fun down(x: Float, y: Float, pointer: Int) {
-    val id = hit(x, y) ?: return
+  private fun down(x: Float, y: Float, pointer: Int, time: Long) {
+    val id = hit(x, y)
+    if (id == null) {
+      if (shooterActive && x >= width / 2f && lookPointer == -1 && stickPointer[1] == -1) {
+        lookPointer = pointer
+        beginLook(pointer, x, y, time)
+      }
+      return
+    }
     when (id.kind) {
       ControlKind.MENU -> if (menuPointer == -1) {
         menuPointer = pointer
@@ -450,7 +489,7 @@ class OnScreenController @JvmOverloads constructor(
       }
       ControlKind.STICK -> {
         val i = stickIndex(id)
-        if (stickPointer[i] == -1) {
+        if (stickPointer[i] == -1 && (i == 0 || aimPointer == -1)) {
           stickPointer[i] = pointer
           moveStick(i, x, y)
         }
@@ -459,12 +498,21 @@ class OnScreenController @JvmOverloads constructor(
         dpadPointer = pointer
         moveDpad(x, y)
       }
-      else -> if (id !in held) press(id, pointer)
+      else -> if (id !in held) {
+        press(id, pointer)
+        if (shooterActive && id == ControlId.RIGHT_TRIGGER && lookPointer == -1 && stickPointer[1] == -1) {
+          beginLook(pointer, x, y, time)
+        }
+      }
     }
   }
 
-  private fun move(x: Float, y: Float, pointer: Int) {
+  private fun move(x: Float, y: Float, pointer: Int, time: Long) {
     val l = layout ?: return
+    if (pointer == lookPointer) {
+      moveLook(pointer, x, y, time)
+      return
+    }
     if (pointer == menuPointer) {
       val s = l[ControlId.MENU]
       menuPressed = hypot(x - s.cx, y - s.cy) <= s.radius * ControlPainter.reach(ControlKind.MENU)
@@ -481,6 +529,11 @@ class OnScreenController @JvmOverloads constructor(
       return
     }
     val id = held.entries.firstOrNull { it.value == pointer }?.key ?: return
+    if (shooterActive && id == ControlId.RIGHT_TRIGGER) {
+      if (lookPointer == -1 && stickPointer[1] == -1) moveLook(pointer, x, y, time)
+      return // Keep firing until this finger lifts, even after it leaves the button.
+    }
+    if (racing && id.kind == ControlKind.TRIGGER) return
     val s = l[id]
     if (hypot(x - s.cx, y - s.cy) <= s.radius * ControlPainter.reach(id.kind)) {
       return
@@ -489,6 +542,7 @@ class OnScreenController @JvmOverloads constructor(
     release(id)
     if (id.kind == ControlKind.QUICK_STATE || id.kind == ControlKind.VISIBILITY) return
     val next = hit(x, y) ?: return
+    if ((shooterActive && next == ControlId.RIGHT_TRIGGER) || (racing && next.kind == ControlKind.TRIGGER)) return
     if (next.kind != ControlKind.STICK && next.kind != ControlKind.DPAD && next.kind != ControlKind.MENU &&
       next.kind != ControlKind.QUICK_STATE && next.kind != ControlKind.VISIBILITY && next !in held
     ) {
@@ -497,6 +551,8 @@ class OnScreenController @JvmOverloads constructor(
   }
 
   private fun up(pointer: Int, x: Float, y: Float) {
+    if (pointer == lookPointer) lookPointer = -1
+    if (pointer == aimPointer) releaseLook()
     if (pointer == menuPointer) {
       if (menuPressed) {
         onMenuButtonTapped?.invoke()
@@ -525,6 +581,8 @@ class OnScreenController @JvmOverloads constructor(
 
   private fun releaseAll() {
     swipeUp.reset()
+    lookPointer = -1
+    releaseLook()
     menuPressed = false
     menuPointer = -1
     for (i in 0..1) {
@@ -535,9 +593,50 @@ class OnScreenController @JvmOverloads constructor(
     held.keys.toList().forEach(::release)
   }
 
+  private fun beginLook(pointer: Int, x: Float, y: Float, time: Long) {
+    removeCallbacks(idleLook)
+    aimPointer = pointer
+    swipeLook.begin(x, y, time)
+  }
+
+  private fun moveLook(pointer: Int, x: Float, y: Float, time: Long) {
+    if (aimPointer != pointer) {
+      beginLook(pointer, x, y, time)
+    } else if (swipeLook.move(x, y, time, height)) {
+      removeCallbacks(idleLook)
+      postDelayed(idleLook, 36L)
+    }
+  }
+
+  private fun releaseLook() {
+    removeCallbacks(idleLook)
+    aimPointer = -1
+    swipeLook.idle()
+  }
+
   fun resetAllInputs() {
     releaseAll()
     invalidate()
+  }
+
+  internal fun setTouchProfile(next: TouchControlProfile) {
+    if (profile == next) return
+    resetAllInputs()
+    profile = next
+    looks.clear()
+    if (width > 0 && height > 0) {
+      defaults = OverlayStore.defaults(width.toFloat(), height.toFloat(), profile)
+      reloadLayout()
+    }
+  }
+
+  internal fun setRacingSteering(mode: RacingSteering) {
+    if (racingSteering == mode) return
+    racingSteering = mode
+    if (racing) {
+      looks.remove(ControlId.LEFT_STICK)
+      resetAllInputs()
+    }
   }
 
   override fun onDetachedFromWindow() {
@@ -573,16 +672,27 @@ class OnScreenController @JvmOverloads constructor(
 
   private fun moveStick(i: Int, x: Float, y: Float) {
     val s = layout?.get(if (i == 0) ControlId.LEFT_STICK else ControlId.RIGHT_STICK) ?: return
-    var dx = (x - s.cx) / s.radius
-    var dy = (y - s.cy) / s.radius
-    val m = hypot(dx, dy)
-    if (m > 1f) {
-      dx /= m
-      dy /= m
-    }
-    if (m < STICK_DEAD_ZONE) {
-      dx = 0f
+    val radius = if (i == 0 && racing && racingSteering == RacingSteering.WHEEL)
+      s.radius * RacingControlPainter.WHEEL_RADIUS else s.radius
+    var dx = (x - s.cx) / radius
+    var dy = (y - s.cy) / radius
+    if (i == 0 && racing && racingSteering == RacingSteering.ARROWS) {
+      dx = when {
+        dx < -STICK_DEAD_ZONE -> -1f
+        dx > STICK_DEAD_ZONE -> 1f
+        else -> 0f
+      }
       dy = 0f
+    } else {
+      val m = hypot(dx, dy)
+      if (m > 1f) {
+        dx /= m
+        dy /= m
+      }
+      if (m < STICK_DEAD_ZONE) {
+        dx = 0f
+        dy = 0f
+      }
     }
     stickPos[i].set(dx, dy)
     listener?.onStickMoved(if (i == 0) Stick.LEFT else Stick.RIGHT, dx, dy)
@@ -861,15 +971,15 @@ class OnScreenController @JvmOverloads constructor(
   /** Keeps the layout for the next game and the next edit. */
   fun saveLayout(): Boolean {
     val l = layout ?: return false
-    if (!editing) return OverlayStore.save(context, l, width.toFloat(), height.toFloat())
+    if (!editing) return OverlayStore.save(context, l, width.toFloat(), height.toFloat(), profile)
     editSession.begin(l)
-    return editSession.save { OverlayStore.save(context, l, width.toFloat(), height.toFloat()) }
+    return editSession.save { OverlayStore.save(context, l, width.toFloat(), height.toFloat(), profile) }
   }
 
   /** The default layout (kept once saved). */
   fun resetLayout() {
     if (width == 0 || height == 0) return
-    layout = OverlayStore.defaults(width.toFloat(), height.toFloat())
+    layout = OverlayStore.defaults(width.toFloat(), height.toFloat(), profile)
     select(null)
     onLayoutChanged?.invoke()
     invalidate()
@@ -878,7 +988,7 @@ class OnScreenController @JvmOverloads constructor(
   /** Drops unsaved edits. */
   fun reloadLayout() {
     if (width == 0 || height == 0) return
-    layout = editSession.cancel() ?: OverlayStore.load(context, width.toFloat(), height.toFloat())
+    layout = editSession.cancel() ?: OverlayStore.load(context, width.toFloat(), height.toFloat(), profile)
     select(null)
     onLayoutChanged?.invoke()
     invalidate()

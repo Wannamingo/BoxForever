@@ -111,9 +111,30 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   if (transfer && disc != null) GameTransferDialog(game, disc) { transfer = false }
   if (media) GameMediaDialog(key) { media = false }
   var coverRevision by remember { mutableIntStateOf(0) }
+  var changingCover by remember { mutableStateOf(false) }
   val cover = rememberGameCover(game, disc, presentation, coverRevision)
   var resumeRevision by remember { mutableIntStateOf(0) }
   LifecycleResumeEffect(Unit) { resumeRevision++; onPauseOrDispose {} }
+  val overrides = remember(key) { GameOverrides(context, key) }
+  var touchProfile by remember(key, resumeRevision) {
+    mutableStateOf(TouchControlProfile.forGame(key, overrides[GameSetting.TOUCH_PROFILE]))
+  }
+  var racingGyro by remember(key, resumeRevision) { mutableStateOf(overrides.racingGyro) }
+  var racingSteering by remember(key, resumeRevision) { mutableStateOf(overrides.racingSteering) }
+  var choosingTouchProfile by remember(key) { mutableStateOf(false) }
+  if (choosingTouchProfile) TouchProfileDialog(
+    game = key,
+    current = touchProfile,
+    onPick = { profile ->
+      if (overrides.saveTouchProfile(profile)) {
+        touchProfile = profile
+        choosingTouchProfile = false
+      } else {
+        Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
+      }
+    },
+    onDismiss = { choosingTouchProfile = false },
+  )
   val canLoad = remember(store, cloudRevision, archiveRevision, resumeRevision) { store.saved().isNotEmpty() }
   val id = disc?.takeIf { it.titleId != 0L }?.titleIdText
   var dlc by remember { mutableStateOf(false) }
@@ -151,8 +172,10 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   }
   val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) scope.launch {
+      changingCover = true
       val result = withContext(Dispatchers.IO) { runCatching { presentation.importCover(game, disc, uri) } }
       if (result.isSuccess) coverRevision++ else Toast.makeText(context, R.string.ui_library_cover_error, Toast.LENGTH_LONG).show()
+      changingCover = false
     }
   }
   SubScreen(title = stringResource(R.string.game_details_title), subtitle = game.title, onBack = onBack, snackbar = snackbar) { padding ->
@@ -177,6 +200,18 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
         groups.collections.filter { member in it.titles }.joinToString { it.name }.ifBlank { null }, null) { collections = true }
       ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) { launch = true }
       ActionItem(stringResource(R.string.library_menu_settings), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings) { onSettings(game, disc) }
+      ActionItem(stringResource(R.string.settings_section_controls), stringResource(touchProfile.labelRes), null,
+        enabled = !loading || disc != null) { choosingTouchProfile = true }
+      if (touchProfile == TouchControlProfile.RACING) {
+        RacingSteeringAction(racingSteering) { mode ->
+          if (overrides.saveRacingSteering(mode)) racingSteering = mode
+          else Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
+        }
+        RacingGyroAction(racingGyro) { enabled ->
+          if (overrides.saveRacingGyro(enabled)) racingGyro = enabled
+          else Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
+        }
+      }
       ActionItem(stringResource(R.string.library_menu_mods), stringResource(R.string.game_details_mods_desc), Icons.Filled.Star, enabled = id != null) {
         disc?.let { onMods(game, it) }
       }
@@ -209,8 +244,17 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       ActionItem(stringResource(R.string.game_data_import), stringResource(R.string.game_data_import_desc), null,
         enabled = id != null && !busy) { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
       Section(stringResource(R.string.game_details_library))
-      if ((!loading || disc != null) && cover?.automatic == false) {
-        ActionItem(stringResource(R.string.ui_library_set_cover), null, null) { pickCover.launch(arrayOf("image/*")) }
+      ActionItem(stringResource(R.string.ui_library_set_cover), null, null,
+        enabled = (!loading || disc != null) && !changingCover) { pickCover.launch(arrayOf("image/*")) }
+      if (cover?.custom == true) ActionItem(stringResource(R.string.ui_library_remove_cover), null, null,
+        enabled = !changingCover) {
+        scope.launch {
+          changingCover = true
+          val result = withContext(Dispatchers.IO) { runCatching { presentation.clearCustomCover(game, disc) } }
+          coverRevision++
+          if (result.isFailure) Toast.makeText(context, R.string.ui_library_cover_restore_error, Toast.LENGTH_LONG).show()
+          changingCover = false
+        }
       }
       ActionItem(stringResource(R.string.ux_media), null, null) { media = true }
       ActionItem(stringResource(R.string.problem_report_title), null, null, enabled = !preparingReport) {
@@ -237,9 +281,6 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
           }
           message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         }
-      }
-      if (cover?.automatic == false && cover.bitmap != null) ActionItem(stringResource(R.string.ui_library_remove_cover), null, null) {
-        scope.launch { withContext(Dispatchers.IO) { presentation.clearCustomCover(game, disc) }; coverRevision++ }
       }
       if (disc?.isFullDump == true && game.kind == GameKind.IMAGE) {
         ActionItem(stringResource(R.string.library_menu_convert), null, Icons.Filled.Build) { onConvert(game) }
