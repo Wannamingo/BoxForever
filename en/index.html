@@ -45,12 +45,12 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-layout">
         <div class="hero-copy">
-          <p class="release-label"><span>Original Xbox emulator</span><span>v3.1.0</span></p>
+          <p class="release-label"><span>Original Xbox emulator</span><span>v3.1.1</span></p>
           <h1 id="hero-title">Original Xbox.<br><em>On Android.</em></h1>
           <p class="hero-lede">Play your collection on your phone or handheld. BoxForever runs disc images from microSD and saves settings for each game.</p>
           <div class="hero-actions">
-            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk">Download APK</a>
-            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0">What's new</a>
+            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk">Download APK</a>
+            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1">What's new</a>
           </div>
         </div>
         <figure class="cover">
@@ -78,7 +78,7 @@
             <div class="gallery-items" aria-label="BoxForever screens">
             <button class="gallery-option" type="button" id="library-tab" data-show="library-panel" aria-controls="library-panel">
               <span class="option-title">Library</span>
-              <span class="option-description">Browse two game box carousels or a rotating title list with descriptions. Available covers download automatically, and Recently Played can be hidden.</span>
+              <span class="option-description">Two cover carousels and a scrolling title wheel. Mark favorites, create collections, and assign your own cover to any game.</span>
             </button>
             <button class="gallery-option" type="button" id="pause-tab" data-show="pause-panel" aria-controls="pause-panel">
               <span class="option-title">Pause menu</span>
@@ -86,7 +86,7 @@
             </button>
             <button class="gallery-option" type="button" id="touch-tab" data-show="touch-panel" aria-controls="touch-panel">
               <span class="option-title">Controls</span>
-              <span class="option-description">Play with a controller or touch controls. Use gyro controls and a touch light gun in compatible games.</span>
+              <span class="option-description">Choose a touch profile on the game page. Halo 2 has a Shooter profile and Burnout 3 has a Racing profile.</span>
             </button>
             </div>
             <a class="editorial-link" href="https://github.com/Wannamingo/BoxForever/blob/master/docs/GAME_DETAILS.md">Settings and game data</a>
@@ -106,8 +106,12 @@
               <p>Internal resolution scale from 0.5× to 4× in 0.25× steps. Choose the Vulkan driver and FPS limit for each game.</p>
               <p>Aspect ratios <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 20:9 · 21:9</span>. Hor+ expands the view at 20:9 without stretching.</p>
             </li>
-            <li><h4>Save at any moment</h4><p>Rename, protect, and share save states. Cloud slot 1 supports Google Drive and Yandex Disk.</p></li>
-            <li><h4>Play your way</h4><p>Use a controller or customize the on-screen buttons. Gyro controls and a touch light gun are available in compatible games.</p></li>
+            <li><h4>Save at any moment</h4><p>Rename, protect, and share save states. Compare cloud slot 1 versions on Google Drive and Yandex Disk by date, device, and preview. Restore a cloud copy to a free slot.</p></li>
+            <li id="controls"><h4>Play your way</h4><p>Use a controller or customize the on-screen buttons. Gyro controls and a touch light gun are available in compatible games.</p>
+              <p><strong>Halo 2 · Shooter.</strong> Swipe to look around, aim, and fire with the same finger.</p>
+              <p><strong>Burnout 3 · Racing.</strong> Use a wheel or arrows on the left and gas and brake on the right. Gyroscope steering is optional.</p>
+              <p>Choose a layout in <strong>Game details → Controls</strong>. From pause, use it for the rest of the session or remember it for that game.</p>
+            </li>
             <li><h4>Clips with game audio</h4><p>Choose a replay length from 20 seconds to 3 minutes and save it as a 720p/30 MP4. Requires Android 10 or later and hardware H.264 encoding.</p></li>
             <li><h4>Mods and offline cheats</h4><p>Use built-in ETM trainers, import XBTF, and choose which mod or translation supplies each conflicting file.</p><p>From game details, transfer saves and settings, create Android shortcuts, install DLC, apply xdelta patches, and add HD texture packs.</p></li>
           </ul>
@@ -175,14 +179,14 @@
     <section class="wrap section installation" id="install" aria-labelledby="install-title">
       <div class="download-panel">
         <img class="download-logo" src="../assets/boxforever.png" width="54" height="54" alt="">
-        <h2>BoxForever<br>3.1.0</h2>
-        <p>Signed APK · 26.5 MB</p>
-        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk">Download APK</a>
+        <h2>BoxForever<br>3.1.1</h2>
+        <p>Signed APK · 26.9 MB</p>
+        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk">Download APK</a>
       </div>
       <div class="setup">
         <h2 id="install-title">Getting started</h2>
         <ol>
-          <li><strong>Install the APK.</strong> The APK upgrades 3.0.0 and keeps its data. If upgrading from the public 2.0.0 release, keep the old app until you have transferred and checked your game data.</li>
+          <li><strong>Install the APK.</strong> Version 3.1.1 upgrades 3.1.0 and keeps your data. If upgrading from the public 2.0.0 release, keep the old app until you have transferred and checked your game data.</li>
           <li><strong>Add your games.</strong> Choose a folder with your disc images or with <code>default.xbe</code>.</li>
           <li><strong>Launch a game.</strong> If needed, set the driver and resolution in the game's profile.</li>
         </ol>
@@ -195,13 +199,13 @@
 
     <section class="wrap section setup" id="migration" aria-labelledby="migration-title">
       <h2 id="migration-title">Transfer data from 2.0.0</h2>
-      <p>BoxForever uses a new Android app ID starting with 3.0.0. Versions 3.0.0 and 3.1.0 install alongside 2.0.0 and use separate storage.</p>
+      <p>BoxForever uses a new Android app ID starting with 3.0.0. Versions 3.0.0 and later install alongside 2.0.0 and use separate storage.</p>
       <ol>
         <li><strong>Keep 2.0.0 installed until you verify the transfer.</strong> Exit any running game and return to the library. Save the ZIP and JSON to Downloads or your microSD card so the new app can open them.</li>
         <li><strong>Back up Xbox data.</strong> In 2.0.0, go to <strong>Settings → Xbox system → Xbox hard disk → Back up everything</strong>. Keep <strong>Savestates</strong> checked to transfer emulator slots. You can skip Cache drives. Save the ZIP and wait for “Backup made”.</li>
         <li><strong>Export settings.</strong> In 2.0.0, go to <strong>Settings → Application → Back up all settings → Export all settings</strong>. The JSON carries global and per-game settings, touch controls, controller mappings, hotkeys and HUD settings.</li>
         <li><strong>Add your game folders again.</strong> In the new app, switch to All settings if the Basics screen is open. Go to <strong>Games and data → Add a games folder</strong> and grant access to the same folders. If you only need your library, this step is enough.</li>
-        <li><strong>Restore the ZIP and JSON.</strong> Open the ZIP via <strong>Xbox system → Xbox hard disk → Restore a backup</strong> and the JSON via <strong>Application → Back up all settings → Import all settings</strong>. The ZIP replaces the new app’s virtual Xbox disk and its emulator slots if the ZIP contains savestates. The JSON replaces the corresponding settings. Back up any progress or settings already in the new app first.</li>
+        <li><strong>Open the migration wizard.</strong> In 3.1.1, go to <strong>Settings → Games and data → Migrate from an older version</strong> and open the ZIP and JSON. Review their contents and choose what to transfer. The wizard can make a backup and suggests a free slot if the original is occupied.</li>
         <li><strong>Verify the transfer.</strong> Launch the same edition of the game and load a save from its own menu. If you transferred savestates, check a slot and your per-game settings. Re-import custom GPU drivers from their original ZIP files if needed. Keep the old app and backups until you have checked your progress.</li>
       </ol>
       <details><summary>How do I transfer in-game saves for just one game?</summary><p>In 2.0.0, long-press the game in the library and choose <strong>Game data → Export game data</strong>. In the new app, choose <strong>Import game data</strong> for the same game. For emulator slots, use the full ZIP with Savestates included.</p></details>

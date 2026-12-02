@@ -45,12 +45,12 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-layout">
         <div class="hero-copy">
-          <p class="release-label"><span>Эмулятор Original Xbox</span><span>v3.1.0</span></p>
+          <p class="release-label"><span>Эмулятор Original Xbox</span><span>v3.1.1</span></p>
           <h1 id="hero-title">Первая Xbox.<br><em>На Android.</em></h1>
           <p class="hero-lede">Играйте в свою коллекцию на телефоне или портативной консоли. BoxForever запускает образы с microSD и запоминает настройки для каждой игры.</p>
           <div class="hero-actions">
-            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk">Скачать APK</a>
-            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0">Что нового</a>
+            <a class="button primary" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk">Скачать APK</a>
+            <a class="button quiet" href="https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1">Что нового</a>
           </div>
         </div>
         <figure class="cover">
@@ -78,7 +78,7 @@
             <div class="gallery-items" aria-label="Экраны BoxForever">
             <button class="gallery-option" type="button" id="library-tab" data-show="library-panel" aria-controls="library-panel">
               <span class="option-title">Библиотека</span>
-              <span class="option-description">Две карусели коробок и барабан названий с описанием. Обложки из каталога загружаются автоматически. Недавние игры можно скрыть.</span>
+              <span class="option-description">Две карусели коробок и барабан названий. Отмечайте избранное, создавайте коллекции и меняйте обложку любой игры.</span>
             </button>
             <button class="gallery-option" type="button" id="pause-tab" data-show="pause-panel" aria-controls="pause-panel">
               <span class="option-title">Меню паузы</span>
@@ -86,7 +86,7 @@
             </button>
             <button class="gallery-option" type="button" id="touch-tab" data-show="touch-panel" aria-controls="touch-panel">
               <span class="option-title">Управление</span>
-              <span class="option-description">Играйте с геймпадом или экранными кнопками. В совместимых играх доступны гироскоп и сенсорный Light Gun.</span>
+              <span class="option-description">Выбирайте экранный профиль на странице игры. В Halo 2 доступен «Шутер», в Burnout 3 — «Гонки».</span>
             </button>
             </div>
             <a class="editorial-link" href="https://github.com/Wannamingo/BoxForever/blob/master/docs/GAME_DETAILS.md">Настройки и игровые данные</a>
@@ -106,8 +106,12 @@
               <p>Внутренний масштаб 0,5×–4× с шагом 0,25×. Драйвер Vulkan и лимит FPS можно выбрать отдельно для каждой игры.</p>
               <p>Форматы экрана <span class="screen-ratios">4:3 · 3:2 · 16:9 · 16:10 · 20:9 · 21:9</span>. Hor+ расширяет обзор в 20:9 без растяжения.</p>
             </li>
-            <li><h4>Сохранение в любой момент</h4><p>Слоты можно переименовывать, защищать и отправлять. Облачный слот 1 работает с Google Диском и Яндекс Диском.</p></li>
-            <li><h4>Управление на выбор</h4><p>Геймпады и настраиваемые кнопки на экране. В совместимых играх доступны гироскоп и сенсорный Light Gun.</p></li>
+            <li><h4>Сохранение в любой момент</h4><p>Слоты можно переименовывать, защищать и отправлять. Сравнивайте версии облачного слота 1 на Google Диске и Яндекс Диске по дате, устройству и превью. Облачную копию можно восстановить в свободный слот.</p></li>
+            <li id="controls"><h4>Управление на выбор</h4><p>Геймпады и настраиваемые кнопки на экране. В совместимых играх доступны гироскоп и сенсорный Light Gun.</p>
+              <p><strong>Halo 2 · «Шутер».</strong> Свайпом управляйте камерой, цельтесь и стреляйте одним пальцем.</p>
+              <p><strong>Burnout 3 · «Гонки».</strong> Слева руль или стрелки, справа газ и тормоз. Гироскоп включается отдельно.</p>
+              <p>Выберите раскладку в <strong>Страница игры → Управление</strong>. Из паузы её можно применить до конца сеанса или запомнить для этой игры.</p>
+            </li>
             <li><h4>Клипы со звуком</h4><p>Выберите длительность от 20 секунд до 3 минут и сохраните повтор в MP4 720p/30. Нужны Android 10+ и аппаратный H.264.</p></li>
             <li><h4>Моды и офлайн-читы</h4><p>Встроенные тренеры ETM, импорт XBTF и выбор файла при конфликте модов или переводов.</p><p>Из карточки игры можно переносить данные и настройки, создавать ярлыки, устанавливать DLC, применять xdelta и подключать HD-текстуры.</p></li>
           </ul>
@@ -175,14 +179,14 @@
     <section class="wrap section installation" id="install" aria-labelledby="install-title">
       <div class="download-panel">
         <img class="download-logo" src="./assets/boxforever.png" width="54" height="54" alt="">
-        <h2>BoxForever<br>3.1.0</h2>
-        <p>Подписанный APK · 26,5 МБ</p>
-        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk">Скачать APK</a>
+        <h2>BoxForever<br>3.1.1</h2>
+        <p>Подписанный APK · 26,9 МБ</p>
+        <a class="button dark" href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk">Скачать APK</a>
       </div>
       <div class="setup">
         <h2 id="install-title">Первый запуск</h2>
         <ol>
-          <li><strong>Установите APK.</strong> APK обновляет 3.0.0 с сохранением данных. При переходе с публичной 2.0.0 сохраните прежнюю установку до переноса и проверки игровых данных.</li>
+          <li><strong>Установите APK.</strong> Версия 3.1.1 обновляет 3.1.0 с сохранением данных. При переходе с публичной 2.0.0 сохраните прежнюю установку до переноса и проверки игровых данных.</li>
           <li><strong>Добавьте игры.</strong> Выберите папку со своими образами или с <code>default.xbe</code>.</li>
           <li><strong>Запустите игру.</strong> При необходимости выберите драйвер и разрешение в её профиле.</li>
         </ol>
@@ -195,13 +199,13 @@
 
     <section class="wrap section setup" id="migration" aria-labelledby="migration-title">
       <h2 id="migration-title">Перенос данных из 2.0.0</h2>
-      <p>Начиная с 3.0.0 у BoxForever новый идентификатор Android. Поэтому 3.0.0 и 3.1.0 устанавливаются рядом с 2.0.0 и используют отдельное хранилище.</p>
+      <p>BoxForever начиная с 3.0.0 устанавливается рядом с 2.0.0 и использует отдельное хранилище Android.</p>
       <ol>
         <li><strong>Не удаляйте 2.0.0 до проверки переноса.</strong> Выйдите из игры в библиотеку. Сохраняйте ZIP и JSON в «Загрузки» или на microSD, чтобы новая версия могла их открыть.</li>
         <li><strong>Скопируйте данные Xbox.</strong> В 2.0.0 откройте <strong>Настройки → Система Xbox → Жёсткий диск Xbox → Скопировать все данные</strong>. Для переноса слотов оставьте включённым пункт <strong>Сохранённые состояния</strong>. Кэш-диски можно пропустить. Сохраните ZIP и дождитесь сообщения «Копия создана».</li>
         <li><strong>Экспортируйте настройки.</strong> В 2.0.0 откройте <strong>Настройки → Приложение → Резервная копия всех настроек → Экспорт всех настроек</strong>. JSON переносит общие и индивидуальные настройки игр, экранные кнопки, привязки геймпадов, горячие клавиши и HUD.</li>
         <li><strong>Заново добавьте папки с играми.</strong> В новой версии откройте «Все настройки», если показан упрощённый экран. Выберите <strong>Игры и данные → Добавить папку с играми</strong> и подтвердите доступ к прежним папкам. Если нужна только библиотека, этого достаточно.</li>
-        <li><strong>Восстановите ZIP и JSON.</strong> Откройте ZIP через <strong>Система Xbox → Жёсткий диск Xbox → Восстановить резервную копию</strong>, а JSON — через <strong>Приложение → Резервная копия всех настроек → Импорт всех настроек</strong>. ZIP заменяет виртуальный диск и, если содержит сохранённые состояния, слоты новой версии. JSON заменяет соответствующие настройки. Если в новой версии уже есть нужные данные, сначала экспортируйте их отдельными файлами.</li>
+        <li><strong>Откройте мастер переноса.</strong> В 3.1.1 выберите <strong>Настройки → Игры и данные → Перенос из старой версии</strong> и откройте ZIP и JSON. Просмотрите содержимое и выберите, что перенести. Мастер может создать резервную копию и предложит свободный слот, если исходный уже занят.</li>
         <li><strong>Проверьте перенос.</strong> Запустите ту же редакцию игры и загрузите сохранение из её меню. Если перенесли слоты эмулятора, проверьте один из них и настройки игры. При необходимости импортируйте GPU-драйверы заново из исходных ZIP. Сохраните прежнюю установку и копии до успешной проверки.</li>
       </ol>
       <details><summary>Как перенести обычные сохранения одной игры?</summary><p>В 2.0.0 откройте карточку игры долгим нажатием и выберите <strong>Игровые данные → Экспорт игровых данных</strong>. В новой версии выберите <strong>Импорт игровых данных</strong> в карточке той же игры. Для слотов эмулятора используйте полный ZIP с сохранёнными состояниями.</p></details>
