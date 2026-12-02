@@ -1,0 +1,69 @@
+# BoxForever
+
+[Русский](README.md) | [English](README.en.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
+
+![BoxForever, emulador do Xbox original para Android](assets/branding/BoxForever-README-EN.png)
+
+O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
+
+**[Baixar APK 3.1.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+
+[Site oficial do BoxForever](https://wannamingo.github.io/BoxForever/)
+
+## Apoie o BoxForever
+
+[![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
+
+## Novidades do BoxForever 3.1.0
+
+- **Biblioteca.** Dois carrosséis de caixas e um seletor giratório de títulos com descrição. As capas disponíveis são baixadas automaticamente, os jogos recentes podem ser ocultados e o cabeçalho se adapta a telas estreitas em modo retrato.
+- **Pausa e replays.** Sair é a primeira opção, com foco inicial em Retomar. Todas as ações ficam em uma única lista. Escolha replays de 20 segundos a 3 minutos.
+- **Hor+ e Crazy Taxi 3.** Formato 20:9 sem esticar a imagem e espaçamento do cronômetro corrigido em 20:9 e 16:9.
+- **CSO pelo microSD.** Abra diretamente imagens Xbox em arquivo único ou divididas. Mantenha todas as partes na mesma pasta.
+
+[Notas completas da versão 3.1.0 (inglês)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0#english)
+
+## Recursos introduzidos no BoxForever 3.0.0
+
+- **Saves na nuvem.** Sincronize o slot 1 entre dispositivos pelo Google Drive ou Yandex Disk. Escolha uma pasta, crie subpastas e consulte os saves por jogo, data e prévia.
+- **Transferência de progresso.** Exporte o progresso do Xbox, os slots selecionados e as configurações de cada jogo em um ZIP. Compartilhe slots pelo Android, renomeie e proteja os slots manuais.
+- **Biblioteca e menu de pausa.** Busque jogos, abra-os e carregue saves durante a verificação da biblioteca. As principais ações aparecem na primeira tela de pausa. A busca nas configurações leva diretamente ao controle correspondente.
+- **Imagens e configurações por jogo.** Abra imagens Xbox DVD CHD no microSD, crie atalhos no Android, instale DLCs, aplique patches xdelta e use pacotes de texturas HD. Ajuste a escala de 0,5× a 4× em passos de 0,25× e escolha entre 64 e 128 MiB de memória do Xbox.
+- **Compatibilidade.** Corrigido o travamento após o logotipo da Ubisoft em *XIII*, além de clarões e falhas brancas na folhagem em cenas testadas de *Psychonauts* com o driver Mali-G57 r40p0 do sistema.
+
+[Notas completas da versão 3.0.0 (inglês)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.0.0#english)
+
+## Recursos introduzidos no BoxForever 2.0.0
+
+- **CCI no microSD.** Abra diretamente imagens de arquivo único ou divididas em várias partes.
+- **Replay em vídeo e lupa.** Salve replays em MP4 a 720p e 30 FPS com o áudio do jogo. Segure Select + R3 para ampliar a imagem em 2× e desloque a área visível com o analógico esquerdo.
+- **Configurações por jogo.** Escolha o driver Vulkan, configure o giroscópio para dirigir ou mirar e calibre a pistola de luz por toque.
+- **Mods e cheats offline.** Escolha o pacote que fornece um arquivo em conflito, use os 964 trainers ETM incluídos, importe trainers XBTF ou crie suas próprias regras.
+- **Compatibilidade.** Foram corrigidos quadros incompletos e corrupção do cache em *Kung Fu Chaos*, além da renderização de prédios distantes em *Crazy Taxi 3* com Adreno 730 e Qualcomm 0615.60. Os mods de 60/120 FPS de *Forza Motorsport* são compatíveis com o Title Update 0x301.
+- **Recursos experimentais.** Assistente do Insignia / Xbox Live e driver opcional Unified 0.5.15 G52 Index Arena. O login no Insignia e as partidas online ainda precisam ser verificados. O Unified exige Android 12 ou posterior.
+
+[Alterações e resultados dos testes (inglês)](releases/2.0.0.md#english)
+
+## Instalação
+
+1. Baixe o APK assinado. A versão 3.1.0 usa o pacote `io.github.wannamingo.boxforever`, então o Android a instala separadamente da versão pública 2.0.0. Mantenha a instalação anterior até transferir e conferir os dados necessários. Atualizações com o mesmo identificador preservam os dados do aplicativo.
+2. Na biblioteca, selecione a pasta com suas imagens ISO, XISO, CCI, CHD ou CSO. Você também pode abrir jogos a partir de pastas com `default.xbe`.
+3. Escolha um driver global nas configurações ou um driver específico na página do jogo. As opções incluem Vulkan do sistema, MaliSX2 0.6.1, Unified 0.5.1, Unified 0.5.15 experimental e importação de ZIP.
+
+O replay em vídeo exige Android 10 e codificação H.264 por hardware. Para iniciar a versão 3.1.0 pelo ES-DE, use um perfil que aponte para o pacote `io.github.wannamingo.boxforever`. [Configurações do ES-DE](https://github.com/Wannamingo/es-de-android-custom-systems)
+
+## Compatibilidade
+
+O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita Pro e RG Rotate (Mali-G52). A compatibilidade varia conforme o jogo, o dispositivo e o driver. [Jogos testados (inglês)](docs/COMPATIBILITY.en.md) · [Configurações e dados dos jogos](docs/GAME_DETAILS.md)
+
+## Compilação e código-fonte
+
+O código da versão 3.1.0 está disponível na tag `boxforever-v3.1.0` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](android/README.md)
+
+## Licença e créditos
+
+O hakuX é software livre sob a **GPLv3 ou posterior**. O fork do FEX e a APU baseada no xemu mantêm seus créditos e licenças. O BoxForever não tem vínculo com a Microsoft ou a ANBERNIC. Jogos, BIOS, imagens de disco rígido, dados de usuário e chaves privadas de assinatura não são distribuídos. [COPYING](COPYING) · [LICENSE](LICENSE) · [Licenças](licenses/) · [Projeto hakuX](https://github.com/rfandango/hakuX)
+
+## Histórico do projeto
+
+Consulte as versões anteriores, as medições de desempenho e os testes de compatibilidade. [Histórico em inglês](README.en.md#project-history) · [Histórico em russo](README.md#история-проекта)

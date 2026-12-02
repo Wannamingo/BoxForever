@@ -1,9 +1,12 @@
-# Building hakuX
+# Building BoxForever 3.1.0 for Android
 
-The BoxForever release uses `-PhakuxApplicationId=com.rfandango.haku_x.debug`
-and the BoxForever release signing lineage. This checkout builds
-BoxForever 2.1.0 (Android version code 52). Add `-PboxForeverBridge=true` to
-build the transition release 1.9.1 (version code 42) for the legacy updater.
+Use the [`boxforever-v3.1.0` tag](https://github.com/Wannamingo/BoxForever/tree/boxforever-v3.1.0) for the instructions below. The `master` branch currently contains the 2.0.0 Android sources. Check out the tag before initializing submodules:
+
+```sh
+git checkout --detach boxforever-v3.1.0
+```
+
+BoxForever 3.1.0 uses Android version code 54 and the release application ID `io.github.wannamingo.boxforever` by default. `assembleDebug` appends `.debug`. The optional `-PboxForeverBridge=true` builds the legacy updater bridge (1.9.1, version code 42) with a different default application ID, `com.rfandango.haku_x` for release builds.
 
 The app (this directory) builds no native code itself: it packs the native
 core's libraries from `app/src/main/jniLibs`. Build the core first, copy its
@@ -18,9 +21,7 @@ libraries in, then build the APK.
 
 ## Sources
 
-- The FEX fork ([rfandango/FEX](https://github.com/rfandango/FEX), branch
-  `hakuX`) is the submodule `external/fex`, with the FEX submodules it builds
-  with:
+- `external/fex` uses the [`hakuX` branch of `rfandango/FEX`](https://github.com/rfandango/FEX/tree/hakuX) in `.gitmodules`. The command below checks out the FEX commit pinned by the BoxForever tag (`52018bf46a8279b22bce738548ab3f40db467064`). Initialize the nested dependencies with:
 
   ```
   git submodule update --init external/fex

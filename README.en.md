@@ -1,26 +1,42 @@
 # BoxForever
 
-[Русский](README.md) | [English](README.en.md)
+[Русский](README.md) | [English](README.en.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
 ![BoxForever — original Xbox emulator for Android](assets/branding/BoxForever-README-EN.png)
 
-BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based on hakuX. The app requires an ARM64 device running Android 9 or later. [Upstream hakuX](https://github.com/rfandango/hakuX)
+BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 2.1.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v2.1.0/BoxForever-2.1.0-release.apk)** · [Release and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v2.1.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.1.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.0/BoxForever-3.1.0-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-## What's new in BoxForever 2.1.0
+[Official BoxForever website](https://wannamingo.github.io/BoxForever/)
 
-- Browse, search, and launch games while the library is scanning.
-- Find common actions on the first pause screen and common settings in Basics. Search goes directly to supported actions, and the per-game screen distinguishes applied changes from those awaiting a restart.
-- Name and protect manual save-state slots, open screenshots and clips from game details, and compare gamma and contrast on a paused frame.
-- Fixes *Psychonauts* rendering in the tested scenes on the stock Mali-G57 r40p0 driver.
+## Support BoxForever
 
-[Full 2.1.0 release notes](releases/2.1.0.md#english)
+[![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
+
+## What's new in BoxForever 3.1.0
+
+- **Library.** Browse an edge-to-edge or perspective game box carousel, or use the rotating title list with descriptions. Covers download automatically when available, Recently Played is optional, and the header fits narrow portrait screens.
+- **Pause menu and replays.** Exit is listed first, with controller focus on Resume when the menu opens. All actions are in one scrollable list. Set replay length from 20 seconds to 3 minutes.
+- **Hor+ and Crazy Taxi 3.** Adds 20:9 without stretching and fixes timer spacing at 20:9 and 16:9.
+- **CSO from microSD.** Run single-file or split Xbox images directly. Keep all parts of a split image in the same folder.
+
+[Full 3.1.0 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.0#english)
+
+## Features introduced in BoxForever 3.0.0
+
+- **Cloud saves.** Sync slot 1 across devices with Google Drive or Yandex Disk. Choose a folder, create a subfolder and browse cloud saves by game, date and preview.
+- **Game transfer.** Export Xbox progress, selected slots and per-game settings as one ZIP. Share slots through Android, and rename or protect manual slots.
+- **Library and pause menu.** Search, launch and load saves while a scan is running. The first pause screen shows the main actions. Search in Settings can jump to individual controls.
+- **Disc images and game options.** Run Xbox DVD CHDs from microSD, create Android shortcuts, install DLC, apply xdelta patches, attach HD texture packs and choose a 0.5×–4× render scale in 0.25× steps or 64/128 MiB of Xbox memory.
+- **Compatibility.** Fixed the loading hang after the Ubisoft logo in *XIII*. Fixed large flashes and white gaps in foliage in tested scenes in *Psychonauts* on the stock Mali-G57 r40p0 driver.
+
+[Full 3.0.0 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.0.0#english)
 
 ## Features introduced in BoxForever 2.0.0
 
 - **CCI on microSD.** Open single-file and split images directly.
-- **Video replay and magnifier.** Save the last 20 seconds as a 720p/30 MP4 with game audio. Hold Select + R3 to zoom in 2× and pan with the left stick.
+- **Video replay and magnifier.** Save replays as a 720p/30 MP4 with game audio. Hold Select + R3 to zoom in 2× and pan with the left stick.
 - **Per-game settings.** Choose a Vulkan driver, set gyroscope steering or aiming, and calibrate the touch Light Gun.
 - **Mods and offline cheats.** Choose which pack supplies a conflicting file, use 964 bundled ETM trainers, import XBTF trainers, or create your own rules.
 - **Compatibility.** Fixed incomplete frames and cache corruption in *Kung Fu Chaos*, and distant building rendering in *Crazy Taxi 3* on Adreno 730 with Qualcomm 0615.60. *Forza Motorsport* 60/120 FPS mods support Title Update 0x301.
@@ -30,11 +46,11 @@ BoxForever (formerly HakuX-Mali) is an original Xbox emulator for Android based 
 
 ## Installation
 
-1. Download the signed APK. When upgrading, install it over your existing BoxForever copy so Android retains your app data.
-2. Open the library and select the folder containing your ISO, XISO or CCI images. You can also launch games from folders containing `default.xbe`.
+1. Download the signed APK. Version 3.1.0 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
+2. Open the library and select the folder containing your ISO, XISO, CCI, CHD or CSO images. You can also launch games from folders containing `default.xbe`.
 3. Choose a global driver in Settings or set a driver for an individual game in its settings. Options include System Vulkan, MaliSX2 0.6.1, Unified 0.5.1, experimental Unified 0.5.15, and ZIP import.
 
-Video replay requires Android 10 and hardware H.264 encoding. In ES-DE, select **BoxForever (Standalone)**. Existing **HakuX-Mali (Standalone)** assignments also work. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
+Video replay requires Android 10 and hardware H.264 encoding. To launch 3.1.0 from ES-DE, use a profile that targets `io.github.wannamingo.boxforever`. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Compatibility
 
@@ -42,7 +58,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 2.1.0 source is available under the `boxforever-v2.1.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
+The 3.1.0 source is available under the `boxforever-v3.1.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
 
 ## License and credits
 
