@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_favorites">Favorites</string>
+    <string name="library_favorite_add">Add to favorites</string>
+    <string name="library_favorite_remove">Remove from favorites</string>
+    <string name="library_collections">Collections</string>
+    <string name="library_collection_create">New collection</string>
+    <string name="library_collection_rename">Rename collection</string>
+    <string name="library_collection_name">Collection name</string>
+    <string name="library_collection_save">Save</string>
+    <string name="library_collection_delete">Delete collection</string>
+    <string name="library_collection_delete_message">Delete the collection “%1$s”? Its games stay in the library.</string>
+    <string name="library_collection_empty">Create a collection to organize your games.</string>
+    <string name="library_collection_count">Games: %1$d</string>
+    <string name="library_collection_done">Done</string>
+    <string name="library_group_empty">No games in this selection.</string>
+    <string name="cloud_versions_title">Cloud versions of slot 1</string>
+    <string name="cloud_versions_local">Local slot 1</string>
+    <string name="cloud_versions_local_empty">There is no local copy.</string>
+    <string name="cloud_versions_remote">Cloud versions</string>
+    <string name="cloud_versions_conflict">Save conflict</string>
+    <string name="cloud_versions_use_local">Use local copy</string>
+    <string name="cloud_versions_use_cloud">Use this cloud copy</string>
+    <string name="cloud_versions_restore_free">Restore to a free slot</string>
+    <string name="cloud_versions_confirm">This becomes the version for slot 1. Previous copies stay in cloud history.</string>
+    <string name="cloud_versions_confirm_action">Confirm choice</string>
+    <string name="cloud_versions_current">Current cloud version</string>
+    <string name="cloud_versions_same">Matches local copy</string>
+    <string name="cloud_versions_device_unknown">Device unknown</string>
+    <string name="cloud_versions_protected">Slot 1 is protected.</string>
+    <string name="cloud_versions_no_slot">All manual slots 2–10 are occupied.</string>
+    <string name="cloud_versions_busy">Close the game or wait for the current sync and try again.</string>
+    <string name="cloud_versions_changed">The copies changed. Review the refreshed list and try again.</string>
+    <string name="cloud_versions_failed">Could not complete the action. Check the connection and review the copies.</string>
+    <string name="cloud_versions_applied">Copy ready in %1$s.</string>
+    <string name="cloud_versions_back">Back to games</string>
+</resources>

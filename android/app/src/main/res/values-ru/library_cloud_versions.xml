@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_favorites">Избранное</string>
+    <string name="library_favorite_add">Добавить в избранное</string>
+    <string name="library_favorite_remove">Убрать из избранного</string>
+    <string name="library_collections">Коллекции</string>
+    <string name="library_collection_create">Новая коллекция</string>
+    <string name="library_collection_rename">Переименовать коллекцию</string>
+    <string name="library_collection_name">Название коллекции</string>
+    <string name="library_collection_save">Сохранить</string>
+    <string name="library_collection_delete">Удалить коллекцию</string>
+    <string name="library_collection_delete_message">Удалить коллекцию «%1$s»? Игры останутся в библиотеке.</string>
+    <string name="library_collection_empty">Создайте коллекцию, чтобы группировать игры.</string>
+    <string name="library_collection_count">Игр: %1$d</string>
+    <string name="library_collection_done">Готово</string>
+    <string name="library_group_empty">В этой подборке пока нет игр.</string>
+    <string name="cloud_versions_title">Облачные версии слота 1</string>
+    <string name="cloud_versions_local">Локальный слот 1</string>
+    <string name="cloud_versions_local_empty">Локальной копии пока нет.</string>
+    <string name="cloud_versions_remote">Облачные версии</string>
+    <string name="cloud_versions_conflict">Конфликт сохранений</string>
+    <string name="cloud_versions_use_local">Выбрать локальную копию</string>
+    <string name="cloud_versions_use_cloud">Выбрать эту облачную копию</string>
+    <string name="cloud_versions_restore_free">Восстановить в свободный слот</string>
+    <string name="cloud_versions_confirm">Эта копия станет основной для слота 1. Предыдущие версии останутся в облачной истории.</string>
+    <string name="cloud_versions_confirm_action">Подтвердить выбор</string>
+    <string name="cloud_versions_current">Текущая версия в облаке</string>
+    <string name="cloud_versions_same">Совпадает с локальной</string>
+    <string name="cloud_versions_device_unknown">Устройство неизвестно</string>
+    <string name="cloud_versions_protected">Слот 1 защищён.</string>
+    <string name="cloud_versions_no_slot">Все ручные слоты с 2 по 10 заняты.</string>
+    <string name="cloud_versions_busy">Закройте игру или дождитесь текущей синхронизации и повторите.</string>
+    <string name="cloud_versions_changed">Копии изменились. Проверьте обновлённый список и повторите.</string>
+    <string name="cloud_versions_failed">Не удалось завершить действие. Проверьте подключение и список копий.</string>
+    <string name="cloud_versions_applied">Копия готова: %1$s.</string>
+    <string name="cloud_versions_back">К списку игр</string>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_favorites">Favoritos</string>
+    <string name="library_favorite_add">Adicionar aos favoritos</string>
+    <string name="library_favorite_remove">Remover dos favoritos</string>
+    <string name="library_collections">Coleções</string>
+    <string name="library_collection_create">Nova coleção</string>
+    <string name="library_collection_rename">Renomear coleção</string>
+    <string name="library_collection_name">Nome da coleção</string>
+    <string name="library_collection_save">Salvar</string>
+    <string name="library_collection_delete">Excluir coleção</string>
+    <string name="library_collection_delete_message">Excluir a coleção «%1$s»? Os jogos continuarão na biblioteca.</string>
+    <string name="library_collection_empty">Crie uma coleção para organizar seus jogos.</string>
+    <string name="library_collection_count">Jogos: %1$d</string>
+    <string name="library_collection_done">Concluir</string>
+    <string name="library_group_empty">Não há jogos nesta seleção.</string>
+    <string name="cloud_versions_title">Versões do slot 1 na nuvem</string>
+    <string name="cloud_versions_local">Slot 1 local</string>
+    <string name="cloud_versions_local_empty">Não há uma cópia local.</string>
+    <string name="cloud_versions_remote">Versões na nuvem</string>
+    <string name="cloud_versions_conflict">Conflito de salvamentos</string>
+    <string name="cloud_versions_use_local">Usar cópia local</string>
+    <string name="cloud_versions_use_cloud">Usar esta cópia da nuvem</string>
+    <string name="cloud_versions_restore_free">Restaurar em um slot livre</string>
+    <string name="cloud_versions_confirm">Esta cópia será a versão do slot 1. As anteriores permanecerão no histórico.</string>
+    <string name="cloud_versions_confirm_action">Confirmar escolha</string>
+    <string name="cloud_versions_current">Versão atual na nuvem</string>
+    <string name="cloud_versions_same">Coincide com a cópia local</string>
+    <string name="cloud_versions_device_unknown">Dispositivo desconhecido</string>
+    <string name="cloud_versions_protected">O slot 1 está protegido.</string>
+    <string name="cloud_versions_no_slot">Os slots manuais de 2 a 10 estão ocupados.</string>
+    <string name="cloud_versions_busy">Feche o jogo ou aguarde a sincronização atual e tente novamente.</string>
+    <string name="cloud_versions_changed">As cópias mudaram. Confira a lista atualizada e tente novamente.</string>
+    <string name="cloud_versions_failed">Não foi possível concluir a ação. Verifique a conexão e confira as cópias.</string>
+    <string name="cloud_versions_applied">Cópia pronta em %1$s.</string>
+    <string name="cloud_versions_back">Voltar aos jogos</string>
+</resources>

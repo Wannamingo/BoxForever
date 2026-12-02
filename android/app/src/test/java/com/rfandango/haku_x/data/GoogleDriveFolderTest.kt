@@ -75,7 +75,8 @@ class GoogleDriveFolderTest {
         it.write(byteArrayOf(1, 2, 3))
         it.closeEntry()
       }
-      folder.publishSave(stem, archive, gameKey, 1, "Burnout 3: Takedown", 0)
+      val marker = cloudMarker + """{"device":"RG476H · aabbcc"}""".toByteArray()
+      folder.publishSave(stem, archive, gameKey, 1, "Burnout 3: Takedown", 0, marker)
       val game = drive.created.entries.single { it.value.getString("name") == gameName }
       val slot = drive.created.entries.single { it.value.getString("name") == "Slot 1" }
       assertEquals(custom.id, game.value.getJSONArray("parents").getString(0))
@@ -84,6 +85,7 @@ class GoogleDriveFolderTest {
       val dated = CloudSaveLayout.archiveStem(stem, 0)
       assertEquals(listOf("$dated.zip", "$dated.preview.jpg", "$dated.ready.txt"), drive.uploads.map { it.second })
       assertTrue(drive.uploads.all { it.first == slot.key })
+      assertArrayEquals(marker, drive.markers.getValue("$dated.ready.txt"))
     } finally {
       archive.delete()
     }
@@ -93,6 +95,7 @@ class GoogleDriveFolderTest {
     val visited = ArrayList<String>()
     val created = LinkedHashMap<String, JSONObject>()
     val uploads = ArrayList<Pair<String, String>>()
+    val markers = HashMap<String, ByteArray>()
     private val rows = HashMap<String, MutableList<JSONObject>>()
     private val folderType = GoogleDriveFolder.FOLDER_TYPE
 
@@ -134,7 +137,14 @@ class GoogleDriveFolderTest {
           response.header("Location", "https://upload.googleapis.com/session/${uploads.size}")
           ""
         }
-        request.method == "PUT" && path.startsWith("/session/") -> ""
+        request.method == "PUT" && path.startsWith("/session/") -> {
+          val name = uploads[path.substringAfterLast('/').toInt() - 1].second
+          if (name.endsWith(".ready.txt")) markers[name] = Buffer().let {
+            checkNotNull(request.body).writeTo(it)
+            it.readByteArray()
+          }
+          ""
+        }
         request.method == "GET" && path == "/drive/v3/files" -> {
           val query = checkNotNull(request.url.queryParameter("q"))
           val parent = checkNotNull(Regex("'([^']+)' in parents").find(query)).groupValues[1]

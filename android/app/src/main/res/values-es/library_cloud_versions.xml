@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_favorites">Favoritos</string>
+    <string name="library_favorite_add">Añadir a favoritos</string>
+    <string name="library_favorite_remove">Quitar de favoritos</string>
+    <string name="library_collections">Colecciones</string>
+    <string name="library_collection_create">Nueva colección</string>
+    <string name="library_collection_rename">Renombrar colección</string>
+    <string name="library_collection_name">Nombre de la colección</string>
+    <string name="library_collection_save">Guardar</string>
+    <string name="library_collection_delete">Eliminar colección</string>
+    <string name="library_collection_delete_message">¿Eliminar la colección «%1$s»? Sus juegos seguirán en la biblioteca.</string>
+    <string name="library_collection_empty">Crea una colección para organizar tus juegos.</string>
+    <string name="library_collection_count">Juegos: %1$d</string>
+    <string name="library_collection_done">Listo</string>
+    <string name="library_group_empty">No hay juegos en esta selección.</string>
+    <string name="cloud_versions_title">Versiones en la nube de la ranura 1</string>
+    <string name="cloud_versions_local">Ranura 1 local</string>
+    <string name="cloud_versions_local_empty">No hay una copia local.</string>
+    <string name="cloud_versions_remote">Versiones en la nube</string>
+    <string name="cloud_versions_conflict">Conflicto de partidas</string>
+    <string name="cloud_versions_use_local">Usar copia local</string>
+    <string name="cloud_versions_use_cloud">Usar esta copia en la nube</string>
+    <string name="cloud_versions_restore_free">Restaurar en una ranura libre</string>
+    <string name="cloud_versions_confirm">Esta copia será la versión de la ranura 1. Las anteriores quedan en el historial.</string>
+    <string name="cloud_versions_confirm_action">Confirmar selección</string>
+    <string name="cloud_versions_current">Versión actual en la nube</string>
+    <string name="cloud_versions_same">Coincide con la copia local</string>
+    <string name="cloud_versions_device_unknown">Dispositivo desconocido</string>
+    <string name="cloud_versions_protected">La ranura 1 está protegida.</string>
+    <string name="cloud_versions_no_slot">Las ranuras manuales 2–10 están ocupadas.</string>
+    <string name="cloud_versions_busy">Cierra el juego o espera a que termine la sincronización y vuelve a intentarlo.</string>
+    <string name="cloud_versions_changed">Las copias cambiaron. Revisa la lista actualizada y vuelve a intentarlo.</string>
+    <string name="cloud_versions_failed">No se pudo completar la acción. Comprueba la conexión y revisa las copias.</string>
+    <string name="cloud_versions_applied">Copia lista en %1$s.</string>
+    <string name="cloud_versions_back">Volver a los juegos</string>
+</resources>

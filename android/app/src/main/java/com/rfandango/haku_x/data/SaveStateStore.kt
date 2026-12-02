@@ -30,6 +30,7 @@ class SaveStateStore(context: Context, internal val gameKey: String, discUri: St
 
   fun state(slot: Int) = File(dir, "slot$slot.hxs")
   fun thumb(slot: Int) = File(dir, "slot$slot.jpg")
+  internal fun occupied(slot: Int) = state(slot).exists() || thumb(slot).exists() || slotMetadata(dir, slot).exists()
 
   /** The slots holding a state. */
   fun saved(): List<Int> = (listOf(AUTO_SLOT, QUICK_SLOT) + (1..SLOTS)).filter { state(it).isFile }

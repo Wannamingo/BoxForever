@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,12 +32,14 @@ import com.rfandango.haku_x.data.hdd.GameDataArchive
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.data.hdd.XboxHdd
 import com.rfandango.haku_x.ui.common.*
+import com.rfandango.haku_x.ui.settings.CloudSaveCatalogDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading: Boolean,
+internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading: Boolean,
+  organization: LibraryOrganization,
   onBack: () -> Unit, onLaunch: (Game) -> Unit, onLoadState: (Game, SaveStateStore, Int) -> Unit,
   onSettings: (Game, DiscInfo?) -> Unit, onMods: (Game, DiscInfo) -> Unit, onConvert: (Game) -> Unit,
   data: GameDataViewModel = viewModel()) {
@@ -52,6 +55,12 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
   val scope = rememberCoroutineScope()
   val presentation = remember { LibraryPresentation(context) }
   val key = remember(game.uri, disc) { GameOverrides.gameKey(disc?.titleId ?: 0, disc?.version ?: 0, game.relativePath) }
+  val member = LibraryOrganization.key(disc)
+  val groups by organization.state.collectAsStateWithLifecycle()
+  var collections by remember { mutableStateOf(false) }
+  var cloudVersions by remember { mutableStateOf(false) }
+  if (collections && member != null) LibraryCollectionsDialog(organization, onDismiss = { collections = false }, gameKey = member)
+  if (cloudVersions && member != null) CloudSaveCatalogDialog(onDismiss = { cloudVersions = false }, gameKey = member)
   val store = remember(key, game.uri) { SaveStateStore(context, key, game.uri.toString()) }
   val cloudRevision by com.rfandango.haku_x.data.CloudSaves.revision.collectAsStateWithLifecycle()
   var archiveRevision by remember(key) { mutableIntStateOf(0) }
@@ -155,7 +164,17 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
           if (id != null) Text("$id · v${disc?.version}", style = MaterialTheme.typography.bodyMedium)
           Text(game.relativePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (member != null) {
+          val favorite = member in groups.favorites
+          IconButton(onClick = { organization.toggleFavorite(member) }) {
+            Icon(if (favorite) Icons.Filled.Star else Icons.Outlined.Star,
+              stringResource(if (favorite) R.string.library_favorite_remove else R.string.library_favorite_add),
+              tint = if (favorite) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+          }
+        }
       }
+      if (member != null) ActionItem(stringResource(R.string.library_collections),
+        groups.collections.filter { member in it.titles }.joinToString { it.name }.ifBlank { null }, null) { collections = true }
       ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) { launch = true }
       ActionItem(stringResource(R.string.library_menu_settings), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings) { onSettings(game, disc) }
       ActionItem(stringResource(R.string.library_menu_mods), stringResource(R.string.game_details_mods_desc), Icons.Filled.Star, enabled = id != null) {
@@ -165,6 +184,9 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
       ActionItem(stringResource(R.string.game_hd_textures), null, null, enabled = id != null) { hdTextures = true }
       ActionItem(stringResource(R.string.library_menu_load_state), stringResource(R.string.game_details_states_desc), null,
         enabled = canLoad) { states = true }
+      if (member != null && CloudSaves.isConnected(context)) {
+        ActionItem(stringResource(R.string.cloud_versions_title), null, null) { cloudVersions = true }
+      }
       ActionItem(stringResource(R.string.state_archive_import), stringResource(R.string.state_archive_import_hint), null,
         enabled = com.rfandango.haku_x.data.SlotArchive.gameKey.matches(key) && !importingSlot) {
         openSlotArchive.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))

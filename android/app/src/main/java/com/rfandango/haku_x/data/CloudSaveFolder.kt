@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.SAXParserFactory
 import okhttp3.Credentials
@@ -25,11 +26,14 @@ internal interface CloudSaveFolder {
   fun names(): Set<String>
   fun names(gameKey: String?, slot: Int?): Set<String> = names()
   fun download(name: String, target: File)
-  fun publish(stem: String, archive: File)
-  fun publishSave(stem: String, archive: File, gameKey: String, slot: Int, title: String?, savedAt: Long) =
-    publish(stem, archive)
-  fun preview(name: String): ByteArray? = null
+  fun publish(stem: String, archive: File, marker: ByteArray = cloudMarker)
+  fun publishSave(stem: String, archive: File, gameKey: String, slot: Int, title: String?, savedAt: Long,
+    marker: ByteArray = cloudMarker) = publish(stem, archive, marker)
+  fun readSmall(name: String, limit: Long): ByteArray
+  fun preview(name: String): ByteArray = readSmall(name, SlotArchive.MAX_PREVIEW_BYTES)
 }
+
+internal val cloudMarker = "BoxForever slot archive\n".toByteArray()
 
 internal class AndroidSaveFolder(private val resolver: ContentResolver, tree: Uri) : CloudSaveFolder {
   private val treeId = DocumentsContract.getTreeDocumentId(tree)
@@ -51,15 +55,25 @@ internal class AndroidSaveFolder(private val resolver: ContentResolver, tree: Ur
     checkNotNull(resolver.openInputStream(documents.getValue(name))).use { SlotArchive.copyArchive(it, target) }
   }
 
-  override fun publish(stem: String, archive: File) {
+  override fun readSmall(name: String, limit: Long): ByteArray =
+    checkNotNull(resolver.openInputStream(documents.getValue(name))).use { it.readCloudBytes(limit) }
+
+  override fun publish(stem: String, archive: File, marker: ByteArray) {
     val zip = create("$stem.zip", "application/zip")
-    var marker: Uri? = null
+    var ready: Uri? = null
+    var preview: Uri? = null
     try {
       checkNotNull(resolver.openOutputStream(zip, "w")).use { output -> archive.inputStream().use { it.copyTo(output) } }
-      marker = create("$stem.ready.txt", "text/plain")
-      checkNotNull(resolver.openOutputStream(marker, "w")).use { it.write(markerContents) }
+      runCatching {
+        SlotArchive.preview(archive)?.let { data ->
+          preview = create("$stem.preview.jpg", "image/jpeg")
+          checkNotNull(resolver.openOutputStream(checkNotNull(preview), "w")).use { it.write(data) }
+        }
+      }.onFailure { preview?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }; preview = null }
+      ready = create("$stem.ready.txt", "text/plain")
+      checkNotNull(resolver.openOutputStream(ready, "w")).use { it.write(marker) }
     } catch (error: Exception) {
-      marker?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
+      for (file in listOfNotNull(ready, preview)) runCatching { DocumentsContract.deleteDocument(resolver, file) }
       runCatching { DocumentsContract.deleteDocument(resolver, zip) }
       throw error
     }
@@ -143,12 +157,20 @@ internal class WebDavSaveFolder(
     }
   }
 
-  override fun publish(stem: String, archive: File) {
+  override fun readSmall(name: String, limit: Long): ByteArray = request("GET", child(name)).use {
+    if (!it.isSuccessful) throw IOException("WebDAV download failed (HTTP ${it.code})")
+    val source = checkNotNull(it.body).source()
+    check(!source.request(limit + 1)) { "Cloud attachment exceeds the size limit" }
+    source.readByteArray()
+  }
+
+  override fun publish(stem: String, archive: File, marker: ByteArray) {
     val zip = child("$stem.zip")
     put(zip, archive.asRequestBody(zipType))
+    runCatching { SlotArchive.preview(archive)?.let { put(child("$stem.preview.jpg"), it.toRequestBody(jpegType)) } }
     // The marker follows the successful PUT acknowledgement for the complete archive.
     // If the second request fails, an unmarked upload is harmless and ignored.
-    put(child("$stem.ready.txt"), markerContents.toRequestBody(textType))
+    put(child("$stem.ready.txt"), marker.toRequestBody(textType))
   }
 
   private fun child(name: String) = url.newBuilder().setPathSegment(url.pathSize - 1, name).build()
@@ -172,6 +194,7 @@ internal class WebDavSaveFolder(
       .writeTimeout(30, TimeUnit.SECONDS).callTimeout(10, TimeUnit.MINUTES).build()
     private val xml = "application/xml; charset=utf-8".toMediaType()
     private val zipType = "application/zip".toMediaType()
+    private val jpegType = "image/jpeg".toMediaType()
     private val textType = "text/plain; charset=utf-8".toMediaType()
     private const val properties = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""
 
@@ -183,4 +206,13 @@ internal class WebDavSaveFolder(
   }
 }
 
-private val markerContents = "BoxForever slot archive\n".toByteArray()
+private fun InputStream.readCloudBytes(limit: Long): ByteArray {
+  val result = java.io.ByteArrayOutputStream()
+  val buffer = ByteArray(8192)
+  while (true) {
+    val read = read(buffer)
+    if (read < 0) return result.toByteArray()
+    check(result.size() + read <= limit) { "Cloud attachment exceeds the size limit" }
+    result.write(buffer, 0, read)
+  }
+}

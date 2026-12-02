@@ -10,6 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -114,6 +117,7 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.LibraryPresentation
+import com.rfandango.haku_x.data.LibraryOrganization
 import com.rfandango.haku_x.data.LibraryView
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.Updates
@@ -145,12 +149,20 @@ fun LibraryScreen(
   val covers = libraryView == LibraryView.COVERS
   var coverSize by remember { mutableIntStateOf(presentation.coverSize) }
   var recentOnly by rememberSaveable { mutableStateOf(false) }
+  var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+  var selectedCollection by rememberSaveable { mutableStateOf<String?>(null) }
+  var showCollections by rememberSaveable { mutableStateOf(false) }
+  val organization by vm.organization.state.collectAsStateWithLifecycle()
+  val collection = organization.collections.firstOrNull { it.id == selectedCollection }
   var recentUris by remember { mutableStateOf(presentation.recent) }
-  val displayedGames = remember(recentOnly, recentUris, visibleGames) {
+  val displayedGames = remember(recentOnly, favoritesOnly, collection, organization.favorites, recentUris, visibleGames, state.info) {
     if (recentOnly) {
       val byUri = visibleGames.associateBy { it.uri.toString() }
       recentUris.mapNotNull(byUri::get)
-    } else visibleGames
+    } else {
+      val members = if (favoritesOnly) organization.favorites else collection?.titles
+      if (members == null) visibleGames else visibleGames.filter { LibraryOrganization.key(state.info[it.uri]) in members }
+    }
   }
   val configuration = LocalConfiguration.current
   val shortLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
@@ -158,6 +170,15 @@ fun LibraryScreen(
     (configuration.screenHeightDp < 420 || configuration.screenWidthDp >= configuration.screenHeightDp * 1.95f)
   val showHeaderIcon = !shortLandscape || configuration.screenWidthDp >= 600
   val gridState = rememberLazyGridState()
+  fun selectFilter(recent: Boolean = false, favorites: Boolean = false, group: String? = null) {
+    if (recentOnly != recent || favoritesOnly != favorites || selectedCollection != group) gridState.requestScrollToItem(0)
+    recentOnly = recent
+    favoritesOnly = favorites
+    selectedCollection = group
+  }
+  if (showCollections) LibraryCollectionsDialog(vm.organization, onDismiss = { showCollections = false }, onPick = {
+    selectFilter(group = it); showCollections = false
+  })
   var libraryMenu by remember { mutableStateOf(false) }
   var coverRevision by remember { mutableIntStateOf(0) }
   var detailsRequest by remember { mutableStateOf<Game?>(null) }
@@ -290,17 +311,20 @@ fun LibraryScreen(
         LibraryToolbar(Modifier.fillMaxWidth())
       }
       Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (shortLandscape) 0.dp else 4.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+          .padding(start = 16.dp, end = 16.dp, top = if (shortLandscape) 0.dp else 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        FilterChip(selected = !recentOnly, onClick = {
-          if (recentOnly) gridState.requestScrollToItem(0)
-          recentOnly = false
-        }, label = { Text(stringResource(R.string.ui_library_filter_all)) })
-        FilterChip(selected = recentOnly, onClick = {
-          if (!recentOnly) gridState.requestScrollToItem(0)
-          recentOnly = true
-        }, label = { Text(stringResource(R.string.ui_library_filter_recent)) })
+        FilterChip(selected = !recentOnly && !favoritesOnly && collection == null, onClick = { selectFilter() },
+          label = { Text(stringResource(R.string.ui_library_filter_all)) })
+        FilterChip(selected = recentOnly, onClick = { selectFilter(recent = true) },
+          label = { Text(stringResource(R.string.ui_library_filter_recent)) })
+        FilterChip(selected = favoritesOnly, onClick = { selectFilter(favorites = true) },
+          label = { Text(stringResource(R.string.library_favorites)) })
+        FilterChip(selected = collection != null, onClick = { showCollections = true }, label = {
+          Text(collection?.name ?: stringResource(R.string.library_collections), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 180.dp))
+        })
       }
       if (state.loading) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -332,6 +356,7 @@ fun LibraryScreen(
           }
           recentOnly -> Message(stringResource(if (state.query.isBlank()) R.string.ui_library_recent_empty
             else R.string.ui_library_no_matches))
+          (favoritesOnly || collection != null) && state.query.isBlank() -> Message(stringResource(R.string.library_group_empty))
           state.query.isNotBlank() -> Message(stringResource(R.string.ui_library_no_matches))
           else -> Message(stringResource(R.string.library_empty_games))
         }

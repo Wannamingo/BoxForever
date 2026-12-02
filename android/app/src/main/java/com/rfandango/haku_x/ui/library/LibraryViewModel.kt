@@ -126,6 +126,7 @@ data class Conversion(
 }
 
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
+  internal val organization = com.rfandango.haku_x.data.LibraryOrganization(app)
   private val prefs = AppPrefs(app)
   private val discInfo = DiscInfoCache(app)
   private val catalog = LibraryCatalog(app)
@@ -289,7 +290,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     discInfo.cached(game) ?: XboxDisc.open(app, game.uri) {
       DiscInfo(it.titleName, it.titleId, it.version, it.regions, it.partitionOffset, null)
     }
-  }
+  }?.also { info -> _state.update { current ->
+    if (current.games.any { it.uri == game.uri } && game.uri !in current.info) current.copy(info = current.info + (game.uri to info))
+    else current
+  } }
 
   @Volatile private var cancelConversion = false
 

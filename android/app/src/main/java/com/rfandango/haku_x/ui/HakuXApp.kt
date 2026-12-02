@@ -199,6 +199,7 @@ fun HakuXApp(
       val game = libraryState.games.firstOrNull { it.uri.toString() == entry.arguments?.getString("uri") }
       LaunchedEffect(Unit) { library.onResume() }
       GameDetailsScreen(game, libraryState.info[game?.uri], libraryState.icons[game?.uri], libraryState.loading,
+        organization = library.organization,
         onBack = { nav.popBackStack() }, onLaunch = onLaunchGame, onLoadState = onLaunchState,
         onSettings = { selected, disc ->
           val key = GameOverrides.gameKey(disc?.titleId ?: 0L, disc?.version ?: 0L, selected.relativePath)

@@ -354,7 +354,9 @@ internal fun CloudSavesSection() {
           }
         }
       })
-      DriveAction(stringResource(R.string.state_cloud_catalog), enabled = !busy, onClick = { catalog = true })
+    }
+    if (drive != null || webDav != null || folder != null) {
+      DriveAction(stringResource(R.string.cloud_versions_title), enabled = !busy, onClick = { catalog = true })
     }
     if (drive?.provider == CloudDrive.YANDEX) {
       TextButton(enabled = !busy, onClick = {
@@ -418,7 +420,7 @@ internal fun CloudSavesSection() {
   if (busy || syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
   if (syncing) Text(stringResource(R.string.state_cloud_sync_in_progress))
   message?.let { Text(it) }
-  if (catalog) CloudSaveCatalogDialog { catalog = false }
+  if (catalog) CloudSaveCatalogDialog(onDismiss = { catalog = false })
   selection?.let { pick ->
     val path = pick.path
     val googleRoot = stringResource(R.string.state_cloud_google_root)

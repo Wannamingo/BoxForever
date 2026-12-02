@@ -49,11 +49,6 @@ private val json = "application/json; charset=utf-8".toMediaType()
 private val zip = "application/zip".toMediaType()
 private val text = "text/plain; charset=utf-8".toMediaType()
 private val emptyBody = ByteArray(0).toRequestBody()
-private val markerBytes = "BoxForever slot archive\n".toByteArray()
-private val marker = markerBytes.toRequestBody(text)
-private val markerSha by lazy {
-  java.security.MessageDigest.getInstance("SHA-256").digest(markerBytes).joinToString("") { "%02x".format(it) }
-}
 private class TransferPhase(@Volatile var current: String = "connecting", @Volatile var bodySent: Boolean = false)
 private fun Call.phase(value: String) { request().tag(TransferPhase::class.java)?.current = value }
 
@@ -89,10 +84,10 @@ private fun Response.json(): JSONObject = use {
   JSONObject(source.readUtf8())
 }
 
-private fun Response.readPreview(): ByteArray = use {
+private fun Response.readCloudBytes(limit: Long): ByteArray = use {
   requireSuccess()
   val source = checkNotNull(body).source()
-  check(!source.request(SlotArchive.MAX_PREVIEW_BYTES + 1)) { "Cloud preview exceeds the size limit" }
+  check(!source.request(limit + 1)) { "Cloud attachment exceeds the size limit" }
   source.readByteArray()
 }
 
@@ -178,27 +173,27 @@ internal class GoogleDriveFolder(token: String, private val directory: String = 
     checkNotNull(response.body).byteStream().use { SlotArchive.copyArchive(it, target) }
   }
 
-  override fun preview(name: String): ByteArray = download(name).readPreview()
+  override fun readSmall(name: String, limit: Long): ByteArray = download(name).readCloudBytes(limit)
 
   private fun download(name: String): Response =
     request(api.newBuilder().addPathSegment("files").addPathSegment(files.getValue(name))
       .addQueryParameter("alt", "media").build())
 
-  override fun publishSave(stem: String, archive: File, gameKey: String, slot: Int, title: String?, savedAt: Long) {
+  override fun publishSave(stem: String, archive: File, gameKey: String, slot: Int, title: String?, savedAt: Long, marker: ByteArray) {
     val key = gameKey.uppercase(java.util.Locale.ROOT)
     val game = games.getOrPut(key) { ensureDirectory(directory, CloudSaveLayout.gameDirectory(title, key), "game") }
     val child = slots.getOrPut(game.id to slot) { ensureDirectory(game.id, CloudSaveLayout.slotDirectory(slot), "slot") }
-    publish(child.id, CloudSaveLayout.archiveStem(stem, savedAt), archive, withPreview = true)
+    publish(child.id, CloudSaveLayout.archiveStem(stem, savedAt), archive, marker, withPreview = true)
   }
 
-  override fun publish(stem: String, archive: File) = publish(directory, stem, archive, withPreview = false)
+  override fun publish(stem: String, archive: File, marker: ByteArray) = publish(directory, stem, archive, marker, withPreview = false)
 
-  private fun publish(parent: String, stem: String, archive: File, withPreview: Boolean) {
+  private fun publish(parent: String, stem: String, archive: File, marker: ByteArray, withPreview: Boolean) {
     upload(parent, "$stem.zip", archive.asRequestBody(zip))
     if (withPreview) runCatching {
       SlotArchive.preview(archive)?.let { upload(parent, "$stem.preview.jpg", it.toRequestBody(jpeg)) }
     }.onFailure { android.util.Log.w("hakuX-cloud-saves", "Google Drive preview could not be published") }
-    upload(parent, "$stem.ready.txt", marker)
+    upload(parent, "$stem.ready.txt", marker.toRequestBody(text))
   }
 
   private fun folderEntries(parent: String): List<JSONObject> =
@@ -355,12 +350,12 @@ internal class YandexDriveFolder(private val token: String, folder: String = "ap
       checkNotNull(response.body).byteStream().use { SlotArchive.copyArchive(it, target) }
     }
 
-  override fun publish(stem: String, archive: File) {
+  override fun publish(stem: String, archive: File, marker: ByteArray) {
     upload("$stem.zip", archive.asRequestBody(zip)) { SlotArchive.digest(archive) }
-    upload("$stem.ready.txt", marker) { markerSha }
+    upload("$stem.ready.txt", marker.toRequestBody(text)) { sha256(marker) }
   }
 
-  override fun publishSave(stem: String, archive: File, gameKey: String, slot: Int, title: String?, savedAt: Long) {
+  override fun publishSave(stem: String, archive: File, gameKey: String, slot: Int, title: String?, savedAt: Long, marker: ByteArray) {
     val key = gameKey.uppercase(java.util.Locale.ROOT)
     val game = gameDirectories.getOrPut(key) { createDirectory(CloudSaveLayout.gameDirectory(title, key)).name }
     val slotName = CloudSaveLayout.slotDirectory(slot)
@@ -377,10 +372,10 @@ internal class YandexDriveFolder(private val token: String, folder: String = "ap
         upload("$prefix.preview.jpg", frame.toRequestBody(jpeg)) { sha256(frame) }
       }
     }.onFailure { android.util.Log.w("hakuX-cloud-saves", "Yandex Disk preview could not be published") }
-    upload("$prefix.ready.txt", marker) { markerSha }
+    upload("$prefix.ready.txt", marker.toRequestBody(text)) { sha256(marker) }
   }
 
-  override fun preview(name: String): ByteArray = transferFile("download", name, "GET").readPreview()
+  override fun readSmall(name: String, limit: Long): ByteArray = transferFile("download", name, "GET").readCloudBytes(limit)
 
   fun verifyConnection(temp: File) {
     val folder = createDirectory("BoxForever-test-${UUID.randomUUID()}")
