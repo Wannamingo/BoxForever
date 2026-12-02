@@ -186,10 +186,26 @@
           <li><strong>Adicione seus jogos.</strong> Escolha uma pasta com suas imagens de disco ou com <code>default.xbe</code>.</li>
           <li><strong>Abra um jogo.</strong> Se precisar, ajuste o driver e a resolução no perfil do jogo.</li>
         </ol>
+        <p><a href="#migration">Transferir dados da versão 2.0.0</a></p>
         <details><summary>O que vem no APK?</summary><p>O emulador, os drivers e os cheats offline. O projeto não distribui jogos, arquivos de BIOS nem imagens do HD do Xbox.</p></details>
         <details><summary>Como abro um jogo pelo ES-DE?</summary><p>Escolha BoxForever (Standalone) nas <a href="https://github.com/Wannamingo/es-de-android-custom-systems">configurações do ES-DE para Android</a>.</p></details>
         <details><summary>O que preciso para gravar replays?</summary><p>Android 10 ou superior e um codificador H.264 por hardware.</p></details>
       </div>
+    </section>
+
+    <section class="wrap section setup" id="migration" aria-labelledby="migration-title">
+      <h2 id="migration-title">Transferir dados da versão 2.0.0</h2>
+      <p>A partir da versão 3.0.0, o BoxForever usa um novo identificador de aplicativo no Android. As versões 3.0.0 e 3.1.0 são instaladas junto com a 2.0.0 e usam armazenamento separado.</p>
+      <ol>
+        <li><strong>Mantenha a versão 2.0.0 instalada até conferir a transferência.</strong> Saia do jogo e volte à biblioteca. Salve o ZIP e o JSON em Downloads ou no microSD para que a nova versão possa abri-los.</li>
+        <li><strong>Faça backup dos dados do Xbox.</strong> Na versão 2.0.0, abra <strong>Configurações → Sistema Xbox → Disco rígido do Xbox → Fazer backup de tudo</strong>. Mantenha os <strong>estados salvos</strong> marcados para transferir os slots do emulador. Você pode pular as unidades de cache. Salve o ZIP e aguarde a conclusão do backup.</li>
+        <li><strong>Exporte as configurações.</strong> Na versão 2.0.0, abra <strong>Configurações → Aplicativo → Fazer backup de todas as configurações → Exportar todas as configurações</strong>. O JSON inclui configurações globais e por jogo, controles de toque, mapeamentos de controle, atalhos e HUD.</li>
+        <li><strong>Adicione as pastas de jogos novamente.</strong> Na nova versão, abra Todas as configurações se estiver na tela básica. Acesse <strong>Jogos e dados → Adicionar pasta de jogos</strong> e conceda acesso às mesmas pastas. Se você só precisa recuperar a biblioteca, basta fazer isso.</li>
+        <li><strong>Restaure o ZIP e o JSON.</strong> Abra o ZIP em <strong>Sistema Xbox → Disco rígido do Xbox → Restaurar um backup</strong> e o JSON em <strong>Aplicativo → Fazer backup de todas as configurações → Importar todas as configurações</strong>. O ZIP substitui o disco virtual da nova versão e seus slots se incluir estados salvos. O JSON substitui as configurações correspondentes. Antes de restaurar, exporte separadamente o progresso ou as configurações que você já tem na nova versão.</li>
+        <li><strong>Confira a transferência.</strong> Abra a mesma edição do jogo e carregue um save pelo próprio menu do jogo. Se você transferiu estados salvos, teste um slot e confira as configurações do jogo. Se necessário, importe novamente os drivers de GPU pelos ZIPs originais. Mantenha o app antigo e os backups até confirmar o resultado.</li>
+      </ol>
+      <details><summary>Como transferir os saves de um único jogo?</summary><p>Na versão 2.0.0, pressione e segure o jogo na biblioteca e escolha <strong>Dados do jogo → Exportar dados do jogo</strong>. Na nova versão, escolha <strong>Importar dados do jogo</strong> para o mesmo jogo. Para transferir slots do emulador, use o ZIP completo com os estados salvos.</p></details>
+      <p><a href="https://github.com/Wannamingo/BoxForever/issues/18">Issue #18</a></p>
     </section>
 
     <section class="wrap support" id="support" aria-labelledby="support-title">

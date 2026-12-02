@@ -186,10 +186,26 @@
           <li><strong>Añade tus juegos.</strong> Elige una carpeta con tus imágenes de disco o con <code>default.xbe</code>.</li>
           <li><strong>Inicia un juego.</strong> Si hace falta, cambia el controlador y la resolución en el perfil del juego.</li>
         </ol>
+        <p><a href="#migration">Transferir datos desde 2.0.0</a></p>
         <details><summary>¿Qué incluye el APK?</summary><p>El emulador, los controladores incluidos y los trucos sin conexión. El proyecto no distribuye juegos, archivos de BIOS ni imágenes del disco duro de Xbox.</p></details>
         <details><summary>¿Cómo inicio un juego desde ES-DE?</summary><p>Selecciona BoxForever (Standalone) en la <a href="https://github.com/Wannamingo/es-de-android-custom-systems">configuración de ES-DE para Android</a>.</p></details>
         <details><summary>¿Qué necesito para grabar repeticiones?</summary><p>Android 10 o posterior y un codificador H.264 por hardware.</p></details>
       </div>
+    </section>
+
+    <section class="wrap section setup" id="migration" aria-labelledby="migration-title">
+      <h2 id="migration-title">Transferir datos desde 2.0.0</h2>
+      <p>Desde la versión 3.0.0, BoxForever tiene un nuevo identificador de aplicación en Android. Las versiones 3.0.0 y 3.1.0 se instalan junto a 2.0.0 y usan un almacenamiento separado.</p>
+      <ol>
+        <li><strong>Conserva la versión 2.0.0 hasta verificar la transferencia.</strong> Sal del juego y vuelve a la biblioteca. Guarda el ZIP y el JSON en Descargas o en la microSD para que la nueva versión pueda abrirlos.</li>
+        <li><strong>Crea una copia de los datos de Xbox.</strong> En 2.0.0, abre <strong>Ajustes → Sistema Xbox → Disco duro de Xbox → Copia de seguridad de todos los datos</strong>. Mantén activados los <strong>estados guardados</strong> si quieres transferir las ranuras del emulador. Puedes omitir las unidades de caché. Guarda el ZIP y espera a que termine la copia.</li>
+        <li><strong>Exporta los ajustes.</strong> En 2.0.0, abre <strong>Ajustes → Aplicación → Copia de seguridad de todos los ajustes → Exportar todos los ajustes</strong>. El JSON incluye los ajustes generales y por juego, los controles táctiles, las asignaciones del mando, los atajos y el HUD.</li>
+        <li><strong>Vuelve a añadir las carpetas de juegos.</strong> En la nueva versión, abre Todos los ajustes si estás en la pantalla básica. Ve a <strong>Juegos y datos → Añadir una carpeta de juegos</strong> y concede acceso a las carpetas anteriores. Si solo quieres recuperar la biblioteca, con esto basta.</li>
+        <li><strong>Restaura el ZIP y el JSON.</strong> Abre el ZIP desde <strong>Sistema Xbox → Disco duro de Xbox → Restaurar una copia de seguridad</strong> y el JSON desde <strong>Aplicación → Copia de seguridad de todos los ajustes → Importar todos los ajustes</strong>. El ZIP sustituye el disco virtual de la nueva aplicación y sus ranuras si contiene estados guardados. El JSON sustituye los ajustes correspondientes. Antes de restaurar, exporta por separado cualquier progreso o ajuste nuevo que quieras conservar.</li>
+        <li><strong>Comprueba la transferencia.</strong> Abre la misma edición del juego y carga una partida desde su propio menú. Si transferiste estados, prueba una ranura y comprueba los ajustes del juego. Si hace falta, vuelve a importar los controladores de GPU desde sus ZIP originales. Conserva la instalación anterior y las copias hasta verificar el resultado.</li>
+      </ol>
+      <details><summary>¿Cómo transfiero las partidas guardadas de un solo juego?</summary><p>En 2.0.0, mantén pulsado el juego en la biblioteca y elige <strong>Datos del juego → Exportar datos del juego</strong>. En la nueva versión, elige <strong>Importar datos del juego</strong> para ese mismo juego. Para las ranuras del emulador, usa el ZIP completo con los estados guardados.</p></details>
+      <p><a href="https://github.com/Wannamingo/BoxForever/issues/18">Incidencia #18</a></p>
     </section>
 
     <section class="wrap support" id="support" aria-labelledby="support-title">

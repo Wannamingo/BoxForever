@@ -186,10 +186,26 @@
           <li><strong>Add your games.</strong> Choose a folder with your disc images or with <code>default.xbe</code>.</li>
           <li><strong>Launch a game.</strong> If needed, set the driver and resolution in the game's profile.</li>
         </ol>
+        <p><a href="#migration">Transfer data from 2.0.0</a></p>
         <details><summary>What's in the APK?</summary><p>The emulator, bundled drivers, and offline trainers. The project does not distribute games, BIOS files, or Xbox HDD images.</p></details>
         <details><summary>How do I launch a game through ES-DE?</summary><p>Select BoxForever (Standalone) in the <a href="https://github.com/Wannamingo/es-de-android-custom-systems">ES-DE settings for Android</a>.</p></details>
         <details><summary>What do video replays require?</summary><p>Android 10 or later and a hardware H.264 encoder.</p></details>
       </div>
+    </section>
+
+    <section class="wrap section setup" id="migration" aria-labelledby="migration-title">
+      <h2 id="migration-title">Transfer data from 2.0.0</h2>
+      <p>BoxForever uses a new Android app ID starting with 3.0.0. Versions 3.0.0 and 3.1.0 install alongside 2.0.0 and use separate storage.</p>
+      <ol>
+        <li><strong>Keep 2.0.0 installed until you verify the transfer.</strong> Exit any running game and return to the library. Save the ZIP and JSON to Downloads or your microSD card so the new app can open them.</li>
+        <li><strong>Back up Xbox data.</strong> In 2.0.0, go to <strong>Settings → Xbox system → Xbox hard disk → Back up everything</strong>. Keep <strong>Savestates</strong> checked to transfer emulator slots. You can skip Cache drives. Save the ZIP and wait for “Backup made”.</li>
+        <li><strong>Export settings.</strong> In 2.0.0, go to <strong>Settings → Application → Back up all settings → Export all settings</strong>. The JSON carries global and per-game settings, touch controls, controller mappings, hotkeys and HUD settings.</li>
+        <li><strong>Add your game folders again.</strong> In the new app, switch to All settings if the Basics screen is open. Go to <strong>Games and data → Add a games folder</strong> and grant access to the same folders. If you only need your library, this step is enough.</li>
+        <li><strong>Restore the ZIP and JSON.</strong> Open the ZIP via <strong>Xbox system → Xbox hard disk → Restore a backup</strong> and the JSON via <strong>Application → Back up all settings → Import all settings</strong>. The ZIP replaces the new app’s virtual Xbox disk and its emulator slots if the ZIP contains savestates. The JSON replaces the corresponding settings. Back up any progress or settings already in the new app first.</li>
+        <li><strong>Verify the transfer.</strong> Launch the same edition of the game and load a save from its own menu. If you transferred savestates, check a slot and your per-game settings. Re-import custom GPU drivers from their original ZIP files if needed. Keep the old app and backups until you have checked your progress.</li>
+      </ol>
+      <details><summary>How do I transfer in-game saves for just one game?</summary><p>In 2.0.0, long-press the game in the library and choose <strong>Game data → Export game data</strong>. In the new app, choose <strong>Import game data</strong> for the same game. For emulator slots, use the full ZIP with Savestates included.</p></details>
+      <p><a href="https://github.com/Wannamingo/BoxForever/issues/18">Issue #18</a></p>
     </section>
 
     <section class="wrap support" id="support" aria-labelledby="support-title">
