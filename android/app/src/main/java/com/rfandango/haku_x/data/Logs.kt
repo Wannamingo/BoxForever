@@ -11,11 +11,13 @@ import androidx.documentfile.provider.DocumentFile
 import com.rfandango.haku_x.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
+import java.io.BufferedReader
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.concurrent.thread
 
@@ -74,12 +76,40 @@ object Logs {
   }
 
   /** A game process starts: its own log in the running session. */
-  fun startGame(context: Context, name: String, why: String) {
+  fun startGame(context: Context, name: String, why: String, key: String) {
     val current = current(context).apply { mkdirs() }
     val n = current.list().orEmpty().mapNotNull { GAME.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
       .maxOrNull()?.plus(1) ?: 1
     val file = File(current, "game-$n-${fileName(name)}.log")
-    capture(file, "=== $name ($why), pid ${Process.myPid()}, started ${stamp(System.currentTimeMillis())}\n")
+    capture(file, "=== $name ($why), pid ${Process.myPid()}, started ${stamp(System.currentTimeMillis())}\n" +
+      "game-report: ${ProblemReport.logId(key)}\n")
+  }
+
+  /** Read only the newest run for this exact game. Opening a report never sends anything. */
+  internal fun <T> readGameReport(context: Context, key: String, parse: (BufferedReader) -> T): T? {
+    val id = "game-report: ${ProblemReport.logId(key)}"
+    fun read(reader: BufferedReader): T? = reader.use {
+      it.readLine()
+      if (it.readLine() == id) parse(it) else null
+    }
+    val activeDirs = listOf(current(context)) + root(context).listFiles { f ->
+      f.isDirectory && f.name.startsWith("packing-")
+    }.orEmpty()
+    val logs = activeDirs.flatMap { directory -> directory.listFiles { file -> GAME.matches(file.name) }.orEmpty().asList() }
+    for (file in logs.sortedByDescending { it.lastModified() }) {
+      runCatching { read(file.bufferedReader()) }.getOrNull()?.let { return it }
+    }
+    val archived = sessions(context).listFiles { f -> f.name.endsWith(".zip") }.orEmpty()
+    for (archive in archived.sortedByDescending { it.name }) {
+      runCatching {
+        ZipFile(archive).use { zip ->
+          val entries = zip.entries().asSequence().filter { GAME.matches(it.name) }.toList()
+          entries.sortedByDescending { GAME.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+            .firstNotNullOfOrNull { entry -> read(zip.getInputStream(entry).bufferedReader()) }
+        }
+      }.getOrNull()?.let { return it }
+    }
+    return null
   }
 
   /**

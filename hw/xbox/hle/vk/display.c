@@ -188,6 +188,42 @@ static int compare_double(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
+#define REPORT_INTERVALS 600
+static struct {
+    bool paused;
+    int64_t last;
+    unsigned count, next;
+    double ms[REPORT_INTERVALS];
+} g_report;
+
+void hle_disp_report_pause(bool paused)
+{
+    if (!g_disp.inited) return;
+    hle_mutex_lock(&g_disp.lock);
+    if (g_report.paused != paused) {
+        g_report.paused = paused;
+        g_report.last = 0;
+    }
+    hle_mutex_unlock(&g_disp.lock);
+}
+
+unsigned hle_disp_report_intervals(double *p95, double *p99)
+{
+    *p95 = *p99 = 0;
+    if (!g_disp.inited) return 0;
+    double samples[REPORT_INTERVALS];
+    hle_mutex_lock(&g_disp.lock);
+    const unsigned n = g_report.count;
+    memcpy(samples, g_report.ms, n * sizeof(double));
+    hle_mutex_unlock(&g_disp.lock);
+    if (n) {
+        qsort(samples, n, sizeof(double), compare_double);
+        *p95 = samples[(n * 95 + 99) / 100 - 1];
+        *p99 = samples[(n * 99 + 99) / 100 - 1];
+    }
+    return n;
+}
+
 void hle_disp_measure_end(double out[6])
 {
     double *samples = g_new(double, MEASURE_SAMPLES);
@@ -220,8 +256,16 @@ static void to_front(int i, uint32_t swap_id)
     }
     g_disp.s[i].state = SLOT_FRONT;
     g_disp.st.presented++;
+    const int64_t now = hle_now_ns();
+    if (!g_report.paused) {
+        if (g_report.last) {
+            g_report.ms[g_report.next] = (now - g_report.last) / 1e6;
+            g_report.next = (g_report.next + 1) % REPORT_INTERVALS;
+            if (g_report.count < REPORT_INTERVALS) g_report.count++;
+        }
+        g_report.last = now;
+    }
     if (g_measure.active) {
-        const int64_t now = hle_now_ns();
         if (g_measure.last && g_measure.samples < MEASURE_SAMPLES)
             g_measure.ms[g_measure.samples++] = (now - g_measure.last) / 1e6;
         g_measure.last = now;

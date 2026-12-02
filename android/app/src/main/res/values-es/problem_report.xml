@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="problem_report_title">Informe de un problema</string>
+  <string name="problem_report_preparing">Preparando el informe…</string>
+  <string name="problem_report_share">Compartir ZIP</string>
+  <string name="problem_report_failed">No se pudo preparar o compartir el informe.</string>
+</resources>

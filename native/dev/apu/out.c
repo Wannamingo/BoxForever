@@ -105,6 +105,14 @@ static struct {
     uint32_t callbacks, short_callbacks;
 } g_out = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
+static uint64_t g_short_device_callbacks, g_missing_device_frames;
+
+void nc_audio_report_gaps(uint64_t *callbacks, uint64_t *frames)
+{
+    *callbacks = __atomic_load_n(&g_short_device_callbacks, __ATOMIC_RELAXED);
+    *frames = __atomic_load_n(&g_missing_device_frames, __ATOMIC_RELAXED);
+}
+
 int apu_out_queued(void)
 {
     return (int)(apu_ld_acq(&g_out.head) - apu_ld_acq(&g_out.tail));
@@ -145,11 +153,11 @@ void apu_out_stats(uint32_t *callbacks, uint32_t *short_callbacks)
  * thread, and the frame thread keeps one to three callbacks queued (apu.c's
  * watermarks). Paused (nc_pause_set), silence, the ring kept: the frame
  * thread stops at its high watermark. */
-static void fill(uint8_t *stream, int bytes)
+static int fill(uint8_t *stream, int bytes)
 {
     if (nc_paused()) {
         memset(stream, 0, (size_t)bytes);
-        return;
+        return -1;
     }
     const int n = pop(stream, bytes);
     apu_inc(&g_out.callbacks);
@@ -165,11 +173,17 @@ static void fill(uint8_t *stream, int bytes)
         }
     }
     pthread_cond_broadcast(g_out.wake);
+    return n;
 }
 
 static aaudio_data_callback_result_t on_data(AAudioStream *s, void *user, void *data, int32_t frames)
 {
-    fill(data, frames * OUT_FRAME_BYTES);
+    const int requested = frames * OUT_FRAME_BYTES;
+    const int supplied = fill(data, requested);
+    if (supplied >= 0 && supplied < requested) {
+        __atomic_add_fetch(&g_short_device_callbacks, 1, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_missing_device_frames, (requested - supplied) / OUT_FRAME_BYTES, __ATOMIC_RELAXED);
+    }
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 

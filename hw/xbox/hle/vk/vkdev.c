@@ -292,17 +292,18 @@ int hle_vk_init(void)
     vkEnumerateDeviceExtensionProperties(v->phys, NULL, &ne, NULL);
     g_autofree VkExtensionProperties *ext = g_new(VkExtensionProperties, ne);
     vkEnumerateDeviceExtensionProperties(v->phys, NULL, &ne, ext);
+    VkPhysicalDeviceDriverProperties drv = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+    if (v->props.apiVersion >= VK_API_VERSION_1_2 ||
+        has_ext(ext, ne, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)) {
+        VkPhysicalDeviceProperties2 dp = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &drv };
+        vkGetPhysicalDeviceProperties2(v->phys, &dp);
+        hle_log("hakuX-hle-back", "vk: driver \"%s\" (%s)", drv.driverName, drv.driverInfo);
+    }
     if (getenv("HAKUX_HLE_REQUIRE_MALISX2")) {
         /* adrenotools can return a loader even when its HAL hook fell back
          * to the system driver. Verify the actual device, not just dlopen. */
-        VkPhysicalDeviceDriverProperties drv = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
-        VkPhysicalDeviceProperties2 dp = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &drv };
-        if (v->props.apiVersion >= VK_API_VERSION_1_2 ||
-            has_ext(ext, ne, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)) {
-            vkGetPhysicalDeviceProperties2(v->phys, &dp);
-        }
         if (!hle_vk_is_malisx2(&v->props, &drv)) {
             snprintf(g_hle_unavailable, sizeof(g_hle_unavailable),
                      "did not load MaliSX2 (the Android loader selected a different driver)");

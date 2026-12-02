@@ -43,6 +43,8 @@ typedef struct HleDispStats {
     uint64_t written, presented, dropped, write_waits;
 } HleDispStats;
 HleDispStats hle_disp_stats(void);
+void hle_disp_report_pause(bool paused);
+unsigned hle_disp_report_intervals(double *p95, double *p99);
 
 /* Explicit calibration window. Frame intervals are taken where a new image
  * becomes front, not from the HUD's polling or the panel refresh rate.

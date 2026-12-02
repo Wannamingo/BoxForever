@@ -56,6 +56,7 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
   val cloudRevision by com.rfandango.haku_x.data.CloudSaves.revision.collectAsStateWithLifecycle()
   var archiveRevision by remember(key) { mutableIntStateOf(0) }
   var importingSlot by remember(key) { mutableStateOf(false) }
+  var preparingReport by remember(key) { mutableStateOf(false) }
   val openSlotArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) {
       importingSlot = true
@@ -190,6 +191,18 @@ fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading:
         ActionItem(stringResource(R.string.ui_library_set_cover), null, null) { pickCover.launch(arrayOf("image/*")) }
       }
       ActionItem(stringResource(R.string.ux_media), null, null) { media = true }
+      ActionItem(stringResource(R.string.problem_report_title), null, null, enabled = !preparingReport) {
+        preparingReport = true
+        scope.launch {
+          val format = ProblemReport.format(game.relativePath, game.kind == GameKind.FOLDER, disc?.isFullDump)
+          val draft = withContext(Dispatchers.IO) {
+            runCatching { ProblemReport.create(context, ProblemReport.Run(key, format)) }
+          }
+          preparingReport = false
+          draft.onSuccess { ProblemReport.preview(context, it).show() }
+            .onFailure { ProblemReport.failure(context) }
+        }
+      }
       ActionItem(stringResource(R.string.game_pin_shortcut), null, null) {
         scope.launch {
           val image = withContext(Dispatchers.IO) { GameShortcuts.cover(context, game, disc) }

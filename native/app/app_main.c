@@ -223,6 +223,7 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 
 /* native/dev/apu/out.c: the output stream paused with the emulation */
 void nc_audio_set_paused(bool on);
+void nc_audio_report_gaps(uint64_t *callbacks, uint64_t *frames);
 void nc_audio_replay_enable(bool enabled);
 int64_t nc_audio_replay_read(void *dst, int64_t capacity);
 
@@ -278,6 +279,20 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 {
     nc_kernel_set_paused(&g_core.kernel, on != JNI_FALSE);
     nc_audio_set_paused(on != JNI_FALSE);
+    hle_disp_report_pause(on != JNI_FALSE);
+}
+
+EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetProblemStats(
+    JNIEnv *env, jclass cls)
+{
+    double p95, p99;
+    const unsigned count = hle_disp_report_intervals(&p95, &p99);
+    uint64_t callbacks, samples;
+    nc_audio_report_gaps(&callbacks, &samples);
+    jlong fields[] = { count, (jlong)(p95 * 1000), (jlong)(p99 * 1000), (jlong)callbacks, (jlong)samples };
+    jlongArray result = (*env)->NewLongArray(env, 5);
+    if (result) (*env)->SetLongArrayRegion(env, result, 0, 5, fields);
+    return result;
 }
 
 /* Savestates (native/state): the running game saved to path, on the

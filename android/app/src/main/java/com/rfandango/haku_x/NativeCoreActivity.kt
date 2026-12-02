@@ -45,6 +45,7 @@ import com.rfandango.haku_x.data.ModChoices
 import com.rfandango.haku_x.data.ModRun
 import com.rfandango.haku_x.data.Network
 import com.rfandango.haku_x.data.PlayerSlot
+import com.rfandango.haku_x.data.ProblemReport
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.XboxDisc
@@ -234,6 +235,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * or the HLE GPU does not support the game. Say which and go back, instead
    * of a black screen. */
   private var fatalShown = false
+  private var lastReportSampleAt = 0L
   private val fatalRunnable = object : Runnable {
     override fun run() {
       val why = nativeGetFatal()
@@ -290,6 +292,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         capabilitiesPublished=true
         Thread { runCatching { com.rfandango.haku_x.data.RendererCapabilitiesStore(this@NativeCoreActivity).write(json) }
           .onFailure { Log.w(TAG,"Could not store renderer capabilities",it) } }.start()
+      }
+      val now = SystemClock.elapsedRealtime()
+      if (now - lastReportSampleAt >= 15_000L && nativeGetFrameShown()) {
+        lastReportSampleAt = now
+        val values = launchSettings?.values
+        ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats()),
+          values?.get(GameSetting.RENDER_SCALE.key), values?.get(GameSetting.RAM_MB.key))
       }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
     }
@@ -530,7 +539,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       intent.getBooleanExtra(EXTRA_RELAUNCH, false) -> "relaunched into another XBE"
       intent.hasExtra(EXTRA_LOADSTATE) -> "loading a savestate"
       else -> "started"
-    })
+    }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
     if (AppPrefs(this).networkMode == AppPrefs.NET_LAN) {
       multicastLock = Network.multicastLock(this)
@@ -1102,7 +1111,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun gameKey(): String {
     if (dashboard) return GameOverrides.gameKey(DASHBOARD_TITLE_ID, 0L, null)
     gameKeyMemo?.let { (uri, key) -> if (uri == discUri) return key }
-    val (titleId, version) = discUri?.let { uri -> XboxDisc.open(this, uri) { it.titleId to it.version } } ?: (0L to 0L)
+    val (titleId, version) = discUri?.let { uri -> XboxDisc.open(this, uri) {
+      reportFullIso = it.partitionOffset != 0L
+      it.titleId to it.version
+    } } ?: (0L to 0L)
     val path = getSharedPreferences(AppPrefs.NAME, Context.MODE_PRIVATE).getString("current_game_relative_path", null)
     val key = GameOverrides.gameKey(titleId, version, path)
     gameKeyMemo = discUri to key
@@ -1110,6 +1122,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   private var gameKeyMemo: Pair<Uri?, String>? = null
+  private var reportFullIso: Boolean? = null
 
   private var discUri: Uri? = null
 
@@ -1311,10 +1324,36 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       items += getString(if (replayEnabled) R.string.replay_disable else R.string.replay_enable) to ::toggleVideoReplay
     }
     items += getString(R.string.renderer_movie_toggle) to { runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT) }
+    items += getString(R.string.problem_report_title) to ::showProblemReport
     val panel = com.rfandango.haku_x.ui.PauseMenu(this, title, items, initialActionIndex = 1)
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action -> action(); dialog.dismiss() }
     panel.attach(dialog)
+  }
+
+  private fun showProblemReport() {
+    val key = gameKey()
+    val uri = discUri
+    val fullIso = reportFullIso
+    val values = launchSettings?.values
+    val metrics = ProblemReport.Metrics.from(nativeGetProblemStats())
+    val waiting = showMenuDialog(AlertDialog.Builder(this).setMessage(R.string.problem_report_preparing).setCancelable(false))
+    Thread {
+      val prepared = runCatching {
+        val media = uri?.let { com.rfandango.haku_x.data.GameSources.metadata(this, it) }
+        val name = media?.first?.let { DocumentFile.fromSingleUri(this, it)?.name }
+        val format = if (dashboard) "Dashboard" else ProblemReport.format(name, media?.second == true, fullIso)
+        ProblemReport.create(applicationContext, ProblemReport.Run(key, format,
+          values?.get(GameSetting.RENDER_SCALE.key), values?.get(GameSetting.RAM_MB.key)?.toIntOrNull(), metrics))
+      }
+      runOnUiThread {
+        if (!isFinishing && !isDestroyed) {
+          prepared.onSuccess { showMenuDialog(ProblemReport.preview(this, it)) }
+            .onFailure { ProblemReport.failure(this) }
+          waiting.dismiss()
+        }
+      }
+    }.start()
   }
 
   private fun showPicturePreview() {
@@ -1829,6 +1868,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** FPS, average/last ms, PB mode; clock percent and status (0 unavailable, 1 warming, 2 ready, 3 paused). */
     @JvmStatic
     external fun nativeGetFrameStats(): FloatArray?
+    @JvmStatic external fun nativeGetProblemStats(): LongArray?
 
     @JvmStatic external fun nativeMeasureStart()
     @JvmStatic external fun nativeMeasureEnd(): DoubleArray

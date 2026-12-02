@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="problem_report_title">Отчёт о проблеме</string>
+  <string name="problem_report_preparing">Подготовка отчёта…</string>
+  <string name="problem_report_share">Поделиться ZIP</string>
+  <string name="problem_report_failed">Не удалось подготовить или отправить отчёт.</string>
+</resources>
