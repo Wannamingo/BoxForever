@@ -1,13 +1,16 @@
 package com.rfandango.haku_x.data.hdd
 
 import java.io.File
-import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 import java.util.Properties
+import java.util.zip.CheckedInputStream
+import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -98,99 +101,123 @@ object Backup {
     return XboxHdd.Result(files, done, emptyList())
   }
 
-  private class Counting(i: InputStream) : FilterInputStream(i) {
-    var count = 0L
-    override fun read(): Int = super.read().also { if (it >= 0) count++ }
-    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count += it }
-    override fun skip(n: Long): Long = super.skip(n).also { count += it }
-  }
-
   /**
    * The backup in input (size bytes, for the progress) restored over native: written aside first, then
    * swapped in for the disk and, if it has them, the savestates. Cache drives it doesn't have stay.
    */
   fun restore(input: InputStream, size: Long, native: File, progress: XboxHdd.Progress): XboxHdd.Result {
-    val tmp = File(native, ".restore")
-    tmp.deleteRecursively()
-    tmp.mkdirs()
-    val root = tmp.canonicalPath + File.separator
-    var info: Info? = null
+    native.mkdirs()
+    val tmp = Files.createTempDirectory(native.toPath(), ".restore-").toFile()
+    val stage = File(tmp, "stage").apply { mkdir() }
+    val root = stage.canonicalPath + File.separator
+    val incoming = File(tmp, "backup.zip")
     val dirTimes = ArrayList<Pair<File, Long>>()
-    val skipped = ArrayList<String>()
+    val seen = HashSet<String>()
     var files = 0
     var bytes = 0L
+    var keepRecovery = false
     val buf = ByteArray(1 shl 16)
     try {
-      val counted = Counting(input)
-      ZipInputStream(counted.buffered(1 shl 16)).use { z ->
-        while (true) {
-          val e = z.nextEntry ?: break
-          if (info == null) {
-            if (e.name != MARKER) throw IOException("not a hakuX backup")
-            info = parse(z).also { if (it.kind != "backup") throw IOException("not a hakuX backup") }
-            continue
-          }
+      input.use { source -> incoming.outputStream().buffered().use { output ->
+        var copied = 0L
+        var n = source.read(buf)
+        while (n != -1) {
+          output.write(buf, 0, n)
+          copied += n
+          progress.update(copied, size.coerceAtLeast(copied), incoming.name)
+          n = source.read(buf)
+        }
+      } }
+      val info = ZipFile(incoming).use { zip ->
+        val list = zip.entries().asSequence().toList()
+        val marker = list.firstOrNull()?.takeIf { it.name == MARKER && it.size in 1..4096 }
+          ?: throw IOException("not a hakuX backup")
+        val info = zip.getInputStream(marker).use(::parse)
+        if (info.kind != "backup") throw IOException("not a hakuX backup")
+        val total = list.sumOf { if (it.isDirectory) 0L else it.size.coerceAtLeast(0L) }
+        for (e in list.drop(1)) {
           val name = e.name.replace('\\', '/').trimEnd('/')
-          val f = File(tmp, name)
-          if (!(name == "hdd" || name.startsWith("hdd/") || name == "states" || name.startsWith("states/")) ||
-              !(f.canonicalPath + File.separator).startsWith(root)) {
-            skipped += e.name
-            continue
+          val f = File(stage, name)
+          val underHdd = name == "hdd" || name.startsWith("hdd/")
+          val underStates = name == "states" || name.startsWith("states/")
+          if ((!underHdd && !(info.states && underStates)) || name.split('/').any { it == "." || it == ".." || it.isEmpty() } ||
+              !f.canonicalPath.startsWith(root) || !seen.add(f.canonicalPath)) {
+            throw IOException("Invalid or duplicate entry in backup")
           }
           if (e.isDirectory) {
-            f.mkdirs()
+            if (!f.isDirectory && !f.mkdirs()) throw IOException("Cannot stage a backup directory")
             if (e.time != -1L) dirTimes += f to e.time
           } else {
+            if (name == "hdd" || name == "states") throw IOException("Backup root is not a directory")
             f.parentFile!!.mkdirs()
-            f.outputStream().use { o ->
-              while (true) {
-                val n = z.read(buf)
-                if (n < 0) break
-                o.write(buf, 0, n)
-                bytes += n
-                progress.update(counted.count, size, name)
+            val crc = CRC32()
+            var length = 0L
+            CheckedInputStream(zip.getInputStream(e), crc).use { entry ->
+              f.outputStream().use { o ->
+                while (true) {
+                  val n = entry.read(buf)
+                  if (n < 0) break
+                  length += n
+                  if (length > e.size) throw IOException("Invalid backup entry length")
+                  o.write(buf, 0, n)
+                  bytes += n
+                  progress.update(bytes, total, name)
+                }
               }
             }
+            if (length != e.size || crc.value != e.crc) throw IOException("Corrupted backup entry")
             if (e.time != -1L) f.setLastModified(e.time)
             files++
           }
         }
+        info
       }
-      val i = info ?: throw IOException("not a hakuX backup")
+      val hdd = File(stage, "hdd")
+      if (!hdd.walkTopDown().any { it.isFile }) throw IOException("Backup has no Xbox HDD files")
       for ((d, t) in dirTimes.asReversed()) d.setLastModified(t)
 
-      fun restoreDisk() {
-        swap(File(native, "hdd"), File(tmp, "hdd").apply { mkdirs() }) { old, cur ->
-          if (!i.caches) for (c in old.listFiles().orEmpty()) if (isCache(c.name)) c.renameTo(File(cur, c.name))
+      if (!info.caches && hdd.listFiles().orEmpty().any { isCache(it.name) }) {
+        throw IOException("Backup contains undeclared cache drives")
+      }
+      fun install() {
+        val originals = File(tmp, "originals").apply { mkdir() }
+        val moved = ArrayList<Pair<File, File>>()
+        fun move(from: File, to: File) {
+          if (!from.renameTo(to)) throw IOException("Cannot move ${from.name} into place")
+          moved += from to to
+        }
+        try {
+          for (name in if (info.states) listOf("hdd", "states") else listOf("hdd")) {
+            val current = File(native, name)
+            if (current.exists()) move(current, File(originals, name))
+            val replacement = File(stage, name)
+            if (!replacement.isDirectory && !replacement.mkdir()) throw IOException("Cannot stage directory $name")
+            move(replacement, current)
+          }
+          if (!info.caches) for (cache in File(originals, "hdd").listFiles().orEmpty().filter { isCache(it.name) }) {
+            move(cache, File(native, "hdd/${cache.name}"))
+          }
+        } catch (error: Exception) {
+          for ((from, to) in moved.asReversed()) {
+            if (!to.renameTo(from)) keepRecovery = true
+          }
+          if (keepRecovery) throw IOException("Restore could not roll back completely. Backup data remains in ${tmp.name}.", error)
+          throw error
         }
       }
-      if (i.states) {
+      if (info.states) {
         val states = File(native, "states")
         com.rfandango.haku_x.data.SaveStateStore.locked(states) {
           if (states.listFiles().orEmpty().any { it.isDirectory &&
               com.rfandango.haku_x.data.SaveStateStore.protectedCount(it) > 0 }) {
             throw IOException("The backup would replace protected save slots")
           }
-          restoreDisk()
-          swap(states, File(tmp, "states").apply { mkdirs() })
+          install()
         }
-      } else restoreDisk()
+      } else install()
     } finally {
-      tmp.deleteRecursively()
+      if (!keepRecovery) tmp.deleteRecursively()
     }
-    return XboxHdd.Result(files, bytes, skipped)
-  }
-
-  /** cur replaced by new: the old one is set aside until new is in place, and keep takes what stays of it. */
-  private fun swap(cur: File, new: File, keep: (old: File, cur: File) -> Unit = { _, _ -> }) {
-    val old = File(cur.parentFile, ".restore-old-${cur.name}")
-    old.deleteRecursively()
-    if (cur.exists() && !cur.renameTo(old)) throw IOException("can't move ${cur.name} aside")
-    if (!new.renameTo(cur)) {
-      old.renameTo(cur)
-      throw IOException("can't put the restored ${cur.name} in place")
-    }
-    if (old.exists()) keep(old, cur)
-    old.deleteRecursively()
+    return XboxHdd.Result(files, bytes, emptyList())
   }
 }

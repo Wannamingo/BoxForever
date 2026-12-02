@@ -76,7 +76,7 @@ internal object ProblemReport {
       val fields = logLine.matchEntire(line)?.groupValues ?: return@forEachLine
       val (time, level, tag, raw) = fields.drop(1)
       if (!tag.startsWith("hakuX") || sensitive.containsMatchIn(raw)) return@forEachLine
-      val message = locations.replace(raw, "[path]").take(320)
+      val message = (locations.find(raw)?.let { raw.substring(0, it.range.first) + "[path]" } ?: raw).take(320)
       if (tag == "hakuX-hle-back") {
         if (message.startsWith("vk: device ")) device = message.substringBefore(" floor=").removePrefix("vk: ")
         if (message.startsWith("vk: driver ")) driver = message.removePrefix("vk: driver ")
@@ -148,8 +148,12 @@ internal object ProblemReport {
     .setPositiveButton(R.string.problem_report_share) { _, _ ->
       runCatching {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".game-media", draft.file)
-        val send = Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri)
-          .setClipData(ClipData.newRawUri(draft.file.name, uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val send = Intent(Intent.ACTION_SEND).apply {
+          type = "application/zip"
+          putExtra(Intent.EXTRA_STREAM, uri)
+          clipData = ClipData.newRawUri(draft.file.name, uri)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         context.startActivity(Intent.createChooser(send, context.getString(R.string.problem_report_share)))
       }.onFailure { failure(context) }
     }
