@@ -51,6 +51,16 @@ int main(void)
     uint32_t mesh[16] = {(14u << 16) | 0x12, (18u << 16) | 0x12,
                          (34u << 16) | 0x12, (50u << 16) | 0x12};
     assert(hle_vertex_pack_plan(mesh, 0, 66, 0, &p));
+
+    /* Shaolin Monks: two floats start at byte 10 in an 18-byte stream. */
+    const uint32_t shaolin[16] = {(10u << 16) | 0x22};
+    assert(hle_vertex_pack_plan(shaolin, 0, 18, 0, &p));
+    assert(p.stride == 8 && p.src[0] == 10 && p.bytes[0] == 8);
+    assert(hle_vertex_pack_copy(&p, source, 36, 18, result, 16, 2));
+    assert(memcmp(source + 10, result, 8) == 0);
+    assert(memcmp(source + 28, result + 8, 8) == 0);
+    assert(!hle_vertex_pack_copy(&p, source, 35, 18, result, 16, 2));
+
     puts("Vertex repack: 50-byte skinned mesh, exact data preservation, alignment, bounds and constant/other bindings passed");
     return 0;
 }
