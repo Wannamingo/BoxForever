@@ -1093,8 +1093,7 @@ bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h)
         return false;
     }
     const int64_t ta0 = hle_now_ns();
-    r = T.vkAcquireNextImageKHR(g_hvk.dev, g_ps.sc, 100000000ull, f->acquired, VK_NULL_HANDLE,
-                                         &g_ps.idx);
+    r = hle_present_acquire_image(T.vkAcquireNextImageKHR, g_hvk.dev, g_ps.sc, f->acquired, &g_ps.idx);
     const int64_t acquire_elapsed = hle_now_ns() - ta0;
     g_acquire_ns += acquire_elapsed;
     if (acquire_elapsed >= 50000000ll) {

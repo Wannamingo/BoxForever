@@ -227,11 +227,38 @@ static void test_present_retry(VkResult result) {
     assert(waits == 3);
 }
 
+static unsigned acquire_calls;
+static VkResult VKAPI_CALL mock_acquire(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout,
+                                        VkSemaphore semaphore, VkFence fence, uint32_t *index) {
+    assert(device == (VkDevice)(uintptr_t)1 && swapchain == (VkSwapchainKHR)(uintptr_t)2);
+    assert(semaphore == (VkSemaphore)(uintptr_t)3 && fence == VK_NULL_HANDLE);
+    assert(timeout > 0 && timeout <= 2000000ull);
+    if (++acquire_calls <= 7) return VK_TIMEOUT;
+    if (acquire_calls == 8) return VK_NOT_READY;
+    *index = 1;
+    return VK_SUCCESS;
+}
+
+static void test_acquire_retry(void) {
+    uint32_t index = UINT32_MAX;
+    for (unsigned attempt = 0; attempt < 9; ++attempt) {
+        const VkResult result = hle_present_acquire_image(mock_acquire, (VkDevice)(uintptr_t)1,
+            (VkSwapchainKHR)(uintptr_t)2, (VkSemaphore)(uintptr_t)3, &index);
+        assert(result == (attempt < 7 ? VK_TIMEOUT : attempt == 7 ? VK_NOT_READY : VK_SUCCESS));
+        assert(index == (attempt == 8 ? 1u : UINT32_MAX));
+        assert(acquire_calls == attempt + 1);
+    }
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *test = argv[1];
     if (!strcmp(test, "present_retry") || !strcmp(test, "present_loss")) {
         test_present_retry(!strcmp(test, "present_retry") ? VK_SUCCESS : VK_ERROR_DEVICE_LOST);
+        printf("PASS %s\n", test); return 0;
+    }
+    if (!strcmp(test, "acquire_retry")) {
+        test_acquire_retry();
         printf("PASS %s\n", test); return 0;
     }
     hle_mutex_init(&queue_lock);

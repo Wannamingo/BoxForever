@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <vulkan/vulkan_core.h>
 
-/* Completion waits share the window thread with input and lifecycle events. */
+/* Presentation waits share the window thread with input and lifecycle events. */
 #define HLE_PRESENT_REFRESH_WAIT_NS 2000000ull
 
 typedef struct HlePendingPresent {
@@ -13,6 +13,15 @@ typedef struct HlePendingPresent {
     uint32_t shader_gen;
     bool shader_fallback;
 } HlePendingPresent;
+
+/* Leave the last image on screen if the native window's buffer queue is
+ * full. The window loop services events and retries without submitting. */
+static inline VkResult hle_present_acquire_image(PFN_vkAcquireNextImageKHR acquire,
+                                                 VkDevice device, VkSwapchainKHR swapchain,
+                                                 VkSemaphore ready, uint32_t *index)
+{
+    return acquire(device, swapchain, HLE_PRESENT_REFRESH_WAIT_NS, ready, VK_NULL_HANDLE, index);
+}
 
 /* The presenter owns the image until its render submit completes.
  * On timeout another refresh tries the same submit, without acquiring again. */

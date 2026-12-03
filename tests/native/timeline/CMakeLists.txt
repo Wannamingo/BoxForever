@@ -23,7 +23,7 @@ endif()
 enable_testing()
 foreach(case ordered wrap pressure loss submit_failure reset_failure init_failure native native_poll
              loss_readback_fence loss_readback_timeline idle_watcher loss_at_reset invalidate_failure
-             present_retry present_loss)
+             present_retry present_loss acquire_retry)
   add_test(NAME timeline_${case} COMMAND test_timeline ${case})
   set_tests_properties(timeline_${case} PROPERTIES TIMEOUT 15)
 endforeach()
