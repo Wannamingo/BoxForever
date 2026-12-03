@@ -2,6 +2,8 @@
  * hakuX HLE GPU — push-buffer mode's drawing (pbdraw.h).
  */
 #include "hw/xbox/hle/base.h"
+#include "hw/xbox/hle/host.h"
+#include "hw/xbox/hle/pb/scanout_timing.h"
 #include "hw/xbox/hle/pb/tex_view.h"
 #include "hw/xbox/hle/pb/vertex_repack.h"
 #include "hw/xbox/hle/pb/writeback_policy.h"
@@ -44,6 +46,7 @@
 #define NV097_SET_WINDOW_CLIP_HORIZONTAL  0x02C0u   /* 8 of them: x min 11:0, max 27:16 */
 #define NV097_SET_WINDOW_CLIP_VERTICAL    0x02E0u   /* 8 of them: y min 11:0, max 27:16 */
 #define NV097_FLIP_INCREMENT_WRITE        0x012Cu
+#define NV_PCRTC_START                    0x00600800u
 #define NV097_SET_ZPASS_PIXEL_COUNT_ENABLE 0x17CCu  /* 1: a visibility test counts */
 #define NV097_SET_ZSTENCIL_CLEAR_VALUE    0x1D8Cu
 #define NV097_SET_COLOR_CLEAR_VALUE       0x1D90u
@@ -98,7 +101,6 @@
 
 #define MAX_OBJS 128
 #define MAX_ZREADS 8
-#define SCAN_IDLE_NS 100000000              /* nothing presented this long: the title isn't flipping */
 #define TEX_SLOTS 2048u                     /* the texture table (open addressing) */
 #define TEX_MAX 1536u                       /* ... this full: the least recently used go (tex_evict) */
 
@@ -173,6 +175,7 @@ static struct {
     uint64_t writebacks;                /* small targets copied back to memory */
     uint32_t shown_id;                  /* the object last presented */
     int64_t shown_ns;                   /* ... when (atomic: hle_pbd_scan_due) */
+    int64_t last_swap_ns;               /* decoder start or last flip command */
     uint64_t scan_presents;             /* frames on screen the CPU changed, shown again */
     uint64_t shown_written;             /* ... its written then */
     uint64_t wseq;                      /* draws, clears and copies into objects */
@@ -323,6 +326,7 @@ static void ff_regs_init(void)
 bool hle_pbd_start(void)
 {
     memset(&g_pd, 0, sizeof(g_pd));
+    __atomic_store_n(&g_pd.last_swap_ns, hle_now_ns(), __ATOMIC_RELAXED);
     ff_regs_init();
     vsh_forget();                           /* program memory starts empty */
     g_pd.next_id = 1;
@@ -1562,6 +1566,7 @@ static void swap(void)
     g_pd.swaps++;
     g_pd.epoch++;
     g_pd.kick_ns = hle_now_ns();
+    __atomic_store_n(&g_pd.last_swap_ns, g_pd.kick_ns, __ATOMIC_RELAXED);
     g_pd.vis_unsent = false;                /* a swap submits */
     c->surf = id;
     c->dump_off = HLE_SWAP_NO_DUMP;
@@ -1737,8 +1742,9 @@ static bool present_flipped(void)
 
 bool hle_pbd_scan_due(void)
 {
-    const int64_t t = __atomic_load_n(&g_pd.shown_ns, __ATOMIC_RELAXED);
-    return g_pd.on && t && hle_now_ns() - t > SCAN_IDLE_NS;
+    const int64_t shown = __atomic_load_n(&g_pd.shown_ns, __ATOMIC_RELAXED);
+    const int64_t last_swap = __atomic_load_n(&g_pd.last_swap_ns, __ATOMIC_RELAXED);
+    return g_pd.on && pb_scanout_due(hle_now_ns(), shown, last_swap);
 }
 
 void hle_pbd_scanout(void)
@@ -1755,7 +1761,7 @@ void hle_pbd_scanout(void)
                         __atomic_load_n(&g_pd.pend_tail, __ATOMIC_ACQUIRE));
         }
     }
-    if (!g_pd.on || !g_pd.shown_id || !hle_pbd_scan_due()) {
+    if (!hle_pbd_scan_due()) {
         return;
     }
     if (present_flipped()) {
@@ -1765,9 +1771,21 @@ void hle_pbd_scanout(void)
      * unbinds aren't written back), or what the GPU drew there since it was
      * shown: front-buffer rendering, Conker's "Loading..." screen while its
      * level loads, drawn into the frame on screen with no flip). */
-    const bool cpu = rt_cpu_upload(g_pd.shown_id, false);
-    const PbObj *so = obj_of(g_pd.shown_id);
-    const bool gpu = !cpu && so && so->written != g_pd.shown_written;
+    uint32_t id = g_pd.shown_id;
+    const int64_t last_swap = __atomic_load_n(&g_pd.last_swap_ns, __ATOMIC_RELAXED);
+    if (pb_scanout_no_flip(hle_now_ns(), last_swap)) {
+        /* Look up the live display address, including after a state load.
+         * A full-frame CopyRects updates the target's write sequence. The
+         * next VBlank picks up that copy, or the last of several copies. */
+        const uint32_t front = object_at(hle_host_gpu_reg(NV_PCRTC_START) & 0x0FFFFFFFu);
+        if (front) {
+            id = front;
+        }
+    }
+    const bool cpu = rt_cpu_upload(id, false);
+    const PbObj *so = obj_of(id);
+    const bool gpu = !cpu && so && so->written &&
+        (id != g_pd.shown_id || so->written != g_pd.shown_written);
     if (!cpu && !gpu) {
         return;
     }
@@ -1783,9 +1801,9 @@ void hle_pbd_scanout(void)
     }
     if (g_pd.scan_presents++ < 4) {
         hle_log("hakuX-hle-pb", "scanout: the %s wrote the frame on screen (%u) and the title doesn't "
-                "flip: shown again (first 4 logged)", cpu ? "CPU" : "GPU", g_pd.shown_id);
+                "flip: shown again (first 4 logged)", cpu ? "CPU" : "GPU", id);
     }
-    present_now(g_pd.shown_id);
+    present_now(id);
 }
 
 void hle_pbd_cpu_display(uint32_t pa)
@@ -4333,6 +4351,7 @@ bool hle_pbd_state_set(const HlePbdState *s, const float *imm, const uint32_t *i
     memcpy(g_pd.idx, idx, (size_t)s->nidx * sizeof(uint32_t));
     g_pd.clears = s->clears;
     g_pd.swaps = s->swaps;
+    __atomic_store_n(&g_pd.last_swap_ns, hle_now_ns(), __ATOMIC_RELAXED);
     g_pd.draws = s->draws;
     if (s->vis_open) {
         /* the test's draws so far were counted by the run that saved */
