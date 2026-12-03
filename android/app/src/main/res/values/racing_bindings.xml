@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_racing_bindings">Button assignments</string>
+  <string name="game_racing_bindings_hint">Choose the Xbox input each on-screen button sends in this game.</string>
+  <string name="game_racing_bindings_reset">Restore default assignments</string>
+  <string name="game_racing_bindings_save">Save</string>
+</resources>

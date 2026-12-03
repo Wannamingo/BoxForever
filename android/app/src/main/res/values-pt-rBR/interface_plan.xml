@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="interface_graphics">Gráficos e FPS</string>
+  <string name="interface_display">Tela e imagem</string>
+  <string name="interface_library">Biblioteca e mídia</string>
+  <string name="interface_saves">Salvamentos e transferência</string>
+  <string name="interface_system">Sistema Xbox e rede</string>
+  <string name="interface_reset_section">Restaurar os ajustes globais da seção</string>
+  <string name="interface_restore_access">Restaurar acesso</string>
+  <string name="interface_restore_access_missing">A pasta escolhida não contém uma cópia com o mesmo ID de jogo e revisão.</string>
+  <string name="interface_restore_access_choose">Escolha a cópia correspondente</string>
+  <string name="interface_restore_access_no_id">Abra novamente a pasta original da biblioteca. O jogo não tem um ID para localizar outra cópia.</string>
+  <string name="interface_save_center">Salvamentos</string>
+  <string name="interface_save_xbox">Salvamentos do Xbox</string>
+  <string name="interface_save_manual">Slots manuais</string>
+  <string name="interface_save_cloud">Versões na nuvem</string>
+  <string name="interface_save_latest">Último salvamento</string>
+  <string name="interface_quick_settings">Ajustes rápidos</string>
+  <string name="interface_quick_limit">Você pode fixar até quatro ajustes.</string>
+  <string name="interface_session">Até o fim da sessão</string>
+  <string name="interface_source">Origem</string>
+  <string name="interface_quick_pin">Fixar no menu de pausa</string>
+  <string name="interface_quick_unpin">Remover do menu de pausa</string>
+</resources>

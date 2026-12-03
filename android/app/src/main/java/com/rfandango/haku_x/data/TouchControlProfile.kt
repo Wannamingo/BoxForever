@@ -5,11 +5,11 @@ enum class TouchControlProfile(val id: String) {
 
   companion object {
     fun supportsShooter(gameKey: String) = gameKey.substringBefore('.').equals("4D530064", ignoreCase = true)
-    fun supportsRacing(gameKey: String) = gameKey.substringBefore('.').equals("4541005B", ignoreCase = true)
+    fun usesBurnoutRacingLabels(gameKey: String) = gameKey.substringBefore('.').equals("4541005B", ignoreCase = true)
 
     fun availableForGame(gameKey: String): List<TouchControlProfile> = when {
-      supportsShooter(gameKey) -> listOf(CLASSIC, SHOOTER)
-      supportsRacing(gameKey) -> listOf(CLASSIC, RACING)
+      supportsShooter(gameKey) -> listOf(CLASSIC, SHOOTER, RACING)
+      gameKey.isNotBlank() -> listOf(CLASSIC, RACING)
       else -> listOf(CLASSIC)
     }
 

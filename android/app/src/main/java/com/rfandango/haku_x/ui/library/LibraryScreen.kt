@@ -170,6 +170,8 @@ fun LibraryScreen(
     (configuration.screenHeightDp < 420 || configuration.screenWidthDp >= configuration.screenHeightDp * 1.95f)
   val showHeaderIcon = !shortLandscape || configuration.screenWidthDp >= 600
   val gridState = rememberLazyGridState()
+  var returnTo by rememberSaveable { mutableStateOf<String?>(null) }
+  val returningGame = remember { returnTo }
   fun selectFilter(recent: Boolean = false, favorites: Boolean = false, group: String? = null) {
     if (recentOnly != recent || favoritesOnly != favorites || selectedCollection != group) gridState.requestScrollToItem(0)
     recentOnly = recent
@@ -186,6 +188,7 @@ fun LibraryScreen(
     val game = detailsRequest ?: return@LaunchedEffect
     val disc = vm.resolveDisc(game)
     detailsRequest = null
+    returnTo = game.uri.toString()
     onOpenGame(game, disc)
   }
   var showCoverSize by remember { mutableStateOf(false) }
@@ -345,10 +348,11 @@ fun LibraryScreen(
             onLaunch, { game, disc ->
               if (disc == null && state.loading) detailsRequest = game else {
                 detailsRequest = null
+                returnTo = game.uri.toString()
                 onOpenGame(game, disc)
               }
             }, onLoadState, vm::resolveDisc, libraryView, coverSize, presentation, coverRevision,
-            gridState, state.query, recentOnly,
+            gridState, state.query, recentOnly, returningGame,
           )
           state.loading -> Unit
           !state.folderReady -> Message(stringResource(R.string.library_no_folder)) {
@@ -450,6 +454,7 @@ private fun GameList(
   gridState: LazyGridState,
   query: String,
   recentOnly: Boolean,
+  returningGame: String?,
 ) {
   var launchFor by remember { mutableStateOf<Game?>(null) }
   var unavailableGame by remember { mutableStateOf<Game?>(null) }
@@ -466,13 +471,14 @@ private fun GameList(
   val idStyle = SMALL_PRINT.copy(fontFamily = FontFamily.Monospace, color = colors.onSurfaceVariant)
   val covers = libraryView == LibraryView.COVERS
   if (libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE) {
-    key(libraryView, recentOnly, games) {
+    key(libraryView, recentOnly) {
       GameBoxCarousel(games, info, icons, unavailable, presentation, coverRevision, query, recentOnly,
-        perspective = libraryView == LibraryView.PERSPECTIVE, launchGame = ::launchGame, openGame = onOpenGame)
+        perspective = libraryView == LibraryView.PERSPECTIVE, launchGame = ::launchGame, openGame = onOpenGame,
+        returningGame = returningGame)
     }
   } else if (libraryView == LibraryView.DETAILS) {
     LibraryDetailsView(games, info, icons, unavailable, presentation, coverRevision,
-      query, recentOnly, ::launchGame, onOpenGame)
+      query, recentOnly, ::launchGame, onOpenGame, returningGame)
   } else LazyVerticalGrid(
     columns = if (covers) GridCells.Adaptive(listOf(112, 144, 184)[coverSize].dp) else GridCells.Fixed(if (landscape) 2 else 1),
     state = gridState,
@@ -484,9 +490,11 @@ private fun GameList(
     items(games, key = { it.uri.toString() }) { game ->
       val disc = info[game.uri]
       var focused by remember { mutableStateOf(false) }
+      val returnFocus = rememberLibraryReturnFocus(returningGame == game.uri.toString())
       Box {
         Column(
           Modifier
+            .focusRequester(returnFocus)
             .fillMaxWidth()
             .clip(shape)
             .background(colors.surface)

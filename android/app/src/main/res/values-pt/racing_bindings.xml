@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_racing_bindings">Atribuição de botões</string>
+  <string name="game_racing_bindings_hint">Escolha o comando do Xbox que cada botão na tela envia neste jogo.</string>
+  <string name="game_racing_bindings_reset">Restaurar as atribuições padrão</string>
+  <string name="game_racing_bindings_save">Salvar</string>
+</resources>

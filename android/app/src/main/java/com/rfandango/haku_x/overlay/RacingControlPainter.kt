@@ -34,7 +34,8 @@ internal class RacingControlPainter(context: Context) {
   private val leftLabel = context.getString(R.string.game_racing_left)
   private val rightLabel = context.getString(R.string.game_racing_right)
 
-  fun draw(c: Canvas, s: ControlSpec, pressed: Boolean, steer: Float, steering: RacingSteering, dpad: Int): Boolean {
+  fun draw(c: Canvas, s: ControlSpec, pressed: Boolean, steer: Float, steering: RacingSteering, dpad: Int,
+    burnoutLabels: Boolean, xboxLabel: String?): Boolean {
     if (s.id == ControlId.LEFT_STICK) {
       if (steering == RacingSteering.ARROWS) {
         arrow(c, s, -1, steer < 0f, leftLabel)
@@ -56,28 +57,33 @@ internal class RacingControlPainter(context: Context) {
     plate(c, size.halfWidth * r, size.halfHeight * r, accent, pressed)
     when (s.id) {
       ControlId.DPAD -> directionPad(c, r, dpad)
-      ControlId.BACK, ControlId.START -> label(c, s.id.label, 0f, r * .42f, size.halfWidth * r * 1.65f)
+      ControlId.BACK, ControlId.START -> label(c, xboxLabel ?: s.id.label, 0f, r * .42f, size.halfWidth * r * 1.65f)
       ControlId.MENU -> {
         stroke(BLUE, r * .12f)
         c.drawLine(-r * .16f, -r * .34f, -r * .16f, r * .34f, paint)
         c.drawLine(r * .16f, -r * .34f, r * .16f, r * .34f, paint)
       }
       else -> {
+        if (s.id.kind == ControlKind.FACE && !burnoutLabels) {
+          label(c, xboxLabel ?: s.id.label, 0f, r * .56f, size.halfWidth * r * 1.65f)
+          c.restore()
+          return true
+        }
         c.save()
-        val brake = s.id == ControlId.LEFT_TRIGGER
-        c.translate(0f, -size.halfHeight * r * (if (brake) .33f else .25f))
+        val brakeWithReverse = s.id == ControlId.LEFT_TRIGGER && burnoutLabels
+        c.translate(0f, -size.halfHeight * r * (if (brakeWithReverse) .33f else .25f))
         symbol(c, s.id, r * size.halfHeight, accent)
         c.restore()
         val name = labels.getValue(s.id)
         val labelWidth = size.halfWidth * r * 1.76f
-        if (brake) {
+        if (brakeWithReverse) {
           label(c, name.substringBefore('\n'), r * .48f, r * .24f, labelWidth)
           label(c, name.substringAfter('\n'), r * .71f, r * .24f, labelWidth)
         } else {
-          label(c, name, r * size.halfHeight * .56f, r * .29f, labelWidth)
+          label(c, name.substringBefore('\n').trimEnd(' ', '/'), r * size.halfHeight * .56f, r * .29f, labelWidth)
         }
         if (s.id.kind == ControlKind.FACE) {
-          label(c, s.id.label, -size.halfHeight * r * .61f, r * .22f, r * .35f,
+          label(c, xboxLabel ?: s.id.label, -size.halfHeight * r * .61f, r * .22f, r * .53f,
             x = size.halfWidth * r * .69f)
         }
       }

@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -70,6 +71,7 @@ internal fun LibraryDetailsView(
   recentOnly: Boolean,
   launchGame: (Game) -> Unit,
   openGame: (Game, DiscInfo?) -> Unit,
+  returningGame: String?,
 ) {
   var selection by rememberSaveable { mutableStateOf<String?>(null) }
   val feed = games
@@ -81,6 +83,9 @@ internal fun LibraryDetailsView(
     rememberPagerState(initialPage = loopStart + restoredIndex, pageCount = { pages })
   }
   val selected = feed[pager.currentPage % feed.size]
+  val returnIndex = feed.indexOfFirst { it.uri.toString() == returningGame }
+  val returnFocus = rememberLibraryReturnFocus(returnIndex >= 0)
+  LaunchedEffect(returnIndex, pager) { if (returnIndex >= 0) pager.scrollToPage(loopStart + returnIndex) }
   val scope = rememberCoroutineScope()
   LaunchedEffect(pager, pager.settledPage) {
     val index = pager.settledPage % feed.size
@@ -125,7 +130,7 @@ internal fun LibraryDetailsView(
             drawPath(inner, colors.primary.copy(alpha = if (focused) .85f else .62f), style = Stroke(8.dp.toPx()))
             drawPath(outer, colors.primary.copy(alpha = if (focused) 1f else .84f), style = Stroke(10.dp.toPx()))
           }
-          .onFocusChanged { focused = it.isFocused }
+          .focusRequester(returnFocus).onFocusChanged { focused = it.isFocused }
           .onPreviewKeyEvent { event ->
             when (event.key) {
               Key.DirectionUp, Key.DirectionDown -> {

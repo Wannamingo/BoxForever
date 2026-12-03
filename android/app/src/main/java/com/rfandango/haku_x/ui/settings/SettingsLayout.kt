@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -41,16 +42,17 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.ui.common.SubScreen
 
 enum class SettingsCategory(val label: Int) {
-  GRAPHICS(R.string.ui_category_graphics), DISPLAY(R.string.ui_category_display),
-  AUDIO(R.string.exp_audio),
-  CONTROLS(R.string.ui_category_controls), GAMES(R.string.ui_category_games),
-  SYSTEM(R.string.ui_category_system), APP(R.string.ui_category_app),
+  GRAPHICS(R.string.interface_graphics), DISPLAY(R.string.interface_display),
+  CONTROLS(R.string.ui_category_controls), AUDIO(R.string.exp_audio),
+  GAMES(R.string.interface_library), SAVES(R.string.interface_saves),
+  SYSTEM(R.string.interface_system), APP(R.string.ui_category_app),
 }
 
 data class SettingsEntry(val title: Int, val category: SettingsCategory, val aliases: String = "",
                          val path: Int? = null)
 private data class SettingsJump(val title: Int, val generation: Int)
 private val LocalSettingsJump = staticCompositionLocalOf<SettingsJump?> { null }
+private val LocalRememberSettingsRow = staticCompositionLocalOf<((Int) -> Unit)?> { null }
 
 /** Fixed categories/search, with independent retained scroll positions for each category. */
 @Composable
@@ -69,6 +71,7 @@ fun SettingsLayout(
   onShowBasics: ((Boolean) -> Unit)? = null,
   basics: @Composable (ColumnScope.() -> Unit)? = null,
   onSearchNavigation: (() -> Unit)? = null,
+  searchValue: @Composable (Int) -> String? = { null },
   content: @Composable ColumnScope.(SettingsCategory) -> Unit,
 ) {
   var selected by rememberSaveable { mutableStateOf(categories.first().name) }
@@ -77,6 +80,7 @@ fun SettingsLayout(
   var query by rememberSaveable { mutableStateOf("") }
   var generation by remember { mutableIntStateOf(0) }
   var jump by remember { mutableStateOf<SettingsJump?>(null) }
+  var rememberedRow by rememberSaveable { mutableIntStateOf(0) }
   val searchFocus = remember { FocusRequester() }
   LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
   // Keep scroll positions without reusing the categories' layout/render nodes.
@@ -87,11 +91,20 @@ fun SettingsLayout(
   }.toMap()
   val keyboard = LocalSoftwareKeyboardController.current
   val focus = LocalFocusManager.current
-  fun closeSearch() { searching = false; query = ""; keyboard?.hide(); focus.clearFocus() }
-  fun toggleSearch() { if (searching) closeSearch() else { searching = true; query = "" } }
-  fun select(value: SettingsCategory) { selected = value.name; if (searching) closeSearch(); jump = null }
+  fun closeSearch() { searching = false; keyboard?.hide(); focus.clearFocus() }
+  fun toggleSearch() { if (searching) closeSearch() else searching = true }
+  fun select(value: SettingsCategory) {
+    if (selected != value.name) rememberedRow = 0
+    selected = value.name
+    if (searching) closeSearch()
+    jump = null
+  }
   val translated = entries.map { it to stringResource(it.title) }
-  val matches = translated.filter { (entry, label) -> query.isBlank() || SettingsSearch.matches(query, label, entry.aliases) }
+  val matches = translated.map { (entry, label) ->
+    val categoryLabel = stringResource(entry.category.label)
+    val path = entry.path?.let { stringResource(it) }?.let { "$categoryLabel › $it" } ?: categoryLabel
+    Triple(entry, label, path)
+  }.filter { (entry, label, path) -> query.isBlank() || SettingsSearch.matches(query, "$label $path", entry.aliases) }
   val back = { if (searching) closeSearch() else onBack() }
   BackHandler(enabled = searching) { back() }
 
@@ -133,13 +146,15 @@ fun SettingsLayout(
       if (searching) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           if (matches.isEmpty()) item { Text(stringResource(R.string.ui_search_empty), Modifier.padding(16.dp)) }
-          items(matches, key = { it.first.title }) { (entry, label) ->
+          items(matches, key = { it.first.title }) { (entry, label, path) ->
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
               ListItem(headlineContent = { Text(label) }, supportingContent = {
-                Text(stringResource(entry.path ?: entry.category.label))
+                val value = searchValue(entry.title)
+                Text(if (value.isNullOrBlank()) path else "$path\n$value")
               },
                 modifier = Modifier.clickable {
                   selected = entry.category.name; closeSearch()
+                  rememberedRow = entry.title
                   onShowBasics?.invoke(false)
                   onSearchNavigation?.invoke()
                   generation++; jump = SettingsJump(entry.title, generation)
@@ -152,7 +167,12 @@ fun SettingsLayout(
           verticalArrangement = Arrangement.spacedBy(8.dp), content = basics)
       } else key(category.name) {
         val scroll = scrollStates.getValue(category)
-        CompositionLocalProvider(LocalSettingsJump provides jump) {
+        val restoredRow = remember(category) { rememberedRow }
+        val keyboardInput = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode ==
+          androidx.compose.ui.input.InputMode.Keyboard
+        val target = jump ?: restoredRow.takeIf { keyboardInput && it != 0 }?.let { SettingsJump(it, 0) }
+        CompositionLocalProvider(LocalSettingsJump provides target,
+          LocalRememberSettingsRow provides { row -> rememberedRow = row }) {
           Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content(category)
             Spacer(Modifier.height(12.dp))
@@ -190,17 +210,21 @@ fun SettingsTarget(title: Int, focusTarget: FocusRequester? = null, content: @Co
   val jump = LocalSettingsJump.current
   val selected = jump?.title == title
   val requester = remember { BringIntoViewRequester() }
+  val rowFocus = focusTarget ?: remember { FocusRequester() }
+  val rememberRow = LocalRememberSettingsRow.current
   val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
   LaunchedEffect(selected, jump?.generation, keyboardOpen) {
     if (selected && !keyboardOpen) {
       withFrameNanos { }
-      val focused = focusTarget?.requestFocus() == true
+      val focused = runCatching { rowFocus.requestFocus() }.getOrDefault(false)
       requester.bringIntoView()
-      if (!focused) focusTarget?.requestFocus()
+      if (!focused) runCatching { rowFocus.requestFocus() }
     }
   }
   val shape = RoundedCornerShape(16.dp)
-  Box(Modifier.fillMaxWidth().bringIntoViewRequester(requester).clip(shape)
+  Box(Modifier.fillMaxWidth().bringIntoViewRequester(requester)
+    .then(if (focusTarget == null) Modifier.focusRequester(rowFocus) else Modifier)
+    .onFocusChanged { if (it.hasFocus) rememberRow?.invoke(title) }.clip(shape)
     .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
       .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .3f)) else Modifier)) { content() }
 }

@@ -1,5 +1,8 @@
 package com.rfandango.haku_x.overlay
 
+import com.rfandango.haku_x.OnScreenController.Button
+import com.rfandango.haku_x.data.RacingBindings
+import com.rfandango.haku_x.data.RacingButtonState
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.input.GameGyroscope
@@ -7,14 +10,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RacingLayoutTest {
-  @Test fun burnoutUsesClassicUntilTheRacingProfileIsChosen() {
+  @Test fun racingCanBeSelectedForEachGameWithoutChangingTheDefault() {
     val burnout = "4541005B.2"
     assertEquals(listOf(TouchControlProfile.CLASSIC, TouchControlProfile.RACING), TouchControlProfile.availableForGame(burnout))
     assertEquals(TouchControlProfile.CLASSIC, TouchControlProfile.forGame(burnout, null))
     assertEquals(TouchControlProfile.RACING, TouchControlProfile.forGame(burnout, "racing"))
-    assertEquals(TouchControlProfile.CLASSIC, TouchControlProfile.forGame("4D530064.3", "racing"))
+    assertEquals(TouchControlProfile.CLASSIC, TouchControlProfile.forGame("path:Games/Example.xiso", null))
+    assertEquals(TouchControlProfile.RACING, TouchControlProfile.forGame("path:Games/Example.xiso", "racing"))
+    assertEquals(listOf(TouchControlProfile.CLASSIC, TouchControlProfile.SHOOTER, TouchControlProfile.RACING),
+      TouchControlProfile.availableForGame("4D530064.3"))
     assertEquals(RacingSteering.WHEEL, RacingSteering.fromId(null))
     assertEquals(RacingSteering.ARROWS, RacingSteering.fromId("arrows"))
+  }
+
+  @Test fun bindingsRetainAnalogTargetsAndCanBeResetWithoutChangingOtherGames() {
+    val first = RacingBindings.DEFAULT.withButton(Button.RIGHT_TRIGGER, Button.A)
+      .withButton(Button.LEFT_TRIGGER, Button.RIGHT_STICK_DOWN)
+    val second = RacingBindings.DEFAULT.withButton(Button.RIGHT_TRIGGER, Button.RIGHT_STICK_UP)
+    assertEquals(first, RacingBindings.parse(first.encode()))
+    assertEquals(second, RacingBindings.parse(second.encode()))
+    assertEquals(Button.A, first[Button.RIGHT_TRIGGER])
+    assertEquals(Button.RIGHT_STICK_UP, second[Button.RIGHT_TRIGGER])
+    assertEquals(Button.RIGHT_TRIGGER, RacingBindings.fromStored(null)[Button.RIGHT_TRIGGER])
+    assertEquals(RacingBindings.DEFAULT, second.withButton(Button.RIGHT_TRIGGER, Button.RIGHT_TRIGGER))
+    assertNull(RacingBindings.parse("RIGHT_TRIGGER=A,RIGHT_TRIGGER=B"))
+    assertNull(RacingBindings.parse("RIGHT_TRIGGER=UNKNOWN"))
+  }
+
+  @Test fun aSharedButtonRemainsHeldAcrossPedalAndDpadReleases() {
+    val bindings = RacingBindings.DEFAULT.withButton(Button.RIGHT_TRIGGER, Button.A)
+      .withButton(Button.DPAD_UP, Button.A).withButton(Button.DPAD_RIGHT, Button.A)
+    val events = mutableListOf<Pair<Button, Boolean>>()
+    val state = RacingButtonState { button, down -> events.add(button to down) }
+    state.replace(Button.RIGHT_TRIGGER, true, bindings)
+    state.replaceDpad(setOf(Button.DPAD_UP), bindings)
+    state.replace(Button.RIGHT_TRIGGER, false, bindings)
+    state.replaceDpad(setOf(Button.DPAD_RIGHT), bindings)
+    state.replaceDpad(emptySet(), bindings)
+    assertEquals(listOf(Button.A to true, Button.A to false), events)
   }
 
   @Test fun wheelAndPedalsStayOnTheirSidesAndThePedalsDoNotOverlap() {

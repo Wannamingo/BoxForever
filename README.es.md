@@ -6,7 +6,7 @@
 
 BoxForever es un emulador de la Xbox original para Android. Requiere un dispositivo ARM64 con Android 9 o posterior.
 
-**[Descargar APK 3.1.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
+**[Descargar APK 3.1.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.2/BoxForever-3.1.2-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
 [Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/)
 
@@ -14,16 +14,13 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — apoyar en rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novedades de BoxForever 3.1.1
+## Novedades de BoxForever 3.1.2
 
-- El asistente de migración desde 2.0.0 muestra el contenido de la copia, protege las ranuras ocupadas y permite guardar una copia nueva primero.
-- La biblioteca ahora admite favoritos, colecciones y carátulas personalizadas para cualquier juego.
-- Compara las versiones local y en la nube de la ranura 1 por fecha, dispositivo y vista previa. Restaura una copia en una ranura libre.
-- Elige el perfil táctil desde la ficha del juego o la pausa. Halo 2 permite apuntar y disparar con un dedo. Burnout 3 ofrece volante o flechas, pedales y giroscopio.
-- Correcciones gráficas en Halo 2, Area 51, Republic Commando, Max Payne 2 y Midtown Madness 3. Mejor actualización de texturas y compatibilidad con más secciones de XBE.
-- Crea un informe local desde la ficha del juego o la pausa con el controlador Vulkan, los ajustes y las métricas disponibles.
+- Elige el perfil de carreras para cualquier juego y reasigna el acelerador, el freno y otros botones para cada título.
+- Todos los ajustes reorganiza las categorías y la navegación de la búsqueda. Puedes fijar ajustes rápidos en pausa.
+- Mejoras en el follaje, los carteles y los cristales de Forza Motorsport con el controlador Vulkan del sistema probado en RG476H.
 
-[Notas completas de la versión 3.1.1 (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1#english)
+[Notas completas de la versión 3.1.2 (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2#english)
 
 ## Funciones introducidas en BoxForever 3.0.0
 
@@ -48,11 +45,11 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 ## Instalación
 
-1. Descarga el APK firmado. La versión 3.1.1 usa el paquete `io.github.wannamingo.boxforever`, por lo que Android la instala por separado de la versión pública 2.0.0. Conserva la instalación anterior hasta transferir y comprobar los datos que necesites. Las actualizaciones con el mismo identificador mantienen los datos de la aplicación.
+1. Descarga el APK firmado. La versión 3.1.2 usa el paquete `io.github.wannamingo.boxforever`, por lo que Android la instala por separado de la versión pública 2.0.0. Conserva la instalación anterior hasta transferir y comprobar los datos que necesites. Las actualizaciones con el mismo identificador mantienen los datos de la aplicación.
 2. En la biblioteca, selecciona la carpeta que contiene tus imágenes ISO, XISO, CCI, CHD o CSO. También puedes iniciar juegos desde carpetas con `default.xbe`.
 3. Selecciona un controlador general en Ajustes o uno específico en la ficha del juego. Opciones disponibles: Vulkan del sistema, MaliSX2 0.6.1, Unified 0.5.1, Unified 0.5.15 experimental e importación desde ZIP.
 
-La repetición de vídeo necesita Android 10 y codificación H.264 por hardware. Para iniciar la versión 3.1.1 desde ES-DE, usa un perfil que apunte al paquete `io.github.wannamingo.boxforever`. [Configuraciones de ES-DE](https://github.com/Wannamingo/es-de-android-custom-systems)
+La repetición de vídeo necesita Android 10 y codificación H.264 por hardware. Para iniciar la versión 3.1.2 desde ES-DE, usa un perfil que apunte al paquete `io.github.wannamingo.boxforever`. [Configuraciones de ES-DE](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Compatibilidad
 
@@ -60,7 +57,7 @@ BoxForever es compatible con ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG 
 
 ## Compilación y código fuente
 
-El código de la versión 3.1.1 está en la etiqueta `boxforever-v3.1.1` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](android/README.md)
+El código de la versión 3.1.2 está en la etiqueta `boxforever-v3.1.2` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](android/README.md)
 
 ## Licencia y créditos
 

@@ -37,6 +37,7 @@ import com.rfandango.haku_x.ui.common.Hint
 import com.rfandango.haku_x.ui.common.Section
 import com.rfandango.haku_x.ui.common.TouchProfileDialog
 import com.rfandango.haku_x.ui.common.RacingGyroAction
+import com.rfandango.haku_x.ui.common.RacingBindingsAction
 import com.rfandango.haku_x.ui.common.RacingSteeringAction
 import com.rfandango.haku_x.ui.common.labelRes
 import com.rfandango.haku_x.ui.driver.GpuDriverViewModel
@@ -61,15 +62,15 @@ private fun onOff(value: String) =
 
 private val SECTIONS: List<Pair<Int, List<Overridable>>> = listOf(
   R.string.settings_section_display to listOf(
-    Overridable(GameSetting.FPS_LIMIT, R.string.settings_fps_limit, FRAME_LIMITS.map { it.toString() },
-      { it.frameRateLimit.toString() }, { fpsLimitLabel(it.toInt()) }),
-    Overridable(GameSetting.UNCAPPED, R.string.settings_uncap, ON_OFF, { it.uncapped.toString() }, { onOff(it) }),
     Overridable(GameSetting.ASPECT, R.string.settings_aspect, AppPrefs.ASPECTS, { it.aspectRatio }, { stringResource(aspectLabel(it)) }),
     Overridable(GameSetting.HORPLUS, R.string.settings_horplus, ON_OFF, { it.horPlus.toString() }, { onOff(it) }),
   ),
   R.string.settings_section_graphics to listOf(
     Overridable(GameSetting.RENDER_SCALE, R.string.settings_scale, RenderScale.choices.map(RenderScale::format),
       { RenderScale.format(it.renderScale) }, { scaleLabel(RenderScale.parse(it) ?: 1f) }),
+    Overridable(GameSetting.FPS_LIMIT, R.string.settings_fps_limit, FRAME_LIMITS.map { it.toString() },
+      { it.frameRateLimit.toString() }, { fpsLimitLabel(it.toInt()) }),
+    Overridable(GameSetting.UNCAPPED, R.string.settings_uncap, ON_OFF, { it.uncapped.toString() }, { onOff(it) }),
     Overridable(GameSetting.FXAA, R.string.settings_fxaa, ON_OFF, { it.fxaa.toString() }, { onOff(it) }),
     Overridable(GameSetting.UPSCALE, R.string.settings_upscale, UPSCALERS, { it.upscaleFilter }, { stringResource(upscaleLabel(it)) }),
     Overridable(GameSetting.ASYNC_SHADERS, R.string.settings_async_shaders, ON_OFF, { it.asyncShaders.toString() }, { onOff(it) }),
@@ -104,6 +105,7 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
   var editing by remember { mutableStateOf<Overridable?>(null) }
   var driverChoice by remember(gameKey) { mutableStateOf(overrides.gpuDriver) }
   var resetting by remember { mutableStateOf(false) }
+  var resetSection by remember { mutableStateOf<SettingsCategory?>(null) }
   var choosingTouchProfile by remember(gameKey) { mutableStateOf(false) }
   val hasProfileChoice = TouchControlProfile.availableForGame(gameKey).size > 1
   val touchProfile = TouchControlProfile.forGame(gameKey, values[GameSetting.TOUCH_PROFILE])
@@ -146,8 +148,21 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
       ExperienceIndex.filter { it.category != SettingsCategory.CONTROLS }.map {
         if (it.category == SettingsCategory.APP) it.copy(category = SettingsCategory.GRAPHICS) else it
       },
-    categories = listOf(SettingsCategory.GRAPHICS, SettingsCategory.DISPLAY, SettingsCategory.CONTROLS,
-      SettingsCategory.AUDIO, SettingsCategory.SYSTEM, SettingsCategory.GAMES),
+    categories = SettingsCategory.entries.filter { it in listOf(SettingsCategory.GRAPHICS, SettingsCategory.DISPLAY,
+      SettingsCategory.CONTROLS, SettingsCategory.AUDIO, SettingsCategory.GAMES, SettingsCategory.SYSTEM) },
+    searchValue = { id ->
+      val item = SECTIONS.asSequence().flatMap { it.second.asSequence() }.firstOrNull { it.title == id }
+      if (item != null) item.label(values[item.setting] ?: item.global(prefs)) else when (id) {
+        R.string.settings_gpu_driver_title -> gameDriverName(driverChoice)
+        R.string.game_touch_profile -> stringResource(touchProfile.labelRes)
+        R.string.game_light_gun -> onOff(values[GameSetting.TOUCH_LIGHT_GUN] ?: "false")
+        R.string.game_gyro_mode -> stringResource(gyroscopeModeLabel(overrides.gyroscopeMode))
+        R.string.game_gyro_sensitivity -> "${overrides.gyroscopeSensitivity}%"
+        else -> PictureControl.entries.firstOrNull { pictureLabel(it) == id }?.let { control ->
+          "${values[control.setting] ?: prefs.picture(control)}%"
+        }
+      }
+    },
     scopeLabel = stringResource(R.string.ui_scope_game),
     otherScopeLabel = stringResource(R.string.ui_scope_global), onOtherScope = onOpenGlobal,
     actions = {
@@ -208,10 +223,10 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
           OverrideSummary(stringResource(R.string.game_touch_profile), stringResource(touchProfile.labelRes),
             stringResource(R.string.game_touch_classic), active?.let { stringResource(it.labelRes) },
             active != null && active != touchProfile)
-        } else if (field == GameSetting.RACING_GYRO && TouchControlProfile.supportsRacing(gameKey)) {
+        } else if (field == GameSetting.RACING_GYRO) {
           OverrideSummary(stringResource(R.string.game_racing_gyro), onOff(chosen), onOff("false"),
             live?.let { onOff(it) }, live != null && live != chosen)
-        } else if (field == GameSetting.RACING_STEERING && TouchControlProfile.supportsRacing(gameKey)) {
+        } else if (field == GameSetting.RACING_STEERING) {
           val active = live?.let { RacingSteering.fromId(it) }
           OverrideSummary(stringResource(R.string.game_racing_steering), stringResource(RacingSteering.fromId(chosen).labelRes),
             stringResource(R.string.game_racing_wheel), active?.let { stringResource(it.labelRes) },
@@ -259,6 +274,7 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
           if (overrides.saveRacingGyro(enabled)) values[GameSetting.RACING_GYRO] = enabled.toString()
           else android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
         }
+        RacingBindingsAction(overrides) { values[GameSetting.RACING_BINDINGS] = it.encode().ifEmpty { null } }
       }
       androidx.compose.runtime.key(gameKey, experienceRevision) { GameGyroscopeRows(overrides) }
       ReplaySearchRow(gameKey)
@@ -282,7 +298,7 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     }
     SettingsGroup(selected == SettingsCategory.GRAPHICS) {
       SettingsTarget(R.string.settings_gpu_driver_title) {
-        GameDriverRow(driverChoice) { choice ->
+        GameDriverRow(driverChoice, session?.driver) { choice ->
           overrides.gpuDriver = choice
           driverChoice = choice
         }
@@ -306,13 +322,16 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
             ListItem(
               headlineContent = { Text(stringResource(item.title)) },
               supportingContent = {
-                if (own != null) {
-                  Text(
-                    stringResource(R.string.game_settings_this_game, item.label(own)),
-                    color = MaterialTheme.colorScheme.primary,
-                  )
-                } else {
-                  Text(stringResource(R.string.game_settings_global, item.label(item.global(prefs))))
+                val chosen = own ?: item.global(prefs)
+                val live = session?.values?.get(item.setting.key)
+                val description = stringResource(if (own == null) R.string.game_settings_global else
+                  R.string.game_settings_this_game, item.label(chosen))
+                androidx.compose.foundation.layout.Column {
+                  Text(description)
+                  if (live != null && live != chosen) {
+                    Text(stringResource(R.string.ux_value_live, item.label(live)))
+                    Text(stringResource(R.string.ux_value_next, item.label(chosen)))
+                  }
                 }
               },
               modifier = Modifier.clickable { editing = item },
@@ -322,7 +341,7 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
         }
       }
     }
-    SettingsGroup(selected == SettingsCategory.GRAPHICS) {
+    SettingsGroup(selected == SettingsCategory.DISPLAY) {
       PictureSettingsSection(prefs, game = true, values = values) { setting, value ->
         overrides[setting] = value; values[setting] = value
       }
@@ -330,8 +349,28 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     if (selected != SettingsCategory.CONTROLS) {
       androidx.compose.runtime.key(experienceRevision) { ExperienceSettingsSection(selected, gameKey) }
     }
+    TextButton(onClick = { resetSection = selected }) { Text(stringResource(R.string.interface_reset_section)) }
   }
 
+  resetSection?.let { section ->
+    ConfirmDialog(stringResource(R.string.interface_reset_section), stringResource(section.label),
+      stringResource(R.string.game_settings_reset), onConfirm = {
+        val keys = SECTIONS.filter { category(it.first) == section }.flatMap { (_, items) -> items.map { it.setting } } + when (section) {
+          SettingsCategory.DISPLAY -> PictureControl.entries.map { it.setting }
+          SettingsCategory.CONTROLS -> listOf(GameSetting.TOUCH_LIGHT_GUN, GameSetting.TOUCH_PROFILE,
+            GameSetting.RACING_GYRO, GameSetting.RACING_STEERING, GameSetting.RACING_BINDINGS)
+          else -> emptyList()
+        }
+        overrides.clearSection(keys, driver = section == SettingsCategory.GRAPHICS, controls = section == SettingsCategory.CONTROLS)
+        keys.forEach { values[it] = overrides[it] }
+        if (section == SettingsCategory.GRAPHICS) driverChoice = overrides.gpuDriver
+        val experience = com.rfandango.haku_x.data.ExperienceStore(context)
+        val fields = experience.own(gameKey).keys.filter { experienceCategory(it) == section }
+        if (fields.isNotEmpty()) experience.setAll(fields.associateWith { null }, gameKey)
+        experienceRevision++
+        resetSection = null
+      }, onDismiss = { resetSection = null })
+  }
   if (resetting) ConfirmDialog(
     title = stringResource(R.string.ui_reset_game_title), text = stringResource(R.string.ui_reset_game_desc),
     confirm = stringResource(R.string.game_settings_reset),
@@ -439,10 +478,20 @@ private fun GameGyroscopeRows(overrides: GameOverrides) {
   )
 }
 
+@Composable
+private fun gameDriverName(current: String?): String {
+  val system = stringResource(R.string.settings_gpu_driver_system)
+  return when (current) {
+    null -> GpuDriverHelper.getActiveDriver()?.name ?: system
+    GpuDriverHelper.SYSTEM_DRIVER -> system
+    else -> GpuDriverHelper.getGameDriver(current)?.name ?: current
+  }
+}
+
 private data class GameDriverChoices(val global: String?, val packages: Map<String, String>)
 
 @Composable
-private fun GameDriverRow(current: String?, onPick: (String?) -> Unit) {
+private fun GameDriverRow(current: String?, active: String?, onPick: (String?) -> Unit) {
   val context = LocalContext.current
   val choices by produceState<GameDriverChoices?>(null, context) {
     value = withContext(Dispatchers.IO) {
@@ -465,11 +514,20 @@ private fun GameDriverRow(current: String?, onPick: (String?) -> Unit) {
     headlineContent = { Text(stringResource(R.string.settings_gpu_driver_title)) },
     supportingContent = {
       if (choices != null) {
-        Text(when {
-          current == null -> stringResource(R.string.game_settings_global, global)
-          selected != null -> stringResource(R.string.game_settings_this_game, selected)
-          else -> stringResource(R.string.game_settings_gpu_driver_unavailable, current)
-        }, color = if (current != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.Column {
+          Text(when {
+            current == null -> stringResource(R.string.game_settings_global, global)
+            selected != null -> stringResource(R.string.game_settings_this_game, selected)
+            else -> stringResource(R.string.game_settings_gpu_driver_unavailable, current)
+          })
+          val configured = if (current == null) GpuDriverHelper.getActiveDriver()?.libraryName ?: GpuDriverHelper.SYSTEM_DRIVER
+            else if (current == GpuDriverHelper.SYSTEM_DRIVER) current
+            else GpuDriverHelper.getGameDriver(current)?.libraryName
+          if (active != null && active != configured) {
+            Text(stringResource(R.string.ux_value_live, if (active == GpuDriverHelper.SYSTEM_DRIVER) system else active))
+            Text(stringResource(R.string.ux_value_next, selected ?: global))
+          }
+        }
       }
     },
     modifier = Modifier.clickable(enabled = choices != null) { picking = true },

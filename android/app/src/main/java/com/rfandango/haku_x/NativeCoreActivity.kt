@@ -40,6 +40,8 @@ import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.GyroscopeMode
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingSteering
+import com.rfandango.haku_x.data.RacingBindings
+import com.rfandango.haku_x.OnScreenController.Button as OverlayButton
 import com.rfandango.haku_x.data.GameSettingsProvider
 import com.rfandango.haku_x.ui.common.labelRes
 import com.rfandango.haku_x.data.Logs
@@ -519,6 +521,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         GameSetting.TOUCH_PROFILE.key to touchControlProfile.id,
         GameSetting.RACING_GYRO.key to racingGyro.toString(),
         GameSetting.RACING_STEERING.key to racingSteering.id,
+        GameSetting.RACING_BINDINGS.key to racingBindings.encode(),
       )
       if (!extra.enabled(com.rfandango.haku_x.data.ExperienceSetting.DYNAMIC)) {
         applied[GameSetting.RENDER_SCALE.key] =
@@ -548,6 +551,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       savedTouchProfile = settings.profile
       racingGyro = settings.racingGyro
       racingSteering = settings.racingSteering
+      racingBindings = settings.racingBindings
       val temporary = if (savedInstanceState == null) intent.getStringExtra(EXTRA_SESSION_TOUCH_PROFILE)
         else savedInstanceState.getString(EXTRA_SESSION_TOUCH_PROFILE)
       sessionTouchProfile = TouchControlProfile.selection(key, temporary)
@@ -778,11 +782,24 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     super.onResume()
     experience.reload(gameKey())
     com.rfandango.haku_x.data.CalibrationStore.active(this,gameKey())
-    if (TouchControlProfile.supportsRacing(gameKey())) {
-      val settings = GameSettingsProvider.touchSettings(this, gameKey())
+    val key = gameKey()
+    if (key.isNotBlank()) {
+      val settings = GameSettingsProvider.touchSettings(this, key)
+      val previousProfile = touchControlProfile
+      savedTouchProfile = settings.profile
       racingGyro = settings.racingGyro
       racingSteering = settings.racingSteering
+      racingBindings = settings.racingBindings
+      onScreenController?.setRacingBindings(racingBindings, TouchControlProfile.usesBurnoutRacingLabels(key))
       onScreenController?.setRacingSteering(racingSteering)
+      if (previousProfile != touchControlProfile) applyTouchProfile()
+      launchSettings?.let { active ->
+        launchSettings = active.copy(values = active.values + mapOf(
+          GameSetting.RACING_GYRO.key to racingGyro.toString(),
+          GameSetting.RACING_STEERING.key to racingSteering.id,
+          GameSetting.RACING_BINDINGS.key to racingBindings.encode(),
+        ))
+      }
     }
     configureGyroscope()
     activityPaused = false
@@ -791,6 +808,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     hideSystemBars()
     val prefs = getSharedPreferences("x1box_prefs", Context.MODE_PRIVATE)
     hudOptions = com.rfandango.haku_x.data.HudPreferences(this).read(prefs.getBoolean("show_fps", true))
+    sessionHud?.let { hudOptions = hudOptions.copy(enabled = it) }
     fpsOn = hudOptions.enabled
     applyHudStyle()
     val thermalWarning = experience.options.enabled(com.rfandango.haku_x.data.ExperienceSetting.THERMAL_WARNING)
@@ -1211,6 +1229,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private val touchControlProfile get() = sessionTouchProfile ?: savedTouchProfile
   private var racingGyro = false
   private var racingSteering = RacingSteering.WHEEL
+  private var racingBindings = RacingBindings.DEFAULT
+  private var sessionHud: Boolean? = null
 
   private fun resetProfileInput() {
     if (touchControlProfile != TouchControlProfile.CLASSIC) onScreenController?.resetAllInputs()
@@ -1278,6 +1298,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     val profile = touchControlProfile
     val overlay = OnScreenController(this, profile = profile, racingSteering = racingSteering).apply {
+      setRacingBindings(racingBindings, TouchControlProfile.usesBurnoutRacingLabels(gameKey()))
       layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
     if (profile != TouchControlProfile.CLASSIC) Log.i(TAG, "touch profile: ${profile.id}")
@@ -1361,7 +1382,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
       })
     }
-    if (!touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
+    val pins = quickSettings.getStringSet("pins", emptySet()).orEmpty()
+    val quick = pauseSettings()
+    items += quick.filter { it.key in pins }.map { it.label to it.open }
+    items += getString(R.string.interface_quick_settings) to ::editPauseSettings
+    if ("touch" !in pins && !touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
       items += getString(R.string.game_touch_profile) to ::showTouchProfiles
     }
     if (!touchLightGun && touchControlProfile == TouchControlProfile.RACING) {
@@ -1398,6 +1423,82 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action -> action(); dialog.dismiss() }
     panel.attach(dialog)
+  }
+
+  private data class PauseSetting(val key: String, val title: Int, val label: String, val open: () -> Unit)
+
+  private val quickSettings by lazy { getSharedPreferences("pause_pins", MODE_PRIVATE) }
+
+  private fun pauseSettings(): List<PauseSetting> {
+    val aspect = launchSettings?.values?.get(GameSetting.ASPECT.key) ?: ASPECT_AUTO
+    val nextAspect = GameSettingsProvider.aspect(this, gameKey()) ?: aspect
+    val aspectLabel = getString(com.rfandango.haku_x.ui.settings.aspectLabel(aspect))
+    val aspectValue = if (aspect == nextAspect) aspectLabel else
+      "$aspectLabel · ${getString(R.string.ux_value_next, getString(com.rfandango.haku_x.ui.settings.aspectLabel(nextAspect)))}"
+    val session = getString(R.string.interface_session)
+    return buildList {
+      add(PauseSetting("aspect", R.string.settings_aspect, "${getString(R.string.settings_aspect)} · $aspectValue", ::showPauseAspect))
+      add(PauseSetting("volume", R.string.exp_volume, "${getString(R.string.exp_volume)} · ${experience.volume}% · $session", ::showPauseVolume))
+      val hud = getString(if (fpsOn) R.string.game_settings_on else R.string.game_settings_off)
+      add(PauseSetting("hud", R.string.extra_hud, "${getString(R.string.extra_hud)} · $hud · $session", ::togglePauseHud))
+      if (!touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
+        val scope = if (sessionTouchProfile != null) " · $session" else ""
+        add(PauseSetting("touch", R.string.game_touch_profile,
+          "${getString(R.string.game_touch_profile)} · ${getString(touchControlProfile.labelRes)}$scope", ::showTouchProfiles))
+      }
+    }
+  }
+
+  private fun editPauseSettings() {
+    val options = pauseSettings()
+    val pinned = quickSettings.getStringSet("pins", emptySet()).orEmpty().toMutableSet()
+    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.interface_quick_settings)
+      .setMultiChoiceItems(options.map { getString(it.title) }.toTypedArray(),
+        BooleanArray(options.size) { options[it].key in pinned }) { _, index, checked ->
+        if (checked) pinned.add(options[index].key) else pinned.remove(options[index].key)
+      }
+      .setNegativeButton(android.R.string.cancel, null)
+      .setPositiveButton(android.R.string.ok) { _, _ ->
+        quickSettings.edit().putStringSet("pins", pinned).apply()
+        showMenu()
+      })
+  }
+
+  private fun showPauseAspect() {
+    val game = gameKey()
+    val selected = GameSettingsProvider.aspect(this, game)
+    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.settings_aspect)
+      .setSingleChoiceItems(AppPrefs.ASPECTS.map { getString(com.rfandango.haku_x.ui.settings.aspectLabel(it)) }.toTypedArray(),
+        AppPrefs.ASPECTS.indexOf(selected)) { dialog, index ->
+        if (GameSettingsProvider.saveAspect(this, game, AppPrefs.ASPECTS[index])) {
+          Toast.makeText(this, R.string.settings_applies_next_start, Toast.LENGTH_SHORT).show()
+          dialog.dismiss()
+          showMenu()
+        } else Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
+      }.setNegativeButton(android.R.string.cancel, null))
+  }
+
+  private fun showPauseVolume() {
+    val levels = (0..100 step 5).toList()
+    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.exp_volume)
+      .setSingleChoiceItems(levels.map { "$it%" }.toTypedArray(), levels.indexOf(experience.volume)) { dialog, index ->
+        experience.setSessionVolume(levels[index])
+        dialog.dismiss()
+        showMenu()
+      }.setNegativeButton(android.R.string.cancel, null))
+  }
+
+  private fun togglePauseHud() {
+    fpsOn = !fpsOn
+    sessionHud = fpsOn
+    hudOptions = hudOptions.copy(enabled = fpsOn)
+    fpsView?.visibility = if (fpsOn) View.VISIBLE else View.GONE
+    if (fpsOn) {
+      if (hudOptions.temperatures) temperatures.start()
+      fpsHandler.removeCallbacks(fpsRunnable)
+      fpsHandler.post(fpsRunnable)
+    }
+    showMenu()
   }
 
   private fun showTouchProfiles() {
@@ -1925,6 +2026,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     private var ly = 0f
     private var rx = 0f
     private var ry = 0f
+    private val stickButtons = mutableSetOf<OverlayButton>()
     private var gyroMode = GyroscopeMode.OFF
     private var gx = 0f
     private var gy = 0f
@@ -1969,6 +2071,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         OnScreenController.Button.BACK -> bit(PAD_BACK, down)
         OnScreenController.Button.LEFT_STICK_BUTTON -> bit(PAD_LTHUMB, down)
         OnScreenController.Button.RIGHT_STICK_BUTTON -> bit(PAD_RTHUMB, down)
+        OverlayButton.LEFT_STICK_UP, OverlayButton.LEFT_STICK_DOWN,
+        OverlayButton.RIGHT_STICK_UP, OverlayButton.RIGHT_STICK_DOWN -> {
+          if (down) stickButtons.add(button) else stickButtons.remove(button)
+          send()
+        }
       }
     }
 
@@ -1985,8 +2092,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     private fun send() {
       val steer = gyroMode == GyroscopeMode.STEERING && lx == 0f && ly == 0f
       val aim = gyroMode == GyroscopeMode.AIMING && rx == 0f && ry == 0f
-      nativeSetOverlayPad(buttons, analog, if (steer) gx else lx, ly,
-        if (aim) gx else rx, if (aim) gy else ry, lt, rt)
+      nativeSetOverlayPad(buttons, analog, if (steer) gx else lx,
+        vertical(OverlayButton.LEFT_STICK_UP, OverlayButton.LEFT_STICK_DOWN, ly),
+        if (aim) gx else rx, vertical(OverlayButton.RIGHT_STICK_UP, OverlayButton.RIGHT_STICK_DOWN, if (aim) gy else ry), lt, rt)
+    }
+
+    private fun vertical(up: OverlayButton, down: OverlayButton, axis: Float): Float = when {
+      up in stickButtons && down in stickButtons -> 0f
+      up in stickButtons -> -1f
+      down in stickButtons -> 1f
+      else -> axis
     }
   }
 

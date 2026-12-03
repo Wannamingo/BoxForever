@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_racing_bindings">Asignación de botones</string>
+  <string name="game_racing_bindings_hint">Elige la entrada de Xbox que envía cada botón en pantalla en este juego.</string>
+  <string name="game_racing_bindings_reset">Restaurar las asignaciones predeterminadas</string>
+  <string name="game_racing_bindings_save">Guardar</string>
+</resources>

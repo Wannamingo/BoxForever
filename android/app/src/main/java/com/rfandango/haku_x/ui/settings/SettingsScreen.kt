@@ -180,7 +180,26 @@ fun SettingsScreen(
   }
   SettingsLayout(
     title = stringResource(R.string.settings_title), onBack = onBack, snackbar = snackbar,
-    entries = GlobalSettingsIndex,
+    entries = GlobalSettingsIndex.filter { it.title != R.string.settings_migrate || previous },
+    searchValue = { id ->
+      when (id) {
+        R.string.settings_gpu_driver_title -> driver
+        R.string.settings_fps_limit -> fpsLimitLabel(frameRateLimit)
+        R.string.settings_uncap -> stringResource(if (uncapped) R.string.game_settings_on else R.string.game_settings_off)
+        R.string.settings_scale -> scaleLabel(scale)
+        R.string.settings_aspect -> stringResource(aspectLabel(aspect))
+        R.string.settings_screen_format -> stringResource(formatLabel(format))
+        R.string.settings_language -> languageLabel(language)
+        R.string.settings_games_folder_add -> stringResource(R.string.ux_folder_count, folders.size)
+        R.string.replay_duration -> replayDurationLabel(replayDuration)
+        R.string.extra_brightness -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.BRIGHTNESS)}%"
+        R.string.extra_contrast -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.CONTRAST)}%"
+        R.string.extra_saturation -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.SATURATION)}%"
+        R.string.extra_gamma -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.GAMMA)}%"
+        R.string.extra_sharpness -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.SHARPNESS)}%"
+        else -> null
+      }
+    },
     otherScopeLabel = stringResource(R.string.ui_scope_game), onOtherScope = onGameSettings,
     actions = { RestartGameAction() },
     showBasics = showBasics,
@@ -224,9 +243,14 @@ fun SettingsScreen(
     if (category == SettingsCategory.DISPLAY) Hint(stringResource(R.string.game_restart_fps_hint))
     if (category == SettingsCategory.GRAPHICS) ExperienceSettingsSection(category, autoOnly = true)
     SettingsGroup(category == SettingsCategory.APP) {
-      SettingsBackupSection()
-      CloudSavesSection()
       Section(stringResource(R.string.ui_category_app))
+      SettingsTarget(R.string.settings_theme) {
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.settings_theme)) },
+          supportingContent = { Text(stringResource(themeLabel(theme))) },
+          modifier = Modifier.clickable { themeDialog = true },
+        )
+      }
       SettingsTarget(R.string.ui_app_language) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.ui_app_language)) },
@@ -260,17 +284,23 @@ fun SettingsScreen(
           )
         }
       }
+      SettingsTarget(R.string.replay_duration) {
+        val supported = Build.VERSION.SDK_INT >= 29
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.replay_duration)) },
+          supportingContent = {
+            Text(if (supported) replayDurationLabel(replayDuration) + ". " + stringResource(R.string.replay_duration_next)
+              else stringResource(R.string.replay_requires_android10))
+          },
+          modifier = Modifier.clickable(enabled = supported) { replayDurationDialog = true },
+        )
+      }
       SettingsTarget(R.string.settings_games_folder_add) {
         ActionItem(
           title = stringResource(R.string.settings_games_folder_add),
           summary = stringResource(R.string.settings_games_folder_add_desc),
           icon = Icons.Filled.Add,
         ) { addGamesFolder() }
-      }
-      SettingsTarget(R.string.migration_title) {
-        ListItem(headlineContent = { Text(stringResource(R.string.migration_title)) },
-          supportingContent = { Text(stringResource(R.string.migration_entry)) },
-          modifier = Modifier.clickable { showLegacyMigration = true })
       }
 
     }
@@ -294,33 +324,6 @@ fun SettingsScreen(
     }
     SettingsGroup(category == SettingsCategory.DISPLAY) {
       Section(stringResource(R.string.settings_section_display))
-      SettingsTarget(R.string.settings_theme) {
-        ListItem(
-          headlineContent = { Text(stringResource(R.string.settings_theme)) },
-          supportingContent = { Text(stringResource(themeLabel(theme))) },
-          modifier = Modifier.clickable { themeDialog = true },
-        )
-      }
-      SettingsTarget(R.string.settings_fps_limit) {
-        ListItem(
-          headlineContent = { Text(stringResource(R.string.settings_fps_limit)) },
-          supportingContent = {
-            Text((if (frameRateLimit == 0) stringResource(R.string.settings_fps_no_limit)
-                  else stringResource(R.string.settings_fps_value, frameRateLimit)) + ". " +
-              stringResource(R.string.settings_applies_next_start))
-          },
-          modifier = Modifier.clickable { frameRateDialog = true },
-        )
-      }
-      SettingsTarget(R.string.settings_uncap) {
-        SwitchItem(
-          title = stringResource(R.string.settings_uncap),
-          summary = stringResource(R.string.settings_uncap_desc) + " " +
-            stringResource(R.string.settings_applies_next_start),
-          checked = uncapped,
-          onChange = { uncapped = it; prefs.uncapped = it },
-        )
-      }
       SettingsTarget(R.string.settings_aspect) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_aspect)) },
@@ -355,17 +358,6 @@ fun SettingsScreen(
           supportingContent = { Text(stringResource(R.string.extra_hud_desc)) },
           modifier = Modifier.clickable(onClick = onHudSettings))
       }
-      SettingsTarget(R.string.replay_duration) {
-        val supported = Build.VERSION.SDK_INT >= 29
-        ListItem(
-          headlineContent = { Text(stringResource(R.string.replay_duration)) },
-          supportingContent = {
-            Text(if (supported) replayDurationLabel(replayDuration) + ". " + stringResource(R.string.replay_duration_next)
-              else stringResource(R.string.replay_requires_android10))
-          },
-          modifier = Modifier.clickable(enabled = supported) { replayDurationDialog = true },
-        )
-      }
       if (BuildConfig.DEBUG) {
         SettingsTarget(R.string.settings_show_hitches) {
           SwitchItem(
@@ -378,8 +370,14 @@ fun SettingsScreen(
       }
 
     }
-    SettingsGroup(category == SettingsCategory.SYSTEM) {
-      Section(stringResource(R.string.settings_section_console))
+    SettingsGroup(category == SettingsCategory.SAVES) {
+      SettingsBackupSection()
+      SettingsTarget(R.string.state_cloud_title) { CloudSavesSection() }
+      SettingsTarget(R.string.migration_title) {
+        ListItem(headlineContent = { Text(stringResource(R.string.migration_title)) },
+          supportingContent = { Text(stringResource(R.string.migration_entry)) },
+          modifier = Modifier.clickable { showLegacyMigration = true })
+      }
       SettingsTarget(R.string.hdd_title) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.hdd_title)) },
@@ -396,6 +394,9 @@ fun SettingsScreen(
           )
         }
       }
+    }
+    SettingsGroup(category == SettingsCategory.SYSTEM) {
+      Section(stringResource(R.string.settings_section_console))
       SettingsTarget(R.string.settings_language) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_language)) },
@@ -471,6 +472,14 @@ fun SettingsScreen(
     }
     SettingsGroup(category == SettingsCategory.GRAPHICS) {
       Section(stringResource(R.string.settings_section_graphics))
+      // Every device may manually select or import a driver through the isolated loader.
+      SettingsTarget(R.string.settings_gpu_driver_title) {
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.settings_gpu_driver_title)) },
+          supportingContent = { Text(stringResource(R.string.settings_gpu_driver_default, driver)) },
+          modifier = Modifier.clickable(onClick = onGpuDriver),
+        )
+      }
       GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
         onApply = ::applyProfile)
       SettingsTarget(R.string.settings_scale) {
@@ -483,6 +492,26 @@ fun SettingsScreen(
             )
           },
           modifier = Modifier.clickable { scaleDialog = true },
+        )
+      }
+      SettingsTarget(R.string.settings_fps_limit) {
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.settings_fps_limit)) },
+          supportingContent = {
+            Text((if (frameRateLimit == 0) stringResource(R.string.settings_fps_no_limit)
+                  else stringResource(R.string.settings_fps_value, frameRateLimit)) + ". " +
+              stringResource(R.string.settings_applies_next_start))
+          },
+          modifier = Modifier.clickable { frameRateDialog = true },
+        )
+      }
+      SettingsTarget(R.string.settings_uncap) {
+        SwitchItem(
+          title = stringResource(R.string.settings_uncap),
+          summary = stringResource(R.string.settings_uncap_desc) + " " +
+            stringResource(R.string.settings_applies_next_start),
+          checked = uncapped,
+          onChange = { uncapped = it; prefs.uncapped = it },
         )
       }
       SettingsTarget(R.string.settings_fxaa) {
@@ -524,17 +553,9 @@ fun SettingsScreen(
           onChange = { prebuildShaders = it; prefs.prebuildShaders = it },
         )
       }
-      // Every device may manually select or import a driver through the isolated loader.
-      SettingsTarget(R.string.settings_gpu_driver_title) {
-        ListItem(
-          headlineContent = { Text(stringResource(R.string.settings_gpu_driver_title)) },
-          supportingContent = { Text(stringResource(R.string.settings_gpu_driver_default, driver)) },
-          modifier = Modifier.clickable(onClick = onGpuDriver),
-        )
-      }
 
     }
-    SettingsGroup(category == SettingsCategory.GRAPHICS) { PictureSettingsSection(prefs) }
+    SettingsGroup(category == SettingsCategory.DISPLAY) { PictureSettingsSection(prefs) }
     SettingsGroup(category == SettingsCategory.APP) {
       Section(stringResource(R.string.settings_section_updates))
       var previewUpdates by remember { mutableStateOf(Updates.includePreview(context)) }

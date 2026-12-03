@@ -33,6 +33,7 @@ enum class GameSetting(val key: String) {
   TOUCH_PROFILE("touch_profile"),
   RACING_GYRO("racing_gyro"),
   RACING_STEERING("racing_steering"),
+  RACING_BINDINGS("racing_bindings"),
 }
 
 enum class GyroscopeMode(val id: String) {
@@ -83,17 +84,27 @@ class GameOverrides(context: Context, val game: String) {
     profile in TouchControlProfile.availableForGame(game) &&
       sp.edit().putString(key(GameSetting.TOUCH_PROFILE), profile.id).commit()
 
+  internal fun saveAspect(value: String): Boolean =
+    sp.edit().putString(key(GameSetting.ASPECT), value).commit()
+
   internal val racingGyro: Boolean get() = get(GameSetting.RACING_GYRO) == "true"
 
   internal fun saveRacingGyro(enabled: Boolean): Boolean =
-    TouchControlProfile.supportsRacing(game) &&
       sp.edit().putString(key(GameSetting.RACING_GYRO), enabled.toString()).commit()
 
   internal val racingSteering get() = RacingSteering.fromId(get(GameSetting.RACING_STEERING))
 
   internal fun saveRacingSteering(mode: RacingSteering): Boolean =
-    TouchControlProfile.supportsRacing(game) &&
       sp.edit().putString(key(GameSetting.RACING_STEERING), mode.id).commit()
+
+  internal val racingBindings get() = RacingBindings.fromStored(get(GameSetting.RACING_BINDINGS))
+
+  internal fun saveRacingBindings(bindings: RacingBindings): Boolean {
+    val settingKey = key(GameSetting.RACING_BINDINGS)
+    val editor = sp.edit()
+    if (bindings == RacingBindings.DEFAULT) editor.remove(settingKey) else editor.putString(settingKey, bindings.encode())
+    return editor.commit()
+  }
 
   internal fun setPicturePreview(contrast: Int, gamma: Int): Boolean = sp.edit()
     .putString(key(GameSetting.CONTRAST), PictureControl.CONTRAST.sanitize(contrast).toString())
@@ -135,6 +146,15 @@ class GameOverrides(context: Context, val game: String) {
     GameSetting.entries.forEach { remove(key(it)) }
     if (includeOtherSettings) {
       remove(driverKey)
+      remove(gyroModeKey)
+      remove(gyroSensitivityKey)
+    }
+  }
+
+  internal fun clearSection(fields: List<GameSetting>, driver: Boolean, controls: Boolean) = sp.edit(commit = true) {
+    fields.forEach { remove(key(it)) }
+    if (driver) remove(driverKey)
+    if (controls) {
       remove(gyroModeKey)
       remove(gyroSensitivityKey)
     }
@@ -197,6 +217,7 @@ class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
   val touchControlProfile get() = TouchControlProfile.forGame(game?.game.orEmpty(), game?.get(GameSetting.TOUCH_PROFILE))
   val racingGyro get() = game?.racingGyro == true
   val racingSteering get() = game?.racingSteering ?: RacingSteering.WHEEL
+  internal val racingBindings get() = game?.racingBindings ?: RacingBindings.DEFAULT
   val language get() = text(GameSetting.LANGUAGE, app.language)
   val screenFormat get() = text(GameSetting.SCREEN_FORMAT, app.screenFormat)
   val video480p get() = bool(GameSetting.VIDEO_480P, app.video480p)

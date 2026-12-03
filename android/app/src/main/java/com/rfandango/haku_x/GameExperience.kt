@@ -16,6 +16,8 @@ import java.util.Locale
 class GameExperience(private val activity: NativeCoreActivity, private val gameKey: String, private val capture: ((Bitmap?) -> Unit) -> Unit,
   private val action: (HotkeyAction) -> Unit, private val loupe: (deviceId: Int, held: Boolean) -> Unit) {
   var options = ExperienceOptions(); private set
+  private var sessionVolume: Int? = null
+  val volume get() = sessionVolume ?: options[ExperienceSetting.VOLUME]
   private var bindings = emptyMap<HotkeyAction, Int>()
   private class Keys { val gate = HotkeyGate(); var modifier: KeyEvent? = null; var forwarded = false }
   private val keys = mutableMapOf<Int, Keys>()
@@ -25,7 +27,7 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
   fun reload(game: String) {
     val store = ExperienceStore(activity)
     options = store.effective(game); bindings = store.hotkeys()
-    NativeCoreActivity.nativeSetOutputVolume(options[ExperienceSetting.VOLUME], options.enabled(ExperienceSetting.MUTE))
+    NativeCoreActivity.nativeSetOutputVolume(volume, options.enabled(ExperienceSetting.MUTE))
     NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(options))
     NativeCoreActivity.nativeSetMoviePolicy(options[ExperienceSetting.MOVIE_ASPECT])
     NativeCoreActivity.nativeSetDynamicResolution(
@@ -46,6 +48,11 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
       preferredDisplayModeId = selected?.modeId ?: 0
       preferredRefreshRate = selected?.refreshRate ?: 0f
     }
+  }
+
+  fun setSessionVolume(percent: Int) {
+    sessionVolume = percent
+    NativeCoreActivity.nativeSetOutputVolume(volume, options.enabled(ExperienceSetting.MUTE))
   }
 
   /** Only real gamepads reach this; every prefix is delayed separately per device. */

@@ -17,7 +17,9 @@ class SettingsBackupFormatTest {
         "12345678.1/gpu_driver" to "system", "path:folder/game/gpu_driver" to "Unified-0.5.2.zip",
         "12345678.1/gyroscope_mode" to "steering", "12345678.1/gyroscope_sensitivity" to "150",
         "4541005B.2/touch_profile" to "racing", "4541005B.2/racing_gyro" to "true",
-        "4541005B.2/racing_steering" to "arrows"),
+        "4541005B.2/racing_steering" to "arrows",
+        "4541005B.2/racing_bindings" to "RIGHT_TRIGGER=A,LEFT_TRIGGER=RIGHT_STICK_DOWN",
+        "12345678.1/racing_bindings" to "RIGHT_TRIGGER=RIGHT_STICK_UP,LEFT_TRIGGER=X"),
       "library_ui" to mapOf("covers" to true, "cover_size" to 2),
     ),
     SettingsBackupFormat.files.associateWith { name -> when (name) {

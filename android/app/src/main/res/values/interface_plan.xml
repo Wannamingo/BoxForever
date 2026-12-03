@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="interface_graphics">Graphics and FPS</string>
+  <string name="interface_display">Display and picture</string>
+  <string name="interface_library">Library and media</string>
+  <string name="interface_saves">Saves and transfer</string>
+  <string name="interface_system">Xbox system and network</string>
+  <string name="interface_reset_section">Reset section to global settings</string>
+  <string name="interface_restore_access">Restore access</string>
+  <string name="interface_restore_access_missing">The selected folder has no copy with the same title ID and revision.</string>
+  <string name="interface_restore_access_choose">Choose the matching copy</string>
+  <string name="interface_restore_access_no_id">Open the original library folder again. This game has no title ID to match against another copy.</string>
+  <string name="interface_save_center">Saves</string>
+  <string name="interface_save_xbox">Xbox saves</string>
+  <string name="interface_save_manual">Manual slots</string>
+  <string name="interface_save_cloud">Cloud versions</string>
+  <string name="interface_save_latest">Latest save</string>
+  <string name="interface_quick_settings">Quick settings</string>
+  <string name="interface_quick_limit">Pin up to four settings.</string>
+  <string name="interface_session">Until the end of the session</string>
+  <string name="interface_source">Source</string>
+  <string name="interface_quick_pin">Pin to pause menu</string>
+  <string name="interface_quick_unpin">Unpin from pause menu</string>
+</resources>

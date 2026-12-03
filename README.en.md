@@ -6,7 +6,7 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.1.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.1.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.2/BoxForever-3.1.2-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
 [Official BoxForever website](https://wannamingo.github.io/BoxForever/)
 
@@ -14,16 +14,13 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.1.1
+## What's new in BoxForever 3.1.2
 
-- Move your saves and settings from 2.0.0. The migration wizard previews the backup, protects occupied slots and can save the current setup first.
-- Library favorites, custom collections and a custom cover for any game.
-- Compare local and cloud versions of slot 1 by date, device and preview. Restore a cloud copy to a free slot.
-- Choose touch profiles on the game page or in pause. Halo 2 adds swipe aiming and fire while aiming. Burnout 3 adds racing controls with a wheel or arrows and optional gyroscope steering.
-- Rendering fixes for Halo 2, Area 51, Republic Commando, Max Payne 2 and Midtown Madness 3, plus improved texture refresh and support for larger XBE section tables.
-- Create a local problem report from a game page or pause, with the actual Vulkan driver, game settings and available performance data.
+- Select the Racing profile for any game and remap acceleration, braking and other buttons per title.
+- All Settings has reorganized categories and search navigation. Pin quick settings in the pause menu.
+- Forza Motorsport renders foliage, signs and car windows more reliably on the tested RG476H system Vulkan driver.
 
-[Full 3.1.1 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1#english)
+[Full 3.1.2 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2#english)
 
 ## Features introduced in BoxForever 3.0.0
 
@@ -48,11 +45,11 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 ## Installation
 
-1. Download the signed APK. Version 3.1.1 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
+1. Download the signed APK. Version 3.1.2 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
 2. Open the library and select the folder containing your ISO, XISO, CCI, CHD or CSO images. You can also launch games from folders containing `default.xbe`.
 3. Choose a global driver in Settings or set a driver for an individual game in its settings. Options include System Vulkan, MaliSX2 0.6.1, Unified 0.5.1, experimental Unified 0.5.15, and ZIP import.
 
-Video replay requires Android 10 and hardware H.264 encoding. To launch 3.1.1 from ES-DE, use a profile that targets `io.github.wannamingo.boxforever`. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
+Video replay requires Android 10 and hardware H.264 encoding. To launch 3.1.2 from ES-DE, use a profile that targets `io.github.wannamingo.boxforever`. [ES-DE configurations](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Compatibility
 
@@ -60,7 +57,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.1.1 source is available under the `boxforever-v3.1.1` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
+The 3.1.2 source is available under the `boxforever-v3.1.2` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](android/README.md)
 
 ## License and credits
 

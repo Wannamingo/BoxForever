@@ -119,21 +119,12 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   var touchProfile by remember(key, resumeRevision) {
     mutableStateOf(TouchControlProfile.forGame(key, overrides[GameSetting.TOUCH_PROFILE]))
   }
-  var racingGyro by remember(key, resumeRevision) { mutableStateOf(overrides.racingGyro) }
-  var racingSteering by remember(key, resumeRevision) { mutableStateOf(overrides.racingSteering) }
-  var choosingTouchProfile by remember(key) { mutableStateOf(false) }
-  if (choosingTouchProfile) TouchProfileDialog(
-    game = key,
-    current = touchProfile,
-    onPick = { profile ->
-      if (overrides.saveTouchProfile(profile)) {
-        touchProfile = profile
-        choosingTouchProfile = false
-      } else {
-        Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
-      }
-    },
-    onDismiss = { choosingTouchProfile = false },
+  var showingTouchControls by remember(key) { mutableStateOf(false) }
+  if (showingTouchControls) GameTouchControlsDialog(
+    overrides = overrides,
+    profile = touchProfile,
+    onProfileChanged = { touchProfile = it },
+    onDismiss = { showingTouchControls = false },
   )
   val canLoad = remember(store, cloudRevision, archiveRevision, resumeRevision) { store.saved().isNotEmpty() }
   val id = disc?.takeIf { it.titleId != 0L }?.titleIdText
@@ -201,17 +192,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) { launch = true }
       ActionItem(stringResource(R.string.library_menu_settings), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings) { onSettings(game, disc) }
       ActionItem(stringResource(R.string.settings_section_controls), stringResource(touchProfile.labelRes), null,
-        enabled = !loading || disc != null) { choosingTouchProfile = true }
-      if (touchProfile == TouchControlProfile.RACING) {
-        RacingSteeringAction(racingSteering) { mode ->
-          if (overrides.saveRacingSteering(mode)) racingSteering = mode
-          else Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
-        }
-        RacingGyroAction(racingGyro) { enabled ->
-          if (overrides.saveRacingGyro(enabled)) racingGyro = enabled
-          else Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
-        }
-      }
+        enabled = !loading || disc != null) { showingTouchControls = true }
       ActionItem(stringResource(R.string.library_menu_mods), stringResource(R.string.game_details_mods_desc), Icons.Filled.Star, enabled = id != null) {
         disc?.let { onMods(game, it) }
       }

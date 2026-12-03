@@ -16,6 +16,8 @@ import android.view.View
 import android.view.ViewConfiguration
 import androidx.annotation.RequiresApi
 import com.rfandango.haku_x.data.TouchControlProfile
+import com.rfandango.haku_x.data.RacingBindings
+import com.rfandango.haku_x.data.RacingButtonState
 import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.input.SwipeLook
 import com.rfandango.haku_x.overlay.ControlId
@@ -50,13 +52,15 @@ class OnScreenController @JvmOverloads constructor(
   private var racingSteering: RacingSteering = RacingSteering.WHEEL,
 ) : View(context, attrs, defStyleAttr) {
 
-  enum class Button {
-    A, B, X, Y,
-    DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT,
-    LEFT_TRIGGER, RIGHT_TRIGGER,
-    START, BACK,
-    LEFT_STICK_BUTTON, RIGHT_STICK_BUTTON,
-    BLACK, WHITE,
+  enum class Button(val label: String) {
+    A("A"), B("B"), X("X"), Y("Y"),
+    DPAD_UP("D-pad ↑"), DPAD_DOWN("D-pad ↓"), DPAD_LEFT("D-pad ←"), DPAD_RIGHT("D-pad →"),
+    LEFT_TRIGGER("LT"), RIGHT_TRIGGER("RT"),
+    START("START"), BACK("BACK"),
+    LEFT_STICK_BUTTON("L3"), RIGHT_STICK_BUTTON("R3"),
+    BLACK("Black"), WHITE("White"),
+    LEFT_STICK_UP("LS ↑"), LEFT_STICK_DOWN("LS ↓"),
+    RIGHT_STICK_UP("RS ↑"), RIGHT_STICK_DOWN("RS ↓"),
   }
 
   enum class Stick { LEFT, RIGHT }
@@ -85,6 +89,9 @@ class OnScreenController @JvmOverloads constructor(
   var drawGate: ((Long) -> Boolean)? = null
 
   private var listener: ControllerListener? = null
+  private var racingBindings = RacingBindings.DEFAULT
+  private var burnoutRacingLabels = false
+  private val racingButtons = RacingButtonState(::sendButton)
   private val painter = ControlPainter()
   private val racingPainter by lazy { RacingControlPainter(context) }
   private var layout: OverlayLayout? = null
@@ -305,7 +312,9 @@ class OnScreenController @JvmOverloads constructor(
   private fun drawControl(canvas: Canvas, s: ControlSpec) {
     if (racing) {
       val state = look(s)
-      if (racingPainter.draw(canvas, s, state.pressed, stickPos[0].x, racingSteering, dpadBits)) return
+      val mapped = buttonOf(s.id)?.let { racingBindings[it].label }
+      if (racingPainter.draw(canvas, s, state.pressed, stickPos[0].x, racingSteering, dpadBits,
+          burnoutRacingLabels, mapped)) return
     }
     when (s.id.kind) {
       ControlKind.STICK -> {
@@ -639,6 +648,15 @@ class OnScreenController @JvmOverloads constructor(
     }
   }
 
+  internal fun setRacingBindings(bindings: RacingBindings, burnoutLabels: Boolean) {
+    if (racingBindings == bindings && burnoutRacingLabels == burnoutLabels) return
+    if (racing) resetAllInputs()
+    racingBindings = bindings
+    burnoutRacingLabels = burnoutLabels
+    looks.clear()
+    invalidate()
+  }
+
   override fun onDetachedFromWindow() {
     editing = false
     removeCallbacks(retryRedraw)
@@ -661,13 +679,22 @@ class OnScreenController @JvmOverloads constructor(
 
   private fun press(id: ControlId, pointer: Int) {
     held[id] = pointer
-    buttonOf(id)?.let { listener?.onButtonPressed(it) }
+    buttonOf(id)?.let { setButton(it, true) }
   }
 
   private fun release(id: ControlId) {
     if (held.remove(id) != null) {
-      buttonOf(id)?.let { listener?.onButtonReleased(it) }
+      buttonOf(id)?.let { setButton(it, false) }
     }
+  }
+
+  private fun setButton(button: Button, down: Boolean) {
+    if (racing) racingButtons.replace(button, down, racingBindings)
+    else sendButton(button, down)
+  }
+
+  private fun sendButton(button: Button, down: Boolean) {
+    if (down) listener?.onButtonPressed(button) else listener?.onButtonReleased(button)
   }
 
   private fun moveStick(i: Int, x: Float, y: Float) {
@@ -730,10 +757,11 @@ class OnScreenController @JvmOverloads constructor(
   private fun setDpad(bits: Int) {
     val changed = bits xor dpadBits
     if (changed == 0) return
-    for ((bit, button) in DPAD_BUTTONS) {
-      if (changed and bit != 0) {
-        if (bits and bit != 0) listener?.onButtonPressed(button) else listener?.onButtonReleased(button)
-      }
+    if (racing) {
+      val directions = DPAD_BUTTONS.mapNotNullTo(mutableSetOf()) { (bit, button) -> button.takeIf { bits and bit != 0 } }
+      racingButtons.replaceDpad(directions, racingBindings)
+    } else for ((bit, button) in DPAD_BUTTONS) {
+      if (changed and bit != 0) sendButton(button, bits and bit != 0)
     }
     dpadBits = bits
   }

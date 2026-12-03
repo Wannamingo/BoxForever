@@ -29,4 +29,10 @@
     <item>Correções gráficas em Halo 2, Area 51, Republic Commando, Max Payne 2 e Midtown Madness 3. Melhor atualização de texturas e suporte a mais seções em XBE.</item>
     <item>Crie um relatório local na página do jogo ou na pausa com o driver Vulkan, os ajustes e as métricas disponíveis.</item>
   </string-array>
+  <string-array name="release_312_changes">
+    <item>Escolha o layout de corrida e remapeie os pedais e botões para cada jogo.</item>
+    <item>Todas as configurações reúne gráficos, imagem, controles, biblioteca e dados salvos. A busca mostra a seção de cada opção.</item>
+    <item>Fixe até quatro ajustes rápidos no menu de pausa, como proporção, volume, HUD e perfil de toque.</item>
+    <item>Forza Motorsport: melhorias na vegetação, nas placas e nos vidros dos carros com o driver do sistema testado no RG476H.</item>
+  </string-array>
 </resources>

@@ -25,6 +25,12 @@ class GameSettingsProvider : ContentProvider() {
         putString(PROFILE, overrides[GameSetting.TOUCH_PROFILE])
         putBoolean(RACING_GYRO, overrides.racingGyro)
         putString(RACING_STEERING, overrides.racingSteering.id)
+        putString(RACING_BINDINGS, overrides.racingBindings.encode())
+      }
+      GET_ASPECT -> Bundle().apply { putString(ASPECT, overrides[GameSetting.ASPECT] ?: AppPrefs(app).aspectRatio) }
+      SET_ASPECT -> {
+        val value = extras?.getString(ASPECT)?.takeIf { it in AppPrefs.ASPECTS } ?: return null
+        Bundle().apply { putBoolean(SAVED, overrides.saveAspect(value)) }
       }
       SET_TOUCH_PROFILE -> {
         val profile = TouchControlProfile.selection(arg, extras?.getString(PROFILE)) ?: return null
@@ -60,9 +66,13 @@ class GameSettingsProvider : ContentProvider() {
     private const val SET_TOUCH_PROFILE = "setTouchProfile"
     private const val SET_RACING_GYRO = "setRacingGyro"
     private const val SET_RACING_STEERING = "setRacingSteering"
+    private const val GET_ASPECT = "getAspect"
+    private const val SET_ASPECT = "setAspect"
+    private const val ASPECT = "aspect"
     private const val PROFILE = "profile"
     private const val RACING_GYRO = "racingGyro"
     private const val RACING_STEERING = "racingSteering"
+    private const val RACING_BINDINGS = "racingBindings"
     private const val CONTRAST = "contrast"
     private const val GAMMA = "gamma"
     private const val SAVED = "saved"
@@ -77,6 +87,17 @@ class GameSettingsProvider : ContentProvider() {
         .getOrNull()?.takeIf { it in ReplayBuffer.DURATIONS } ?: ReplayBuffer.DEFAULT_SECONDS
     }
 
+    internal fun aspect(context: Context, game: String): String? = runCatching {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      context.contentResolver.call(endpoint, GET_ASPECT, game, null)?.getString(ASPECT)
+    }.getOrNull()
+
+    internal fun saveAspect(context: Context, game: String, aspect: String): Boolean = runCatching {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      val values = Bundle().apply { putString(ASPECT, aspect) }
+      context.contentResolver.call(endpoint, SET_ASPECT, game, values)?.getBoolean(SAVED) == true
+    }.getOrDefault(false)
+
     internal fun savePicture(context: Context, game: String, contrast: Int, gamma: Int): Boolean {
       val endpoint = Uri.parse("content://${context.packageName}.game-settings")
       val values = Bundle().apply {
@@ -87,7 +108,12 @@ class GameSettingsProvider : ContentProvider() {
         .onFailure { Log.w("hakuX-settings", "Could not store picture controls", it) }.getOrNull() == true
     }
 
-    internal data class TouchSettings(val profile: TouchControlProfile, val racingGyro: Boolean, val racingSteering: RacingSteering)
+    internal data class TouchSettings(
+      val profile: TouchControlProfile,
+      val racingGyro: Boolean,
+      val racingSteering: RacingSteering,
+      val racingBindings: RacingBindings,
+    )
 
     internal fun touchSettings(context: Context, game: String): TouchSettings {
       val endpoint = Uri.parse("content://${context.packageName}.game-settings")
@@ -95,11 +121,12 @@ class GameSettingsProvider : ContentProvider() {
         .onFailure { Log.w("hakuX-settings", "Could not read the touch profile", it) }.getOrNull()
       if (result != null) {
         return TouchSettings(TouchControlProfile.forGame(game, result.getString(PROFILE)), result.getBoolean(RACING_GYRO),
-          RacingSteering.fromId(result.getString(RACING_STEERING)))
+          RacingSteering.fromId(result.getString(RACING_STEERING)),
+          RacingBindings.fromStored(result.getString(RACING_BINDINGS)))
       }
       val overrides = GameOverrides(context, game)
       return TouchSettings(TouchControlProfile.forGame(game, overrides[GameSetting.TOUCH_PROFILE]), overrides.racingGyro,
-        overrides.racingSteering)
+        overrides.racingSteering, overrides.racingBindings)
     }
 
     internal fun saveTouchProfile(context: Context, game: String, profile: TouchControlProfile): Boolean {

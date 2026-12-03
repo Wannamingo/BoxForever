@@ -29,4 +29,10 @@
     <item>Rendering fixes for Halo 2, Area 51, Republic Commando, Max Payne 2 and Midtown Madness 3, plus improved texture refresh and support for larger XBE section tables.</item>
     <item>Create a local problem report from a game page or pause, with the actual Vulkan driver, game settings and available performance data.</item>
   </string-array>
+  <string-array name="release_312_changes">
+    <item>Choose the Racing touch layout and remap the pedals and buttons separately for each game.</item>
+    <item>All Settings groups graphics, display and picture, controls, library and media, and saves and transfer. Search shows the setting’s section.</item>
+    <item>Pin up to four quick settings in the pause menu, including aspect ratio, volume, HUD and touch profile.</item>
+    <item>Forza Motorsport: improved foliage, trackside signs and car window rendering on the tested RG476H system driver.</item>
+  </string-array>
 </resources>

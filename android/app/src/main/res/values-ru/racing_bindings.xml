@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_racing_bindings">Назначения кнопок</string>
+  <string name="game_racing_bindings_hint">Выберите, какую команду Xbox отправляет каждая экранная кнопка в этой игре.</string>
+  <string name="game_racing_bindings_reset">Вернуть стандартные назначения</string>
+  <string name="game_racing_bindings_save">Сохранить</string>
+</resources>

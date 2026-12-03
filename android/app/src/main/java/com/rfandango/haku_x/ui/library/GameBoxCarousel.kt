@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
@@ -70,8 +71,12 @@ internal fun GameBoxCarousel(
   perspective: Boolean,
   launchGame: (Game) -> Unit,
   openGame: (Game, DiscInfo?) -> Unit,
+  returningGame: String?,
 ) {
   var pageAnchor by key(query, recentOnly) { rememberSaveable { mutableIntStateOf(0) } }
+  val returnIndex = feed.indexOfFirst { it.uri.toString() == returningGame }
+  val returnFocus = rememberLibraryReturnFocus(returnIndex >= 0)
+  LaunchedEffect(returnIndex) { if (returnIndex >= 0) pageAnchor = returnIndex }
   val page = Math.floorMod(pageAnchor, feed.size)
   val game = feed[page]
   val cache = LocalContext.current.cacheDir
@@ -149,7 +154,7 @@ internal fun GameBoxCarousel(
         pageAnchor = pageAnchor,
         stepDirection = stepDirection,
         modifier = Modifier.weight(1f).fillMaxWidth()
-          .onFocusChanged { focused = it.isFocused }
+          .focusRequester(returnFocus).onFocusChanged { focused = it.isFocused }
           .onPreviewKeyEvent { event ->
             when (event.key) {
               Key.DirectionLeft, Key.DirectionRight -> {

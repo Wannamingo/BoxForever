@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="interface_graphics">Графика и FPS</string>
+  <string name="interface_display">Экран и изображение</string>
+  <string name="interface_library">Библиотека и медиа</string>
+  <string name="interface_saves">Сохранения и перенос</string>
+  <string name="interface_system">Система Xbox и сеть</string>
+  <string name="interface_reset_section">Вернуть общие настройки раздела</string>
+  <string name="interface_restore_access">Восстановить доступ</string>
+  <string name="interface_restore_access_missing">В выбранной папке нет копии с тем же Title ID и ревизией.</string>
+  <string name="interface_restore_access_choose">Выберите подходящую копию</string>
+  <string name="interface_restore_access_no_id">Откройте прежнюю папку библиотеки. У игры нет Title ID для сопоставления с другой копией.</string>
+  <string name="interface_save_center">Сохранения</string>
+  <string name="interface_save_xbox">Сохранения Xbox</string>
+  <string name="interface_save_manual">Ручные слоты</string>
+  <string name="interface_save_cloud">Облачные версии</string>
+  <string name="interface_save_latest">Последнее сохранение</string>
+  <string name="interface_quick_settings">Быстрые настройки</string>
+  <string name="interface_quick_limit">Можно закрепить до четырёх настроек.</string>
+  <string name="interface_session">До конца сеанса</string>
+  <string name="interface_source">Источник</string>
+  <string name="interface_quick_pin">Закрепить в меню паузы</string>
+  <string name="interface_quick_unpin">Убрать из меню паузы</string>
+</resources>

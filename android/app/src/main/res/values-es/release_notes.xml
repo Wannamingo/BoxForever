@@ -29,4 +29,10 @@
     <item>Correcciones gráficas en Halo 2, Area 51, Republic Commando, Max Payne 2 y Midtown Madness 3. Mejor actualización de texturas y compatibilidad con más secciones de XBE.</item>
     <item>Crea un informe local desde la ficha del juego o la pausa con el controlador Vulkan, los ajustes y las métricas disponibles.</item>
   </string-array>
+  <string-array name="release_312_changes">
+    <item>Elige el diseño táctil de carreras y reasigna los pedales y botones para cada juego.</item>
+    <item>Todos los ajustes agrupa gráficos, imagen, controles, biblioteca y partidas guardadas. La búsqueda muestra la sección de cada ajuste.</item>
+    <item>Fija hasta cuatro ajustes rápidos en pausa, como la relación de aspecto, el volumen, el HUD y el perfil táctil.</item>
+    <item>Forza Motorsport: mejoras en el follaje, los carteles y los cristales de los coches con el controlador del sistema probado en RG476H.</item>
+  </string-array>
 </resources>

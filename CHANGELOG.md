@@ -1,5 +1,16 @@
 # Changelog
 
+## BoxForever 3.1.2
+
+Adds a selectable Racing touch layout and per-game button remapping. Reorganizes
+settings, adds pinned pause controls, and improves the renderer on several games.
+
+[Release notes in Russian and English](releases/3.1.2.md)
+
+## BoxForever 3.1.1
+
+[Release notes in Russian and English](releases/3.1.1.md)
+
 ## BoxForever 3.1.0
 
 Adds direct Xbox CSO playback, two game box carousels, a title wheel, automatic

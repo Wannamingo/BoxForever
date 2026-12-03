@@ -25,6 +25,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.TOUCH_PROFILE -> run.touchControlProfile.id
       GameSetting.RACING_GYRO -> run.racingGyro.toString()
       GameSetting.RACING_STEERING -> run.racingSteering.id
+      GameSetting.RACING_BINDINGS -> run.racingBindings.encode()
       GameSetting.LANGUAGE -> run.language
       GameSetting.SCREEN_FORMAT -> run.screenFormat
       GameSetting.VIDEO_480P -> run.video480p.toString()
@@ -72,7 +73,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.FXAA -> app.fxaa = value.toBoolean()
       GameSetting.UPSCALE -> app.upscaleFilter = value
       GameSetting.RAM_MB, GameSetting.TOUCH_LIGHT_GUN, GameSetting.TOUCH_PROFILE,
-      GameSetting.RACING_GYRO, GameSetting.RACING_STEERING -> Unit
+      GameSetting.RACING_GYRO, GameSetting.RACING_STEERING, GameSetting.RACING_BINDINGS -> Unit
       GameSetting.LANGUAGE -> app.language = value
       GameSetting.SCREEN_FORMAT -> app.screenFormat = value
       GameSetting.VIDEO_480P -> app.video480p = value.toBoolean()
@@ -97,6 +98,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.ASPECT -> value in AppPrefs.ASPECTS
       GameSetting.TOUCH_PROFILE -> TouchControlProfile.entries.any { it.id == value }
       GameSetting.RACING_STEERING -> RacingSteering.entries.any { it.id == value }
+      GameSetting.RACING_BINDINGS -> RacingBindings.parse(value) != null
       GameSetting.UPSCALE -> value in listOf("bilinear", "sgsr", "fsr")
       GameSetting.LANGUAGE -> value == AppPrefs.LANG_AUTO || value in AppPrefs.XBOX_LANGUAGES
       GameSetting.SCREEN_FORMAT -> value in listOf("normal", "letterbox", "widescreen")
