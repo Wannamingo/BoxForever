@@ -165,7 +165,7 @@ static struct {
     uint32_t next_slot;
     HleVkTex tex[HLE_MAX_TEX];
     HleVkTex white, white_cube, white_3d;
-    struct { uint64_t key, key2; VkSampler s; } smp[HLE_MAX_SAMPLERS];
+    struct { uint64_t key, key2; VkSampler s; float bias; } smp[HLE_MAX_SAMPLERS];
     uint32_t nsmp;
     struct { uint32_t id, ord; VkImageView view, cube; uint64_t gen; uint32_t slot; } sslot[256];
     uint32_t nsslot;
@@ -1661,16 +1661,6 @@ static uint32_t sampler_index(const uint32_t *tss, uint32_t lod_down, unsigned a
             return i;
         }
     }
-    if (g_dr.nsmp >= HLE_MAX_SAMPLERS) {
-        return 0;
-    }
-    VkSamplerCustomBorderColorCreateInfoEXT cbc = {
-        .sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT,
-        .customBorderColor.float32 = { ((bc >> 16) & 0xFF) / 255.0f, ((bc >> 8) & 0xFF) / 255.0f,
-                                       (bc & 0xFF) / 255.0f, (bc >> 24) / 255.0f },
-        .format = VK_FORMAT_UNDEFINED };
-    bool lin_mag = (tss[TSS_MAGFILTER] & 7) >= 2, lin_min = (tss[TSS_MINFILTER] & 7) >= 2;
-    uint32_t mip = tss[TSS_MIPFILTER] & 7;
     /* MAXMIPLEVEL is the most detailed level used (the base level: mip
      * chains are built by sampling level n-1 into level n with mipmapping
      * off); the LOD bias is a float. */
@@ -1681,6 +1671,38 @@ static uint32_t sampler_index(const uint32_t *tss, uint32_t lod_down, unsigned a
     bias -= lod_down / 16.0f;
     const float lim = g_hvk.caps.max_lod_bias;          /* 15 on PowerVR */
     bias = MAX(MIN(bias, lim), -lim);
+    if (g_dr.nsmp >= HLE_MAX_SAMPLERS) {
+        /* Return of the King animates its mip bias in 1/256 steps and fills
+         * the table before the camera reaches the wall in Helm's Deep.
+         * Sampler zero can clamp a repeating texture and smear its edges.
+         * Reuse the closest effective bias with the same sampling state. */
+        uint32_t best = 0;
+        float error = INFINITY;
+        for (i = 0; i < g_dr.nsmp; i++) {
+            if (g_dr.smp[i].key != key || (g_dr.smp[i].key2 >> 48) != anisotropy) {
+                continue;
+            }
+            const float distance = fabsf(g_dr.smp[i].bias - bias);
+            if (distance < error) {
+                error = distance;
+                best = i;
+            }
+        }
+        static unsigned logged;
+        if (logged < 8 && isfinite(error)) {
+            logged++;
+            hle_log("hakuX-hle-back", "sampler table full: using %u with matching state and bias %g (requested %g)",
+                    best, g_dr.smp[best].bias, bias);
+        }
+        return best;
+    }
+    VkSamplerCustomBorderColorCreateInfoEXT cbc = {
+        .sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT,
+        .customBorderColor.float32 = { ((bc >> 16) & 0xFF) / 255.0f, ((bc >> 8) & 0xFF) / 255.0f,
+                                       (bc & 0xFF) / 255.0f, (bc >> 24) / 255.0f },
+        .format = VK_FORMAT_UNDEFINED };
+    bool lin_mag = (tss[TSS_MAGFILTER] & 7) >= 2, lin_min = (tss[TSS_MINFILTER] & 7) >= 2;
+    uint32_t mip = tss[TSS_MIPFILTER] & 7;
     /* Without format-less custom border colours for every sampler (PowerVR's
      * B-Series), or any (Mali's r26): the nearest of Vulkan's three */
     VkBorderColor border = VK_BORDER_COLOR_FLOAT_CUSTOM_EXT;
@@ -1713,6 +1735,7 @@ static uint32_t sampler_index(const uint32_t *tss, uint32_t lod_down, unsigned a
     g_dr.smp[i].key = key;
     g_dr.smp[i].key2 = key2;
     g_dr.smp[i].s = s;
+    g_dr.smp[i].bias = bias;
     if (anisotropy > 1) {
         static unsigned logged;
         if (logged++ < 12) hle_log("hakuX-hle-back", "anisotropy: sampler %u enabled %ux (device limit %.0f)",
