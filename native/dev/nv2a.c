@@ -26,6 +26,7 @@
  * level 3. Written from the register map, without the LLE device.
  */
 #include "native/dev/dev.h"
+#include "native/dev/nv2a_raster.h"
 #include "hw/xbox/hle/host.h"
 #include "hw/xbox/hle/pb/pbdraw.h"
 #include "hw/xbox/hle/pb/pbmode.h"
@@ -85,12 +86,12 @@
 #define PFIFO_DMA_BUSY   (1u << 4) /* CACHE1_DMA_PUSH state */
 
 #define FRAME_NS   16683333ull /* 59.94 Hz */
-#define LINES      525u
 
 static uint8_t *g_regs;
 static uint64_t g_vblanks;
 static uint64_t g_frame_ns = FRAME_NS;
 static uint64_t g_last_vblank_ns;     /* when the last vblank came (the raster counts from it) */
+static uint32_t g_av_mode;           /* last AvSetDisplayMode selection */
 
 /* The panel's vsync (the app's Choreographer, nc_dev_nv2a_display_vsync):
  * when the display's period is a whole multiple of a frame's (60 Hz, 120 Hz),
@@ -420,8 +421,11 @@ plain:
     case NV_PTIMER_TIME_1:
         return (uint32_t)(nc_ke_now_ns() >> 32) & 0x1FFFFFFFu;
     case NV_PCRTC_RASTER: { /* the line since the last vblank */
-        const uint64_t since = now_ns() - __atomic_load_n(&g_last_vblank_ns, __ATOMIC_ACQUIRE);
-        return (uint32_t)((since % g_frame_ns) * LINES / g_frame_ns);
+        const uint64_t last = __atomic_load_n(&g_last_vblank_ns, __ATOMIC_ACQUIRE);
+        const uint64_t now = now_ns();
+        return nc_nv2a_raster_line(__atomic_load_n(&g_av_mode, __ATOMIC_RELAXED),
+                                   now >= last ? now - last : 0,
+                                   __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED));
     }
     default:
         break;
@@ -803,8 +807,11 @@ void nc_dev_nv2a_refresh(unsigned hz)
     }
 }
 
-void nc_dev_nv2a_display_mode(uint32_t pitch, uint32_t xfmt, unsigned hz, uint32_t fb)
+void nc_dev_nv2a_display_mode(uint32_t pitch, uint32_t xfmt, uint32_t av_mode, uint32_t fb)
 {
+    const unsigned hz = av_mode & 0x40000000u ? 50 : 60;
+    __atomic_store_n(&g_av_mode, av_mode, __ATOMIC_RELAXED);
+    nc_dev_nv2a_refresh(hz);
     hle_pb_display_mode(pitch, xfmt, hz);
     if (fb) {
         hle_pb_display_fb(fb);
@@ -897,7 +904,7 @@ void nc_dev_misc_init(void)
 
 typedef struct NcNv2aState {
     uint64_t vblanks, frame_ns;
-    uint32_t npages;
+    uint32_t npages, av_mode;
 } NcNv2aState;
 
 typedef struct NcMiscState {
@@ -958,8 +965,12 @@ static bool pages_get(NcRd *r, uint8_t *base, uint32_t size, uint32_t n)
 
 bool nc_nv2a_state_save(NcBuf *b)
 {
-    const NcNv2aState st = {__atomic_load_n(&g_vblanks, __ATOMIC_RELAXED), g_frame_ns,
-                            pages_put(NULL, g_regs, NV2A_SIZE, true)};
+    const NcNv2aState st = {
+        .vblanks = __atomic_load_n(&g_vblanks, __ATOMIC_RELAXED),
+        .frame_ns = __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED),
+        .npages = pages_put(NULL, g_regs, NV2A_SIZE, true),
+        .av_mode = __atomic_load_n(&g_av_mode, __ATOMIC_RELAXED),
+    };
     nc_rec_put(b, &nc_rec_NcNv2aState, &st);
     pages_put(b, g_regs, NV2A_SIZE, false);
     return true;
@@ -967,15 +978,17 @@ bool nc_nv2a_state_save(NcBuf *b)
 
 bool nc_nv2a_state_load(NcRd *r, unsigned v)
 {
-    NcNv2aState st = {0, FRAME_NS, 0};
+    NcNv2aState st = {.frame_ns = FRAME_NS};
     nc_rec_get(r, &nc_rec_NcNv2aState, &st, v);
     if (!pages_get(r, g_regs, NV2A_SIZE, st.npages)) {
         return false;
     }
     __atomic_store_n(&g_vblanks, st.vblanks, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_av_mode, st.av_mode, __ATOMIC_RELAXED);
     /* the state's video mode (50 Hz: a 20 ms frame), at this run's rate (the
      * mods on now: a state saved with or without them) */
-    nc_dev_nv2a_refresh(st.frame_ns >= 18000000ull ? 50 : 60);
+    const bool pal = st.av_mode ? (st.av_mode & 0x40000000u) != 0 : st.frame_ns >= 18000000ull;
+    nc_dev_nv2a_refresh(pal ? 50 : 60);
     g_last_vblank_ns = now_ns();
     g_disp_vsync_ns = 0;
     g_pick_off_ns = -1;

@@ -73,3 +73,8 @@ One entry per section version (tools/native/statelock.py).
 
 - Save and restore the open LocalCache00.bin on E: by content hash
 - upgraded: v1..v1 states load
+
+## NV2A v2 (2026-12-03, after d8e1403)
+
+- Store the AV mode used by the raster counter. NV2A v1 retains the legacy line count until the guest sets its mode.
+- upgraded: v1..v1 states load

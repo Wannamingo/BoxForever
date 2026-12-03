@@ -18,7 +18,7 @@ void nc_dev_nv2a_refresh(unsigned hz);
 /* The video mode's frame buffer pitch and format (AvSetDisplayMode): the
  * push-buffer decoder's display size; fb, the frame buffer it shows (a title
  * drawing it with the CPU). */
-void nc_dev_nv2a_display_mode(uint32_t pitch, uint32_t xfmt, unsigned hz, uint32_t fb);
+void nc_dev_nv2a_display_mode(uint32_t pitch, uint32_t xfmt, uint32_t av_mode, uint32_t fb);
 /* A mod's vblank: n times the video mode's rate (1-4; before the title boots). */
 void nc_dev_nv2a_vblank_multiply(unsigned n);
 /* A vsync of the panel the frames are shown on (host monotonic ns, the

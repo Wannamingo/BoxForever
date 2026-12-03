@@ -33,9 +33,9 @@
 #define NC_STATE_V_NIC 1
 #define NC_STATE_MIN_NIC 1
 #define NC_STATE_H_NIC 0x72d2898eu
-#define NC_STATE_V_NV2A 1
+#define NC_STATE_V_NV2A 2
 #define NC_STATE_MIN_NV2A 1
-#define NC_STATE_H_NV2A 0x61088179u
+#define NC_STATE_H_NV2A 0x18cd5b2bu
 #define NC_STATE_V_PAGE 1
 #define NC_STATE_MIN_PAGE 1
 #define NC_STATE_H_PAGE 0x29486b30u
