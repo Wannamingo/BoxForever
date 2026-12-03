@@ -128,17 +128,34 @@ static bool g57_arm_r40(const HleDriver *d)
     return arm_release(d) == 40 && strstr(d->props.deviceName, "Mali-G57") != NULL;
 }
 
-static bool psychonauts_g57_stock_r40p0(const HleDriver *d)
+static bool g57_stock_r40p0(const HleDriver *d)
 {
-    return g_hle.title.xbe.title_id == 0x4D4A0012u &&
-           g57_arm_r40(d) && !strncmp(d->drv.driverInfo, "v1.r40p0-", 9);
+    return g57_arm_r40(d) && !strncmp(d->drv.driverInfo, "v1.r40p0-", 9);
 }
 
-bool hle_vk_psychonauts_stock_g57(VkPhysicalDevice phys,
-                                   const VkPhysicalDeviceProperties *props)
+static bool psychonauts_g57_stock_r40p0(const HleDriver *d)
 {
-    if (g_hle.title.xbe.title_id != 0x4D4A0012u || props->apiVersion < VK_API_VERSION_1_2) {
-        return false;
+    return g_hle.title.xbe.title_id == 0x4D4A0012u && g57_stock_r40p0(d);
+}
+
+static bool forzams_g57_stock_r40p0(const HleDriver *d)
+{
+    return g_hle.title.xbe.title_id == 0x4D53006Eu && g57_stock_r40p0(d);
+}
+
+static bool arm_g57_needs_no_wbuf(const HleDriver *d)
+{
+    /* Forza's billboards alternate between their front and back faces when
+     * Z depth is substituted for W on the stock RG476H driver. */
+    return g57_arm_r40(d) && !forzams_g57_stock_r40p0(d);
+}
+
+const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,
+                                    const VkPhysicalDeviceProperties *props)
+{
+    const uint32_t title = g_hle.title.xbe.title_id;
+    if ((title != 0x4D4A0012u && title != 0x4D53006Eu) || props->apiVersion < VK_API_VERSION_1_2) {
+        return NULL;
     }
     HleDriver d = {
         .props = *props,
@@ -146,14 +163,16 @@ bool hle_vk_psychonauts_stock_g57(VkPhysicalDevice phys,
     VkPhysicalDeviceProperties2 p2 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &d.drv };
     vkGetPhysicalDeviceProperties2(phys, &p2);
-    return psychonauts_g57_stock_r40p0(&d);
+    if (!g57_stock_r40p0(&d)) {
+        return NULL;
+    }
+    return title == 0x4D53006Eu ? "Forza Motorsport" : "Psychonauts";
 }
 
 static bool arm_needs_counter_wait(const HleDriver *d)
 {
     const unsigned release = arm_release(d);
-    return (release > 0 && release < 40) ||
-           (g57_arm_r40(d) && !strncmp(d->drv.driverInfo, "v1.r40p0-", 9));
+    return (release > 0 && release < 40) || g57_stock_r40p0(d);
 }
 
 /* Seen on (driver, version, what showed it). */
@@ -205,7 +224,7 @@ static const HleQuirk k_quirks[] = {
      * A/B: keeping blend-enable and write-mask uniform per pass removes them. */
     { HLE_QUIRK_ROP_PASS_SPLIT, "rop_pass_split", malisx2_023 },
     /* The reported W-buffer hang was on G57 under the Arm r40 driver. */
-    { HLE_QUIRK_NO_WBUF, "no_wbuf", g57_arm_r40 },
+    { HLE_QUIRK_NO_WBUF, "no_wbuf", arm_g57_needs_no_wbuf },
     { HLE_QUIRK_STATIC_VERTEX_STRIDE, "static_vertex_stride", psychonauts_g57_stock_r40p0 },
     { HLE_QUIRK_OMIT_UNUSED_DEPTH, "omit_unused_depth", psychonauts_g57_stock_r40p0 },
     /* Older Arm host waits can lose the device while the counter still works.

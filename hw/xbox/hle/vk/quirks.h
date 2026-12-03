@@ -94,8 +94,8 @@ enum {
     HLE_QUIRK_OMIT_UNUSED_DEPTH = 1u << 17,
 };
 
-bool hle_vk_psychonauts_stock_g57(VkPhysicalDevice phys,
-                                   const VkPhysicalDeviceProperties *props);
+const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,
+                                    const VkPhysicalDeviceProperties *props);
 
 extern uint32_t g_hle_quirks;
 

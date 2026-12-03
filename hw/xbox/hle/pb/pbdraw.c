@@ -107,6 +107,7 @@ typedef struct PbObj {
     HleSurfDesc d;
     uint64_t bound;                     /* when last bound as a target (g_pd.binds) */
     bool cube;                          /* a cube texture's image, its faces' targets views */
+    uint64_t cube_used_swap;             /* when the parent was last sampled or a face bound */
     bool tex_view;                      /* exact-size sampling copy, not a guest-memory writer */
     uint32_t view_src;
     uint64_t view_seq;
@@ -583,6 +584,7 @@ static void linear_size(uint32_t pitch, uint32_t xfmt, uint32_t sx, uint32_t sy,
 }
 
 static void obj_edges_set(PbObj *o);
+static PbObj *obj_of(uint32_t id);
 
 /* After a savestate's load (hle_pbd_restored): a linear colour target made
  * before this many swaps takes its pixels from guest memory, where the save
@@ -606,22 +608,49 @@ static void restored_pixels(PbObj *o)
  * one shown, a cube or its faces (views into it), a z-read's source, the
  * one just made (a bind makes its colour target, then its depth one).
  * NULL if every one is. */
-static PbObj *evict_slot(void)
+static bool object_busy(const PbObj *o)
+{
+    if (o->id == g_pd.rt || o->id == g_pd.ds || o->id == g_pd.shown_id ||
+        o->id == g_pd.frame_rt || o->id == g_pd.made ||
+        (o->tex_view && o->view_draw == g_pd.draws + 1)) {
+        return true;
+    }
+    for (unsigned j = 0; j < g_pd.nzr; j++) {
+        if (g_pd.zr[j].src == o->id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static PbObj *evict_slot(uint32_t keep_start, uint32_t keep_end)
 {
     PbObj *best = NULL;
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         PbObj *o = &g_pd.objs[i];
-        bool busy = o->id == g_pd.rt || o->id == g_pd.ds || o->id == g_pd.shown_id ||
-                    o->id == g_pd.made || o->cube || o->d.parent ||
-                    (o->tex_view && o->view_draw == g_pd.draws + 1);
-        for (unsigned j = 0; j < g_pd.nzr && !busy; j++) {
-            busy = g_pd.zr[j].src == o->id;
-        }
-        if (!busy && (!best || o->bound < best->bound)) {
+        if (!o->cube && !o->d.parent &&
+            !(o->d.pa >= keep_start && o->d.pa < keep_end) &&
+            !object_busy(o) && (!best || o->bound < best->bound)) {
             best = o;
         }
     }
     return best;
+}
+
+static void destroy_object(uint32_t id)
+{
+    HleCmdObjDestroy *x = begin(HLE_OP_OBJ_DESTROY, sizeof(*x));
+    x->after = 0;
+    x->id = id;
+    hle_fe_commit();
+}
+
+static void copy_object(uint32_t src, uint32_t dst, uint32_t w, uint32_t h)
+{
+    HleCmdCopy *c = begin(HLE_OP_COPY, sizeof(*c));
+    *c = (HleCmdCopy){ .src = src, .dst = dst, .nrects = 1,
+                      .rect = { { 0, 0, (int32_t)w, (int32_t)h } } };
+    hle_fe_commit();
 }
 
 /* The object for a surface (memory, format, pitch, size), made the first
@@ -661,7 +690,7 @@ static uint32_t object_sized(uint32_t pa, uint32_t xfmt, uint32_t pitch, uint32_
     if (g_pd.nobjs < MAX_OBJS) {
         o = &g_pd.objs[g_pd.nobjs++];
     } else {
-        o = evict_slot();
+        o = evict_slot(0, 0);
         if (!o) {
             static unsigned s_full;
             if (s_full++ < 8) {
@@ -669,10 +698,7 @@ static uint32_t object_sized(uint32_t pa, uint32_t xfmt, uint32_t pitch, uint32_
             }
             return 0;
         }
-        HleCmdObjDestroy *x = begin(HLE_OP_OBJ_DESTROY, sizeof(*x));
-        x->after = 0;
-        x->id = o->id;
-        hle_fe_commit();
+        destroy_object(o->id);
     }
     memset(o, 0, sizeof(*o));
     o->id = g_pd.next_id++;
@@ -700,6 +726,77 @@ static uint32_t object_sized(uint32_t pa, uint32_t xfmt, uint32_t pitch, uint32_
                 pitch);
     }
     return o->id;
+}
+
+static void touch_cube(const PbObj *face)
+{
+    PbObj *owner = face && face->d.parent ? obj_of(face->d.parent) : NULL;
+    if (owner && owner->cube) {
+        owner->cube_used_swap = g_pd.swaps;
+    }
+}
+
+/* Make room for newly bound targets under pressure. Forza also reuses the
+ * reflection faces' guest addresses when it returns from the race menu,
+ * even before the table fills. Drop idle ownership between races so a newly
+ * bound face can take its own layout. Keep the pixels in standalone targets:
+ * if sampled again, the old cube can still be reconstructed from them. */
+static void release_idle_cube(void)
+{
+    enum { CUBE_IDLE_SWAPS = 60, CUBE_ROOM = 16 };
+    if (g_pd.nobjs + CUBE_ROOM <= MAX_OBJS &&
+        g_hle.title.xbe.title_id != 0x4D53006Eu) {
+        return;
+    }
+    PbObj *oldest = NULL;
+    for (unsigned i = 0; i < g_pd.nobjs; i++) {
+        PbObj *o = &g_pd.objs[i];
+        if (!o->cube || object_busy(o) || g_pd.swaps - o->cube_used_swap < CUBE_IDLE_SWAPS ||
+            (oldest && o->cube_used_swap >= oldest->cube_used_swap)) {
+            continue;
+        }
+        bool busy = false;
+        for (unsigned j = 0; j < g_pd.nobjs && !busy; j++) {
+            const PbObj *face = &g_pd.objs[j];
+            busy = face->d.parent == o->id && object_busy(face);
+        }
+        if (!busy) {
+            oldest = o;
+        }
+    }
+    if (!oldest) {
+        return;
+    }
+    for (unsigned i = 0; i < g_pd.nobjs; i++) {
+        PbObj *face = &g_pd.objs[i];
+        if (face->d.parent != oldest->id) {
+            continue;
+        }
+        const uint32_t old_id = face->id;
+        face->d.id = face->id = g_pd.next_id++;
+        face->d.parent = 0;
+        face->d.face = 0;
+        HleCmdObj *c = begin(HLE_OP_OBJ_CREATE, sizeof(*c));
+        c->s = face->d;
+        hle_fe_commit();
+        if (face->written) {
+            copy_object(old_id, face->id, face->d.w, face->d.h);
+        }
+        destroy_object(old_id);
+    }
+    hle_log("hakuX-hle-pb", "released idle reflection cube %u at %08x after %llu swaps",
+            oldest->id, oldest->d.pa, (unsigned long long)(g_pd.swaps - oldest->cube_used_swap));
+    destroy_object(oldest->id);
+    PbObj *last = &g_pd.objs[--g_pd.nobjs];
+    if (last != oldest) {
+        *oldest = *last;
+        if (g_pd.rt_obj == last) {
+            g_pd.rt_obj = oldest;
+        }
+        if (g_pd.ds_obj == last) {
+            g_pd.ds_obj = oldest;
+        }
+    }
 }
 
 static uint32_t object(uint32_t pa, uint32_t xfmt, uint32_t pitch, uint32_t w, uint32_t h)
@@ -1140,6 +1237,7 @@ static void sync_rt(void)
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         if (g_pd.objs[i].id == rt || g_pd.objs[i].id == ds) {
             g_pd.objs[i].bound = g_pd.binds;
+            touch_cube(&g_pd.objs[i]);
         }
     }
     if (ds && ds != g_pd.ds) {
@@ -1478,6 +1576,7 @@ static void swap(void)
         __atomic_store_n(&g_pd.pend_head, head + 1, __ATOMIC_RELEASE);
     }
     g_pd.swap_wseq = g_pd.wseq;
+    release_idle_cube();
     __atomic_store_n(&g_pd.ahead_pa, 0, __ATOMIC_RELEASE);
 }
 
@@ -2094,7 +2193,8 @@ static uint32_t object_at(uint32_t pa)
  * of bytes each at pa + f * stride): swizzled, or linear rows of w. */
 static bool face_target(const PbObj *o, uint32_t pa, uint32_t w, uint32_t bytes)
 {
-    const HleFmtInfo *oi = !o->cube && !o->d.parent && o->d.pa == pa && o->d.w == w && o->d.h == w ?
+    const HleFmtInfo *oi = !o->cube && !o->tex_view && !o->d.parent &&
+                           o->d.pa == pa && o->d.w == w && o->d.h == w ?
                            hle_fmt_info(o->d.xfmt) : NULL;
     return oi && !(oi->flags & (HLE_FI_DEPTH | HLE_FI_DXT)) && oi->bpp / 8 == bytes &&
            (!o->d.pitch || o->d.pitch == w * bytes);
@@ -2115,6 +2215,7 @@ static uint32_t cube_of_targets(uint32_t pa, uint32_t code, uint32_t w, uint32_t
 {
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         if (g_pd.objs[i].cube && g_pd.objs[i].d.pa == pa && g_pd.objs[i].d.w == w) {
+            g_pd.objs[i].cube_used_swap = g_pd.swaps;
             return g_pd.objs[i].id;
         }
     }
@@ -2129,33 +2230,39 @@ static uint32_t cube_of_targets(uint32_t pa, uint32_t code, uint32_t w, uint32_t
                 xfmt = g_pd.objs[i].d.xfmt;
             }
         }
-        if (!found || g_pd.nobjs >= MAX_OBJS) {
+        if (!found) {
             return 0;
         }
     }
-    PbObj *c = &g_pd.objs[g_pd.nobjs++];
+    PbObj *c;
+    if (g_pd.nobjs < MAX_OBJS) {
+        c = &g_pd.objs[g_pd.nobjs++];
+    } else {
+        c = evict_slot(pa, pa + 6 * stride);
+        if (!c) {
+            return 0;
+        }
+        destroy_object(c->id);
+    }
     memset(c, 0, sizeof(*c));
     c->id = g_pd.next_id++;
     c->cube = true;
+    c->cube_used_swap = g_pd.swaps;
     c->d = (HleSurfDesc){ .id = c->id, .xfmt = xfmt, .w = w, .h = w, .pa = pa, .levels = 1, .faces = 6 };
     HleCmdObj *oc = begin(HLE_OP_OBJ_CREATE, sizeof(*oc));
     oc->s = c->d;
     hle_fe_commit();
     for (unsigned f = 0; f < 6; f++) {
+        uint32_t old_ids[MAX_OBJS], old_count = 0;
+        uint32_t newest_old = 0, newest_view = 0;
+        uint64_t newest_write = 0;
         for (unsigned i = 0; i < g_pd.nobjs; i++) {
             PbObj *o = &g_pd.objs[i];
             if (!face_target(o, pa + f * stride, w, bytes)) {
                 continue;
             }
-            /* the face's own image goes; the target is a view from now on */
-            HleCmdObjDestroy *x = begin(HLE_OP_OBJ_DESTROY, sizeof(*x));
-            x->after = 0;
-            x->id = o->id;
-            hle_fe_commit();
-            if (g_pd.rt == o->id) {
-                g_pd.rt = 0;                /* bound again at the next draw */
-                g_pd.rt_dirty = true;
-            }
+            const uint32_t old_id = o->id;
+            old_ids[old_count++] = old_id;
             o->id = g_pd.next_id++;
             o->d.id = o->id;
             o->d.parent = c->id;
@@ -2165,6 +2272,32 @@ static uint32_t cube_of_targets(uint32_t pa, uint32_t code, uint32_t w, uint32_t
             HleCmdObj *v = begin(HLE_OP_OBJ_CREATE, sizeof(*v));
             v->s = o->d;
             hle_fe_commit();
+            if (o->written > newest_write) {
+                newest_write = o->written;
+                newest_old = old_id;
+                newest_view = o->id;
+            }
+            if (g_pd.rt == old_id) {
+                g_pd.rt = 0;                /* bound again at the next draw */
+                g_pd.rt_obj = NULL;
+                g_pd.rt_dirty = true;
+            }
+            if (g_pd.made == old_id) {
+                g_pd.made = o->id;
+            }
+            if (g_pd.frame_rt == old_id) {
+                g_pd.frame_rt = o->id;
+            }
+            if (g_pd.shown_id == old_id) {
+                g_pd.shown_id = o->id;
+            }
+        }
+        /* The guest may have rendered all faces before sampling the cube. */
+        if (newest_old) {
+            copy_object(newest_old, newest_view, w, w);
+        }
+        for (unsigned i = 0; i < old_count; i++) {
+            destroy_object(old_ids[i]);
         }
     }
     hle_log("hakuX-hle-pb", "cube %u: %ux%u at %08x (face stride %x) from its face targets", c->id,
@@ -2724,6 +2857,7 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
     }
     if (best) {
         rt_cpu_sync(best->id);
+        touch_cube(best);
     }
     if (fi && (fi->flags & HLE_FI_LIN) && !want_depth && !dxt && (!best || best->d.pitch)) {
         const uint32_t rect = R(NV097_SET_TEXTURE_IMAGE_RECT + b);
