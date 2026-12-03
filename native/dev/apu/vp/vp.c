@@ -557,6 +557,7 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
         if (!APU_CHECK(selected_handle < MCPX_HW_MAX_VOICES)) {
             break;
         }
+        apu_idle_trace(APU_IDLE_VOICE_ON, selected_handle);
 
         off_notify_now(d, selected_handle);    /* its last VOICE_OFF's, before it plays again */
 
@@ -643,6 +644,7 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
         if (!APU_CHECK(selected_handle < MCPX_HW_MAX_VOICES)) {
             break;
         }
+        apu_idle_trace(APU_IDLE_VOICE_RELEASE, selected_handle);
 
         // FIXME: What if already in release? Restart envelope?
         // FIXME: Should release count ascend or descend?
@@ -667,6 +669,7 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
     }
     case NV1BA0_PIO_VOICE_OFF:
         if (APU_CHECK((argument & NV1BA0_PIO_VOICE_OFF_HANDLE) < MCPX_HW_MAX_VOICES)) {
+            apu_idle_trace(APU_IDLE_VOICE_OFF, argument & NV1BA0_PIO_VOICE_OFF_HANDLE);
             voice_off(d, argument & NV1BA0_PIO_VOICE_OFF_HANDLE);
         }
         break;
@@ -932,6 +935,7 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
             d->regs[NV_PAPU_FECTL] |= NV_PAPU_FECTL_FEMETHMODE_TRAPPED;
             d->regs[NV_PAPU_FECTL] &= ~NV_PAPU_FECTL_FETRAPREASON;
             d->regs[NV_PAPU_FECTL] |= NV_PAPU_FECTL_FETRAPREASON_REQUESTED;
+            apu_idle_trace(APU_IDLE_RAISE, argument);
             DPRINTF("idle voice %d\n", argument);
             apu_st(&d->set_irq, true);
         } else {

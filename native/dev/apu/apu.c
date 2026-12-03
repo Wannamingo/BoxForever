@@ -34,6 +34,41 @@ extern uint32_t g_vp_held_skips, g_vp_held_waits, g_vp_held_wait_max_us, g_vp_he
 /* NC_APU_TRAP_PARK=1: the frames stop while the FE is trapped (frames_stopped) */
 static bool g_trap_park;
 
+/* Optional history for faults in a game's DirectSound idle-voice callback. */
+#define APU_IDLE_TRACE_SIZE 64
+static bool g_idle_trace_enabled;
+static bool g_idle_trace_first_read;
+static uint32_t g_idle_trace_sequence;
+static uint64_t g_idle_trace[APU_IDLE_TRACE_SIZE];
+
+void apu_idle_trace(ApuIdleEvent event, uint32_t voice)
+{
+    if (!g_idle_trace_enabled) {
+        return;
+    }
+    const uint32_t sequence = __atomic_add_fetch(&g_idle_trace_sequence, 1, __ATOMIC_RELAXED);
+    const uint64_t entry = ((uint64_t)sequence << 32) | ((uint32_t)event << 24) | (voice & 0x00ffffff);
+    __atomic_store_n(&g_idle_trace[sequence % APU_IDLE_TRACE_SIZE], entry, __ATOMIC_RELEASE);
+}
+
+void nc_dev_apu_dump_idle_trace(void)
+{
+    if (!g_idle_trace_enabled) {
+        return;
+    }
+    static const char *const names[] = {"raise", "read", "ack", "on", "off", "release"};
+    const uint32_t last = __atomic_load_n(&g_idle_trace_sequence, __ATOMIC_RELAXED);
+    const uint32_t count = last < APU_IDLE_TRACE_SIZE ? last : APU_IDLE_TRACE_SIZE;
+    for (uint32_t remaining = count; remaining; remaining--) {
+        const uint32_t sequence = last - (remaining - 1);
+        const uint64_t entry = __atomic_load_n(&g_idle_trace[sequence % APU_IDLE_TRACE_SIZE], __ATOMIC_ACQUIRE);
+        const unsigned event = (entry >> 24) & 0xff;
+        if ((entry >> 32) == sequence && event < sizeof(names) / sizeof(*names)) {
+            nc_log("hakuX-apu-idle", "%u %s voice %06x", sequence, names[event], (uint32_t)entry & 0x00ffffff);
+        }
+    }
+}
+
 MCPXAPUState *g_state; /* the one APU: the savestate section's */
 uint8_t *g_apu_ram;
 uint32_t g_apu_ram_size;
@@ -146,6 +181,16 @@ static uint64_t mcpx_apu_read(MCPXAPUState *d, uint32_t addr, unsigned int size)
     case NV_PAPU_XGSCNT:
         r = gscnt_now() - apu_ld(&d->regs[NV_PAPU_XGSCNT]);
         break;
+    case NV_PAPU_FEDECPARAM:
+        r = apu_ld(&d->regs[addr]);
+        if (g_idle_trace_enabled && apu_ld(&d->regs[NV_PAPU_FEDECMETH]) == SE2FE_IDLE_VOICE) {
+            apu_idle_trace(APU_IDLE_READ, (uint32_t)r);
+            if (!g_idle_trace_first_read) {
+                g_idle_trace_first_read = true;
+                nc_log("hakuX-apu-idle", "first idle voice argument read: %08x", (uint32_t)r);
+            }
+        }
+        break;
     default:
         if (addr < 0x20000) {
             r = apu_ld(&d->regs[addr]);
@@ -183,6 +228,15 @@ static void mcpx_apu_write(MCPXAPUState *d, uint32_t addr, uint64_t val,
         pthread_cond_broadcast(&d->cond);
         break;
     case NV_PAPU_FECTL:
+        if (g_idle_trace_enabled &&
+            (apu_ld(&d->regs[addr]) & NV_PAPU_FECTL_FEMETHMODE) == NV_PAPU_FECTL_FEMETHMODE_TRAPPED &&
+            (val & NV_PAPU_FECTL_FEMETHMODE) != NV_PAPU_FECTL_FEMETHMODE_TRAPPED &&
+            apu_ld(&d->regs[NV_PAPU_FEDECMETH]) == SE2FE_IDLE_VOICE) {
+            apu_idle_trace(APU_IDLE_ACK, apu_ld(&d->regs[NV_PAPU_FEDECPARAM]));
+        }
+        apu_st(&d->regs[addr], val);
+        pthread_cond_broadcast(&d->cond);
+        break;
     case NV_PAPU_SECTL:
         apu_st(&d->regs[addr], val);
         pthread_cond_broadcast(&d->cond);
@@ -677,6 +731,10 @@ static void config_init(void)
     g_apu_config.hrtf = getenv_int_clamped("NC_APU_HRTF", 0, 1, g_apu_config.hrtf);
     g_apu_config.num_workers = getenv_int_clamped("NC_APU_WORKERS", 0, 64, g_apu_config.num_workers);
     g_trap_park = getenv_int_clamped("NC_APU_TRAP_PARK", 0, 1, 0);
+    g_idle_trace_enabled = getenv_int_clamped("NC_TRACE_APU_IDLE", 0, 1, 0);
+    if (g_idle_trace_enabled) {
+        nc_log("hakuX-apu-idle", "idle voice fault history enabled");
+    }
 }
 
 /* NC_TRACE_APU: every 2 s, the registers that decide whether the APU

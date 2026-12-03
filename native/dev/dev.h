@@ -43,6 +43,7 @@ void nc_dev_apu_spin_wait(const uint32_t *word);
  * hle_host_guest_hold), the APU playing on: its sample counter goes on
  * with it. */
 void nc_dev_apu_time_held(uint64_t ns);
+void nc_dev_apu_dump_idle_trace(void);
 /* aci.c: the AC'97 audio codec interface (0xFEC00000, IRQ 6). */
 void nc_dev_aci_init(struct NcVm *vm);
 /* nvnet.c: the Ethernet controller (0xFEF00000, IRQ 4) and its link state for

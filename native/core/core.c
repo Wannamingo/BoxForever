@@ -299,6 +299,9 @@ static bool fault_report(NcCore *c, uintptr_t pc, uint64_t va, const char *what)
     }
     nc_log("hakuX-native-frontier", "host fault: %s at guest %08llx, eip %08x (host pc %p)", what,
            (unsigned long long)va, eip, (void *)pc);
+    if (va < NC_PAGE) {
+        nc_dev_apu_dump_idle_trace();
+    }
     nc_kernel_dump_recent(-1);
     nc_kernel_dump_threads(&c->kernel, -1);
     return false;

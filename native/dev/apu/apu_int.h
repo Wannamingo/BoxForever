@@ -130,6 +130,16 @@ void apu_out_push(const void *frame, int bytes);
  * the last call */
 void apu_out_stats(uint32_t *callbacks, uint32_t *short_callbacks);
 
+typedef enum ApuIdleEvent {
+    APU_IDLE_RAISE,
+    APU_IDLE_READ,
+    APU_IDLE_ACK,
+    APU_IDLE_VOICE_ON,
+    APU_IDLE_VOICE_OFF,
+    APU_IDLE_VOICE_RELEASE,
+} ApuIdleEvent;
+void apu_idle_trace(ApuIdleEvent event, uint32_t voice);
+
 /* ---- savestates (state.c): the frame thread held off around them */
 void mcpx_apu_reset(MCPXAPUState *d);
 void mcpx_apu_post_load(MCPXAPUState *d);
