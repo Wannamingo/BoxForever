@@ -4,6 +4,7 @@
 #include "hw/xbox/hle/base.h"
 #include "hw/xbox/hle/pb/tex_view.h"
 #include "hw/xbox/hle/pb/vertex_repack.h"
+#include "hw/xbox/hle/pb/writeback_policy.h"
 #include "hw/xbox/hle/hle.h"
 #include "hw/xbox/hle/pb/kelvin.h"
 #include "hw/xbox/hle/front/cmd.h"
@@ -113,7 +114,8 @@ typedef struct PbObj {
     uint64_t written;                   /* g_pd.wseq at its last draw, clear or copy */
     uint32_t written_rows;              /* highest row actually written, not linear_size's guessed height */
     uint64_t edge_hash[2];              /* its bytes on its first and last page (rt_cpu_sync) */
-    bool cpu_used;                      /* the CPU wrote its memory (writeback) */
+    bool cpu_used;                      /* write back while the CPU still uses its memory */
+    uint64_t cpu_frame;                 /* when we last saw a guest write into it */
     uint64_t mem_seq;                   /* g_pd.wseq when a texture took its memory as the
                                            title's data: superseded while written <= it */
     uint64_t bind_hash;                 /* swizzled: its memory sampled at its last bind
@@ -869,6 +871,11 @@ static bool rtlog_on(void)
     return on || g_dlog_left > 0;       /* and among the draw log's draws (debug.hakux.pbdraws) */
 }
 
+static uint64_t pd_frames(void)
+{
+    return g_pd.swaps + g_pd.pcrtc_presents;
+}
+
 /* Target id's memory into its image, whatever was written; used: as
  * rt_cpu_upload's. */
 static void rt_upload(PbObj *o, uint32_t id, bool used)
@@ -878,7 +885,10 @@ static void rt_upload(PbObj *o, uint32_t id, bool used)
     const int32_t pt[1][2] = { { 0, 0 } };
     hle_res_upload(id, o->d.pa, o->d.pitch, 1, &r, pt);
     o->written = ++g_pd.wseq;
-    o->cpu_used |= used;
+    if (used) {
+        o->cpu_used = true;
+        o->cpu_frame = pd_frames();
+    }
     g_pd.rt_uploads++;
     if (rtlog_on()) {
         hle_log("hakuX-hle-pb", "rt upload %u: %08x %ux%u pitch %u fmt %02x swap %llu", id,
@@ -910,7 +920,7 @@ static uint32_t memory_rows(const PbObj *o)
     return o->written_rows ? MIN(o->written_rows, o->d.h) : o->d.h;
 }
 
-#define WRITEBACK_MAX 16384u                /* bytes: a small target goes back to memory */
+static bool scans_out(uint32_t pa);
 
 /* A small linear colour target the frame moves off goes back into guest
  * memory with the next submission (the NV2A renders into memory, and a
@@ -935,10 +945,25 @@ static void writeback(uint32_t id)
     }
     const HleSurfDesc *d = id ? object_desc(id) : NULL;
     const HleFmtInfo *fi = d ? hle_fmt_info(d->xfmt) : NULL;
-    const PbObj *o = d ? obj_of(id) : NULL;
-    if (!fi || !d->pitch || (fi->flags & (HLE_FI_DEPTH | HLE_FI_DXT)) ||
-        ((uint64_t)d->pitch * d->h > WRITEBACK_MAX && !(cpu_wb && o && o->cpu_used))) {
+    PbObj *o = d ? obj_of(id) : NULL;
+    if (!fi || !o || !d->pitch || (fi->flags & (HLE_FI_DEPTH | HLE_FI_DXT))) {
         return;
+    }
+    const uint64_t bytes = (uint64_t)d->pitch * d->h;
+    if (!pb_writeback_eligible(bytes, cpu_wb, o->cpu_used)) {
+        return;
+    }
+    if (bytes > WRITEBACK_MAX) {
+        /* The Android lazy fill applies only to a displayed surface. Keep
+         * the old policy for other targets. Check for a pending CPU write
+         * before expiry and still schedule this last writeback. */
+        const uint64_t frame = pd_frames();
+        if (pb_writeback_expired(frame, o->cpu_frame) && scans_out(d->pa) &&
+            !rt_cpu_sync(id)) {
+            o->cpu_used = false;
+            hle_log("hakuX-hle-pb", "writeback: scanout %08x inactive for %llu frames, final copy",
+                    d->pa, (unsigned long long)(frame - o->cpu_frame));
+        }
     }
     const uint32_t rows = memory_rows(o), len = d->pitch * rows;
     const uint32_t fb = hle_res_rb_fb(len);
