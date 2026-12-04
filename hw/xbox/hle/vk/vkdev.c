@@ -555,7 +555,7 @@ int hle_vk_init(void)
     vkGetPhysicalDeviceFormatProperties(v->phys, VK_FORMAT_R16G16_SSCALED, &fp);
     c->sscaled = fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT;
     caps_override(c);
-    /* RG476H: EDS1 state corrupts foliage in these titles on the stock driver.
+    /* RG476H: EDS1 state corrupts draws in these titles on the stock driver.
      * Use pipeline state and keep dynamic rendering available. */
     const char *static_eds1 = c->eds1 ? hle_vk_static_eds1_title(v->phys, &v->props) : NULL;
     if (static_eds1) {

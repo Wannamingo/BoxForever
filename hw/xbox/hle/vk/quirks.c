@@ -154,7 +154,8 @@ const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,
                                     const VkPhysicalDeviceProperties *props)
 {
     const uint32_t title = g_hle.title.xbe.title_id;
-    if ((title != 0x4D4A0012u && title != 0x4D53006Eu) || props->apiVersion < VK_API_VERSION_1_2) {
+    if ((title != 0x4D4A0012u && title != 0x4D53006Eu && title != 0x4541002Fu) ||
+        props->apiVersion < VK_API_VERSION_1_2) {
         return NULL;
     }
     HleDriver d = {
@@ -165,6 +166,10 @@ const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,
     vkGetPhysicalDeviceProperties2(phys, &p2);
     if (!g57_stock_r40p0(&d)) {
         return NULL;
+    }
+    if (title == 0x4541002Fu) {
+        /* Dynamic state intermittently distorts the Create-a-Sim mirror. */
+        return "The Sims";
     }
     return title == 0x4D53006Eu ? "Forza Motorsport" : "Psychonauts";
 }

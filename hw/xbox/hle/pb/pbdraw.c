@@ -1023,6 +1023,15 @@ static uint32_t memory_rows(const PbObj *o)
 
 static bool scans_out(uint32_t pa);
 
+static bool sims_offscreen_target(const HleSurfDesc *d)
+{
+    /* The Sims can release a small render target before binding the next
+     * one. The deferred readback then overwrites the game's reused heap
+     * memory. Texture sampling still uses the rendered Vulkan image. */
+    return g_hle.title.xbe.title_id == 0x4541002Fu &&
+           (uint64_t)d->pitch * d->h <= WRITEBACK_MAX;
+}
+
 /* A small linear colour target the frame moves off goes back into guest
  * memory with the next submission (the NV2A renders into memory, and a
  * title may read a target's texels without a lock once its fence passes):
@@ -1047,7 +1056,8 @@ static void writeback(uint32_t id)
     const HleSurfDesc *d = id ? object_desc(id) : NULL;
     const HleFmtInfo *fi = d ? hle_fmt_info(d->xfmt) : NULL;
     PbObj *o = d ? obj_of(id) : NULL;
-    if (!fi || !o || !d->pitch || (fi->flags & (HLE_FI_DEPTH | HLE_FI_DXT))) {
+    if (!fi || !o || !d->pitch || (fi->flags & (HLE_FI_DEPTH | HLE_FI_DXT)) ||
+        sims_offscreen_target(d)) {
         return;
     }
     const uint64_t bytes = (uint64_t)d->pitch * d->h;
@@ -3195,6 +3205,10 @@ static unsigned writeback_range(uint32_t pa, uint32_t end, uint64_t v, bool gpu_
             break;
         }
         after = next->written;
+        if (gpu_newer && sims_offscreen_target(&next->d)) {
+            kept++;
+            continue;
+        }
         const uint32_t rows = memory_rows(next), len = next->d.pitch * rows;
         if (obj_superseded(next)) {
             /* the title's data is there now (a texture defined from it) */
