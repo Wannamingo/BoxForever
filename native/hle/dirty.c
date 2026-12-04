@@ -18,7 +18,6 @@
 #include "hw/xbox/hle/mem/barrier.h"
 
 #include <dlfcn.h>
-#include <sys/mman.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,7 +55,7 @@ static bool protect_runs(uint32_t pa, uint32_t len, bool ro)
     const uint64_t end = ram_end(pa, len);
     uint32_t run_pa = 0, run_n = 0;
     for (uint64_t a = pa & ~(uint64_t)(NC_PAGE - 1); a < end; a += NC_PAGE) {
-        if (g_vm->wp[a / NC_PAGE] == ro) {
+        if (__atomic_load_n(&g_vm->wp[a / NC_PAGE], __ATOMIC_ACQUIRE) == ro) {
             nc_vm_protect_pages(g_vm, run_pa, run_n, ro);
             run_n = 0;
             continue;
@@ -80,25 +79,9 @@ bool hle_host_mem_test_and_clear(uint32_t pa, uint32_t len)
  * the guest's), untracked until protected again. */
 static void make_dirty(uint32_t pa)
 {
-    if (g_vm->wp[pa / NC_PAGE]) {
+    if (__atomic_load_n(&g_vm->wp[pa / NC_PAGE], __ATOMIC_ACQUIRE) == NC_WP_CLEAN) {
         nc_vm_protect_page(g_vm, pa & ~(NC_PAGE - 1), false);
     }
-}
-
-/* A guest store's fault: only the view it came through (at) made writable,
- * then the page marked written (NC_WP_WRITTEN; writable first, as
- * nc_vm_protect_pages clears its flag after). Making a view of the shared
- * RAM writable is the dear part of a fault: all three views 13.5 us a fault
- * on the Odin 3, this one 6.5 (DOA2 takes ~10k a second). A store through
- * another view faults once more and opens that one. */
-static void open_view(uint32_t pa, void *at)
-{
-    void *page = (void *)((uintptr_t)at & ~(uintptr_t)(NC_PAGE - 1));
-    if (mprotect(page, NC_PAGE, PROT_READ | PROT_WRITE)) {
-        nc_vm_protect_page(g_vm, pa & ~(NC_PAGE - 1), false);   /* every view, as before */
-        return;
-    }
-    __atomic_store_n(&g_vm->wp[pa / NC_PAGE], NC_WP_WRITTEN, __ATOMIC_RELEASE);
 }
 
 /* debug: NC_DEVWATCH="pa:len" (hex) logs each device write into that guest
@@ -230,7 +213,7 @@ void nc_hle_watch_rearm(void)
     unsigned i = 0;
     for (uint32_t a = g_wlo & ~(NC_PAGE - 1); a < g_whi && a < g_vm->ram_size && i < 16; a += NC_PAGE, i++) {
         const uint32_t va = g_vm->rmap[a / NC_PAGE];
-        if (g_vm->wp[a / NC_PAGE] != NC_WP_CLEAN || armed[i] != va) {
+        if (__atomic_load_n(&g_vm->wp[a / NC_PAGE], __ATOMIC_ACQUIRE) != NC_WP_CLEAN || armed[i] != va) {
             nc_vm_protect_page(g_vm, a, true);
             armed[i] = va;
         }
@@ -262,10 +245,8 @@ void hle_va_store(uint32_t va, uint32_t len)
              * buffer's leftover bytes. */
             hle_mem_stale_access(pa);
         }
-        if (g_vm->wp[pa / NC_PAGE] == NC_WP_CLEAN) {
+        if (__atomic_load_n(&g_vm->wp[pa / NC_PAGE], __ATOMIC_ACQUIRE) == NC_WP_CLEAN) {
             first_write(pa, len);
-        } else if (g_vm->wp[pa / NC_PAGE] == NC_WP_WRITTEN) {
-            make_dirty(pa);             /* written already: its other views opened for the host */
         }
     }
 }
@@ -341,20 +322,7 @@ bool nc_hle_dirty_fault(const siginfo_t *info)
         }
         return false;
     }
-    if (wp == NC_WP_WRITTEN) {
-        open_view(pa, info->si_addr);   /* written through another view already */
-        return true;
-    }
     dirty_sample(pa);
-    static int all_views = -1;          /* NC_WP_ALL_VIEWS: every view opened, as before (A/B) */
-    if (all_views < 0) {
-        all_views = getenv("NC_WP_ALL_VIEWS") != NULL;
-    }
-    if (all_views) {
-        first_write(pa, 4);
-        return true;
-    }
-    hle_mem_first_write(pa, 4);
-    open_view(pa, info->si_addr);
+    first_write(pa, 4);
     return true;
 }

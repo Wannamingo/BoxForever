@@ -35,11 +35,8 @@ typedef struct NcVm {
     uint8_t *pin;          /* per physical page: NC_PIN_KNOWN | lock count (nc_vm_pin) */
 } NcVm;
 
-/* NcVm.wp: protected in every view, unwritten since; written since (a guest
- * store's fault opened only the view it came through: the others may still
- * be read-only, and a store through one opens that too, hle/dirty.c). */
-#define NC_WP_CLEAN   1u
-#define NC_WP_WRITTEN 2u
+/* NcVm.wp: write-protected in every guest view, unwritten since. */
+#define NC_WP_CLEAN 1u
 
 /* A page whose physical address went out (MmGetPhysicalAddress, a title's
  * own page tables) stays where it is until freed; locks count below it. */
