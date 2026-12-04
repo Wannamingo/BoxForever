@@ -6,7 +6,7 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.1.3](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.3/BoxForever-3.1.3-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.3) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.1.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.4/BoxForever-3.1.4-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
 [Official BoxForever website](https://wannamingo.github.io/BoxForever/)
 
@@ -14,15 +14,14 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.1.3
+## What's new in BoxForever 3.1.4
 
-- Reorder pause menu items by touch or with the D-pad. The initial focus stays on Resume.
-- Disable the Game launch dialog in All settings → Library and media to start games directly.
-- Home Wi-Fi beta: add an SMB2/3 network folder and launch XISO games from a PC or NAS.
-- Import IPS, BPS and xdelta patches for local disc images.
-- Fixed house loading and mirror corruption in The Sims and stretched wall textures in Return of the King.
+- Fixed an OutRun 2006 crash during startup videos by restoring write access across all guest mappings of a page.
+- Restored dynamic shadows in Splinter Cell and fixed missing geometry on stock Mali-G57 Vulkan.
+- Added an adjustable VHS effect and beta import of Slang presets from ZIP archives or folders in Display and picture → Shaders.
+- Change order now scrolls with the other pause actions and can be moved like any other item.
 
-[Full 3.1.3 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.3#english)
+[Full 3.1.4 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4#english)
 
 ## Features introduced in BoxForever 3.1.1
 
@@ -58,7 +57,7 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 ## Installation
 
-1. Download the signed APK. Version 3.1.3 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
+1. Download the signed APK. Version 3.1.4 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
 2. Open the library and select the folder containing your ISO, XISO, CCI, CHD or CSO images. You can also launch games from folders containing `default.xbe`.
 3. Choose a global driver in Settings or set a driver for an individual game in its settings. Options include System Vulkan, MaliSX2 0.6.1, Unified 0.5.1, experimental Unified 0.5.15, and ZIP import.
 
@@ -72,7 +71,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.1.3 source is available under the `boxforever-v3.1.3` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.3/android/README.md)
+The 3.1.4 source is available under the `boxforever-v3.1.4` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.4/android/README.md)
 
 ## License and credits
 
