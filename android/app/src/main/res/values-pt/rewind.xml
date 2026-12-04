@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rewind_title">Voltar no tempo</string>
+  <string name="rewind_intro">Ativar pontos temporários nesta sessão? O jogo pode pausar brevemente durante a gravação. Os arquivos salvos do Xbox são mantidos separadamente.</string>
+  <string name="rewind_start">Iniciar gravação</string>
+  <string name="rewind_recording">Gravação iniciada</string>
+  <string name="rewind_stop">Parar gravação</string>
+  <string name="rewind_close">Continuar jogando</string>
+  <string name="rewind_resume_here">Continuar daqui</string>
+  <string name="rewind_live">Momento atual</string>
+  <string name="rewind_seconds_ago">%1$.1f s atrás</string>
+  <string name="rewind_wait_points">Gravando o primeiro ponto…</string>
+  <string name="rewind_wait">Finalizando o ponto atual…</string>
+  <string name="rewind_loading">Restaurando ponto…</string>
+  <string name="rewind_load_error">Não foi possível restaurar o ponto.</string>
+  <string name="rewind_record_error">A gravação foi interrompida porque um ponto não pôde ser salvo.</string>
+  <string name="rewind_no_space">Espaço insuficiente para os pontos de gravação.</string>
+  <string name="rewind_offline_only">O recurso está disponível em jogos locais com a rede do Xbox desligada.</string>
+  <string name="rewind_preparing">Preparando o recurso…</string>
+</resources>

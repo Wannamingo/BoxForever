@@ -103,6 +103,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private val loupe = GameLoupe { enabled, x, y -> nativeSetLoupe(enabled, x, y) }
   private val experience by lazy { GameExperience(this, gameKey(), ::captureFrame, ::runHotkey, ::setLoupeHeld) }
   private var videoReplay: GameVideoReplay? = null
+  private var rewind: GameRewind? = null
+  private val stateLock = Any()
   private var exitSaving = false
   private val calibration by lazy {
     GameCalibration(this) {
@@ -184,7 +186,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
           var session:com.rfandango.haku_x.data.CalibrationSession?=null
           val error=runCatching {
             session=store.create(key,title,disc,current,ceiling)
-            nativeSaveState(store.checkpoint(session!!.id).absolutePath)?.let { throw IllegalStateException(it) }
+            saveCoreState(store.checkpoint(session!!.id).absolutePath)?.let { throw IllegalStateException(it) }
           }.exceptionOrNull()
           if(error!=null) session?.let { it.phase="discarded";store.write(it);store.cleanupCheckpoint(it.id) }
           runOnUiThread {
@@ -590,6 +592,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       else -> "started"
     }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
+    if (networkBoot == null && AppPrefs(this).networkMode == AppPrefs.NET_OFF) {
+      rewind = GameRewind(this, fpsHandler, intent.getStringExtra(EXTRA_REWIND_SESSION),
+        intent.getStringExtra(EXTRA_LOADSTATE), ::showMenuDialog, { done -> copyGameFrame(320, done) },
+        canCapture = { !relaunching && !relaunchStarted && !exitSaving && !fatalShown &&
+          !calibration.active && !calibration.trial && nativeStatesAvailable() && nativeGetFrameShown() },
+        pauseChanged = ::syncPause,
+        restore = { path, session -> restartInto(path, runningRamMb(), session) })
+    }
     if (AppPrefs(this).networkMode == AppPrefs.NET_LAN) {
       multicastLock = Network.multicastLock(this)
     }
@@ -629,6 +639,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var activityPaused = false
   private var menuDialogs = 0
   private var nativePaused: Boolean? = null
+  private var pausePending = false
 
   private fun setLoupeHeld(deviceId: Int, held: Boolean) {
     if (!held) {
@@ -659,8 +670,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     if (nativePaused != want) {
       nativePaused = want
-      nativeSetPaused(want)
+      pausePending = true
     }
+    // Do not change the core's pause while the snapshot is quiescing its devices.
+    if (pausePending && rewind?.saving != true) {
+      nativeSetPaused(want)
+      pausePending = false
+    }
+    rewind?.setPlaying(!want && !fatalShown && !relaunchStarted)
     syncGyroscope()
     syncVideoReplay()
   }
@@ -764,16 +781,23 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   /** The frame on screen, copied from the game's surface (null: it couldn't be). */
-  private fun captureFrame(done: (Bitmap?) -> Unit) {
+  private fun captureFrame(done: (Bitmap?) -> Unit) = copyGameFrame(null, done)
+
+  private fun copyGameFrame(maxWidth: Int?, done: (Bitmap?) -> Unit) {
     val surface = mSurface
     if (surface == null || surface.width <= 0 || surface.height <= 0) {
       done(null)
       return
     }
-    val frame = Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
+    val width = maxWidth?.coerceAtMost(surface.width) ?: surface.width
+    val height = (surface.height.toLong() * width / surface.width).toInt().coerceAtLeast(1)
+    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     try {
-      PixelCopy.request(surface, frame, { result -> done(if (result == PixelCopy.SUCCESS) frame else null) }, fpsHandler)
+      PixelCopy.request(surface, frame, { result ->
+        if (result == PixelCopy.SUCCESS) done(frame) else { frame.recycle(); done(null) }
+      }, fpsHandler)
     } catch (e: IllegalArgumentException) {
+      frame.recycle()
       done(null)
     }
   }
@@ -782,7 +806,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   internal fun runningRamMb(): Int = launchSettings?.values?.get(GameSetting.RAM_MB.key)?.toIntOrNull()
     ?: com.rfandango.haku_x.data.XboxMemory.RETAIL
 
-  fun restartInto(path: String, memory: Int? = null) {
+  internal fun saveCoreState(path: String): String? = synchronized(stateLock) { nativeSaveState(path) }
+
+  internal fun saveRewindState(path: String): String? = synchronized(stateLock) { nativeSaveRewindState(path) }
+
+  internal fun checkCoreState(path: String): String? = synchronized(stateLock) { nativeStateCheck(path) }
+
+  fun restartInto(path: String, memory: Int? = null, rewindSession: String? = null) {
     if (relaunchStarted) return
     relaunchStarted = true
     Log.i(TAG, "savestate: starting the core again into $path")
@@ -792,6 +822,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         .putExtra(EXTRA_DVD_URI, uri)
         .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_LOADSTATE, path)
+        .putExtra(EXTRA_REWIND_SESSION, rewindSession)
         .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
         .apply { if (memory != null) putExtra(EXTRA_BOOT_RAM, memory) }
         .putExtra(
@@ -913,6 +944,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
     stopLoupe()
+    rewind?.close(keepHistory = relaunchStarted)
+    rewind = null
     videoReplay?.close()
     videoReplay = null
     gyroscope?.setActive(false)
@@ -1446,6 +1479,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (states) {
       item(PauseActionId.SAVE, R.string.overlay_menu_save_state) { saveStates.showSlots(save = true) }
       item(PauseActionId.LOAD, R.string.overlay_menu_load_state) { saveStates.showSlots(save = false) }
+      item(PauseActionId.REWIND, R.string.rewind_title) {
+        rewind?.show() ?: Toast.makeText(this, R.string.rewind_offline_only, Toast.LENGTH_SHORT).show()
+      }
     }
     val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
     item(PauseActionId.SETTINGS, R.string.ui_pause_settings) {
@@ -2232,6 +2268,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** Boot into the savestate at this path (SaveStates' Load state). */
     const val EXTRA_BOOT_RAM = "boot_ram_mb"
     const val EXTRA_LOADSTATE = "loadstate"
+    internal const val EXTRA_REWIND_SESSION = "rewind_session"
     internal const val EXTRA_SESSION_TOUCH_PROFILE = "session_touch_profile"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */
     private const val PICK_TRAINER = 0x422
@@ -2377,6 +2414,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** Saves the running game to path (not on the UI thread): null, or why it couldn't. */
     @JvmStatic
     external fun nativeSaveState(path: String): String?
+
+    @JvmStatic
+    private external fun nativeSaveRewindState(path: String): String?
 
     /** Whether the savestate at path can load into this game: null, or why not. */
     @JvmStatic

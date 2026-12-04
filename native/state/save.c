@@ -60,6 +60,8 @@ void nc_state_set_core_version(const char *name)
 
 /* In load order: memory before what refers to it, the kernel before the
  * devices, the NV2A's registers before the decoder. */
+bool nc_ram_state_save_fast(NcBuf *b);
+
 static const NcStateSection k_sections[] = {
     {NC_TAG('R', 'A', 'M', ' '), "RAM", NC_STATE_V_RAM, NC_STATE_MIN_RAM, nc_ram_state_save, nc_ram_state_load},
     {NC_TAG('V', 'M', ' ', ' '), "VM", NC_STATE_V_VM, NC_STATE_MIN_VM, nc_vm_state_save, nc_vm_state_load},
@@ -135,7 +137,7 @@ static void identity(NcStateInfo *in)
 static struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;          /* CLOCK_MONOTONIC (init_req) */
-    bool pending, taking, done;
+    bool pending, taking, done, temporary;
     char path[512];
     const char *result;
     char why[256];
@@ -175,9 +177,16 @@ static const char *capture(NcKernel *k, const NcFrame *f, bool idle)
     snprintf(info.core_git, sizeof(info.core_git), "%s", NC_GIT);
     const uint64_t t1 = mono_ns();
     snprintf(g_path, sizeof(g_path), "%s", g_req.path);
-    err = nc_state_write(g_req.path, &info, k_sections, NSECTIONS);
-    if (!err) {
-        nc_cache_gc(g_req.path);            /* the copies only replaced states used */
+    const NcStateSection *sections = k_sections;
+    NcStateSection fast[NSECTIONS];
+    if (g_req.temporary) {
+        memcpy(fast, k_sections, sizeof(fast));
+        fast[0].save = nc_ram_state_save_fast;  /* RAM is the first section */
+        sections = fast;
+    }
+    err = nc_state_write(g_req.path, &info, sections, NSECTIONS, !g_req.temporary);
+    if (!err && !g_req.temporary) {
+        nc_cache_gc(g_req.path);  /* rewind prunes its own temporary blobs off the guest thread */
     }
     struct stat st;
     nc_log("hakuX-native-state", "save %s: %s (devices and I/O %.0f ms, written in %.0f ms, %.1f MiB, %s)", g_req.path,
@@ -206,7 +215,7 @@ void nc_state_cpu_work(NcKernel *k, const NcFrame *f, bool idle)
     pthread_mutex_unlock(&g_req.mu);
 }
 
-const char *nc_state_save(const char *path)
+static const char *request_save(const char *path, bool temporary)
 {
     if (!g_core) {
         return "no game is running";
@@ -233,6 +242,7 @@ const char *nc_state_save(const char *path)
     } else {
         pthread_mutex_lock(&g_req.mu);
         snprintf(g_req.path, sizeof(g_req.path), "%s", path);
+        g_req.temporary = temporary;
         g_req.pending = true;
         g_req.taking = false;
         g_req.done = false;
@@ -260,6 +270,16 @@ const char *nc_state_save(const char *path)
     nc_pause_set(was_paused);
     nc_log("hakuX-native-state", "save: %s in %.0f ms", result ? result : "saved", (mono_ns() - t0) / 1e6);
     return result;
+}
+
+const char *nc_state_save(const char *path)
+{
+    return request_save(path, false);
+}
+
+const char *nc_state_save_rewind(const char *path)
+{
+    return request_save(path, true);
 }
 
 /* ------------------------------------------------------------------ load */

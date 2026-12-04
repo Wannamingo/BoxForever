@@ -94,7 +94,7 @@ class SaveStates(
     Thread {
       val err = runCatching {
         store.writeIfUnprotected(slot) {
-          NativeCoreActivity.nativeSaveState(store.state(slot).absolutePath).orEmpty()
+          activity.saveCoreState(store.state(slot).absolutePath).orEmpty()
         } ?: activity.getString(R.string.ux_slot_blocked)
       }.getOrElse { it.message ?: activity.getString(R.string.state_save_failed_title) }.ifEmpty { null }
       activity.runOnUiThread {
@@ -152,7 +152,7 @@ class SaveStates(
       val current = activity.runningRamMb()
       val required = com.rfandango.haku_x.data.XboxMemory.savedRamMb(file)
       val otherMemory = required?.takeIf { it != current }
-      val err = if (otherMemory == null) NativeCoreActivity.nativeStateCheck(file.absolutePath) else null
+      val err = if (otherMemory == null) activity.checkCoreState(file.absolutePath) else null
       activity.runOnUiThread {
         if (otherMemory != null) {
           showDialog(AlertDialog.Builder(activity)

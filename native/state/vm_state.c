@@ -131,6 +131,25 @@ bool nc_ram_state_save(NcBuf *b)
     return !b->fail;
 }
 
+/* Rewind points are short-lived. The reader already supports stored blocks,
+ * so skip deflate while the running game is paused to take one. */
+bool nc_ram_state_save_fast(NcBuf *b)
+{
+    const NcVm *vm = nc_state_kernel()->vm;
+    const NcRamState st = {vm->ram_size, RAM_BLOCK};
+    nc_rec_put(b, &nc_rec_NcRamState, &st);
+    for (uint32_t off = 0; off < vm->ram_size && !b->fail; off += RAM_BLOCK) {
+        const uint8_t *block = vm->phys + off;
+        if (all_zero(block, RAM_BLOCK)) {
+            nc_buf_u8(b, BLK_ZERO);
+        } else {
+            nc_buf_u8(b, BLK_STORED);
+            nc_buf_put(b, block, RAM_BLOCK);
+        }
+    }
+    return !b->fail;
+}
+
 bool nc_ram_state_load(NcRd *r, unsigned v)
 {
     NcVm *vm = nc_state_kernel()->vm;

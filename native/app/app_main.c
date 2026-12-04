@@ -313,16 +313,30 @@ EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivit
 /* Savestates (native/state): the running game saved to path, on the
  * caller's thread (not the UI's: a frame and the write). Null: saved; else
  * why not. */
-EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSaveState(JNIEnv *env,
-                                                                                         jclass cls, jstring jpath)
+static jstring save_game_state(JNIEnv *env, jstring jpath, bool temporary)
 {
     if (SDL_GetAtomicInt(&g_core_state) != 1) {
         return (*env)->NewStringUTF(env, "the game isn't running");
     }
     const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
-    const char *err = nc_state_save(path);
+    if (!path) {
+        return NULL;  /* JNI has raised an exception */
+    }
+    const char *err = temporary ? nc_state_save_rewind(path) : nc_state_save(path);
     (*env)->ReleaseStringUTFChars(env, jpath, path);
     return err ? (*env)->NewStringUTF(env, err) : NULL;
+}
+
+EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSaveState(
+    JNIEnv *env, jclass cls, jstring jpath)
+{
+    return save_game_state(env, jpath, false);
+}
+
+EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSaveRewindState(
+    JNIEnv *env, jclass cls, jstring jpath)
+{
+    return save_game_state(env, jpath, true);
 }
 
 /* debug: a new value of debug.hakux.state ("save:<slot>", "load:<slot>")

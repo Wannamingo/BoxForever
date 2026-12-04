@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rewind_title">Game rewind</string>
+  <string name="rewind_intro">Enable temporary checkpoints for this session? The game may pause briefly when recording a point. Xbox save files are kept separately.</string>
+  <string name="rewind_start">Start recording</string>
+  <string name="rewind_recording">Rewind recording started</string>
+  <string name="rewind_stop">Stop recording</string>
+  <string name="rewind_close">Keep playing</string>
+  <string name="rewind_resume_here">Resume here</string>
+  <string name="rewind_live">Current gameplay</string>
+  <string name="rewind_seconds_ago">%1$.1f seconds ago</string>
+  <string name="rewind_wait_points">Recording the first point…</string>
+  <string name="rewind_wait">Finishing the current checkpoint…</string>
+  <string name="rewind_loading">Restoring checkpoint…</string>
+  <string name="rewind_load_error">The checkpoint could not be restored.</string>
+  <string name="rewind_record_error">Rewind recording stopped because a checkpoint failed.</string>
+  <string name="rewind_no_space">There is not enough space for rewind checkpoints.</string>
+  <string name="rewind_offline_only">Game rewind is available for local games with Xbox networking off.</string>
+  <string name="rewind_preparing">Preparing rewind…</string>
+</resources>

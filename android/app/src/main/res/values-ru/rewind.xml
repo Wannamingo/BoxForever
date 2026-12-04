@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rewind_title">Перемотка</string>
+  <string name="rewind_intro">Включить временные точки для этой игры? Во время записи возможны короткие паузы. Файлы сохранений Xbox хранятся отдельно.</string>
+  <string name="rewind_start">Начать запись</string>
+  <string name="rewind_recording">Запись перемотки началась</string>
+  <string name="rewind_stop">Остановить запись</string>
+  <string name="rewind_close">Продолжить игру</string>
+  <string name="rewind_resume_here">Продолжить отсюда</string>
+  <string name="rewind_live">Текущий момент</string>
+  <string name="rewind_seconds_ago">%1$.1f с назад</string>
+  <string name="rewind_wait_points">Записывается первая точка…</string>
+  <string name="rewind_wait">Завершается запись текущей точки…</string>
+  <string name="rewind_loading">Восстанавливается точка…</string>
+  <string name="rewind_load_error">Не удалось восстановить точку перемотки.</string>
+  <string name="rewind_record_error">Запись остановлена: не удалось сохранить точку перемотки.</string>
+  <string name="rewind_no_space">Недостаточно места для точек перемотки.</string>
+  <string name="rewind_offline_only">Перемотка доступна для локальных игр при выключенной сети Xbox.</string>
+  <string name="rewind_preparing">Подготовка перемотки…</string>
+</resources>

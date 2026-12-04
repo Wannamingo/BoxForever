@@ -23,6 +23,9 @@ void nc_state_set_core_version(const char *name);
  * why it couldn't. Takes about a frame and the write. */
 const char *nc_state_save(const char *path);
 
+/* A temporary rewind point: use the same container with quickly stored RAM. */
+const char *nc_state_save_rewind(const char *path);
+
 /* After nc_core_boot booted the state's XBE (the header's xbe_path): the
  * state replaces it. NULL, or why not (then the core must stop: what the
  * boot made is partly replaced). */

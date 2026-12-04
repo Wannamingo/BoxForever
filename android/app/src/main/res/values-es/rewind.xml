@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rewind_title">Rebobinar partida</string>
+  <string name="rewind_intro">¿Activar puntos temporales para esta sesión? El juego puede detenerse brevemente al grabarlos. Los archivos guardados de Xbox se conservan por separado.</string>
+  <string name="rewind_start">Iniciar grabación</string>
+  <string name="rewind_recording">Grabación de rebobinado iniciada</string>
+  <string name="rewind_stop">Detener grabación</string>
+  <string name="rewind_close">Seguir jugando</string>
+  <string name="rewind_resume_here">Continuar desde aquí</string>
+  <string name="rewind_live">Momento actual</string>
+  <string name="rewind_seconds_ago">Hace %1$.1f s</string>
+  <string name="rewind_wait_points">Grabando el primer punto…</string>
+  <string name="rewind_wait">Finalizando el punto actual…</string>
+  <string name="rewind_loading">Restaurando el punto…</string>
+  <string name="rewind_load_error">No se pudo restaurar el punto.</string>
+  <string name="rewind_record_error">Se detuvo la grabación porque no se pudo guardar un punto.</string>
+  <string name="rewind_no_space">No hay espacio suficiente para los puntos de rebobinado.</string>
+  <string name="rewind_offline_only">El rebobinado está disponible en juegos locales con la red de Xbox desactivada.</string>
+  <string name="rewind_preparing">Preparando el rebobinado…</string>
+</resources>

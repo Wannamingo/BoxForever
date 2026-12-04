@@ -80,8 +80,10 @@ class RelaunchActivity : Activity() {
         }
         val touchProfile = intent.getStringExtra(NativeCoreActivity.EXTRA_SESSION_TOUCH_PROFILE)
         if (touchProfile != null) putExtra(NativeCoreActivity.EXTRA_SESSION_TOUCH_PROFILE, touchProfile)
-        if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
-        else if (!intent.getBooleanExtra(NativeCoreActivity.EXTRA_RESTART, false)) {
+        if (state != null) {
+          putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
+          putExtra(NativeCoreActivity.EXTRA_REWIND_SESSION, intent.getStringExtra(NativeCoreActivity.EXTRA_REWIND_SESSION))
+        } else if (!intent.getBooleanExtra(NativeCoreActivity.EXTRA_RESTART, false)) {
           putExtra(NativeCoreActivity.EXTRA_RELAUNCH, true)
         }
       }

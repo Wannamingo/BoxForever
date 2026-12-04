@@ -145,10 +145,11 @@ typedef struct NcStateInfo {
 enum { NC_STATE_AT_ENTRY = 1, NC_STATE_AT_IDLE = 2 };
 
 /* Writes a state of the running emulation to path (atomically: a failure
- * keeps the file there). Only on the guest CPU's thread at a pause point,
+ * keeps the file there). Durable writes sync their bytes before renaming.
+ * Only on the guest CPU's thread at a pause point,
  * with every device quiesced (save.c). NULL: saved; else why not. */
 const char *nc_state_write(const char *path, const NcStateInfo *info, const NcStateSection *secs,
-                           unsigned nsecs);
+                           unsigned nsecs, bool durable);
 
 /* Reads the state at path: the header into *info, and each section through
  * secs (refused: a section this core doesn't know, or one older than its

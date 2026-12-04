@@ -243,7 +243,7 @@ static bool write_all(int fd, const void *p, size_t n)
 }
 
 const char *nc_state_write(const char *path, const NcStateInfo *info, const NcStateSection *secs,
-                           unsigned nsecs)
+                           unsigned nsecs, bool durable)
 {
     static char why[256];
     NcBuf *body = calloc(nsecs, sizeof(NcBuf));
@@ -291,7 +291,7 @@ const char *nc_state_write(const char *path, const NcStateInfo *info, const NcSt
         for (unsigned i = 0; ok && i < nsecs; i++) {
             ok = write_all(fd, body[i].p, body[i].len);
         }
-        ok = ok && fsync(fd) == 0;
+        ok = ok && (!durable || fsync(fd) == 0);
         if (fd >= 0) {
             ok = close(fd) == 0 && ok;
         }
