@@ -1,12 +1,12 @@
-# Building BoxForever 3.1.3 for Android
+# Building BoxForever 3.1.4 for Android
 
-Use the [`boxforever-v3.1.3` tag](https://github.com/Wannamingo/BoxForever/tree/boxforever-v3.1.3) for the instructions below. The `master` branch currently contains the 2.0.0 Android sources. Check out the tag before initializing submodules:
+Use the [`boxforever-v3.1.4` tag](https://github.com/Wannamingo/BoxForever/tree/boxforever-v3.1.4) for the instructions below. The `master` branch currently contains the 2.0.0 Android sources. Check out the tag before initializing submodules:
 
 ```sh
-git checkout --detach boxforever-v3.1.3
+git checkout --detach boxforever-v3.1.4
 ```
 
-BoxForever 3.1.3 uses Android version code 57 and the release application ID `io.github.wannamingo.boxforever` by default. `assembleDebug` appends `.debug`. The optional `-PboxForeverBridge=true` builds the legacy updater bridge (1.9.1, version code 42) with a different default application ID, `com.rfandango.haku_x` for release builds.
+BoxForever 3.1.4 uses Android version code 58 and the release application ID `io.github.wannamingo.boxforever` by default. `assembleDebug` appends `.debug`. The optional `-PboxForeverBridge=true` builds the legacy updater bridge (1.9.1, version code 42) with a different default application ID, `com.rfandango.haku_x` for release builds.
 
 The app (this directory) builds no native code itself: it packs the native
 core's libraries from `app/src/main/jniLibs`. Build the core first, copy its
@@ -65,6 +65,8 @@ APK packs whatever is there.
 A release build (`assembleRelease`) is signed with the keystore that
 `key.properties` names (`storeFile`, `storePassword`, `keyAlias`,
 `keyPassword`).
+
+For the release build with Slang preset import, follow the [librashader build steps](../docs/LIBRETRO_SLANG.md).
 
 ## Host tests
 

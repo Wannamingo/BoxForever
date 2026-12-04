@@ -5,7 +5,6 @@
 Fixes an OutRun 2006 startup video crash and restores dynamic shadows and parking
 garage geometry in Splinter Cell. Adds a configurable VHS effect and beta import
 of libretro Slang presets. Change order now scrolls with the other pause actions.
-Exported log archives use the `BoxForever-logs` name.
 
 [Release notes in Russian and English](releases/3.1.4.md)
 

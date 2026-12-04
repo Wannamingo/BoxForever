@@ -6,7 +6,7 @@
 
 O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
 
-**[Baixar APK 3.1.3](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.3/BoxForever-3.1.3-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.3) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+**[Baixar APK 3.1.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.4/BoxForever-3.1.4-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
 
 [Site oficial do BoxForever](https://wannamingo.github.io/BoxForever/)
 
@@ -14,15 +14,14 @@ O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novidades do BoxForever 3.1.3
+## Novidades do BoxForever 3.1.4
 
-- Reordene as opções do menu de pausa usando o toque ou o direcional. O foco inicial permanece em Continuar.
-- Desative a caixa de diálogo de inicialização em Todas as configurações → Biblioteca e mídia para abrir os jogos diretamente.
-- Beta de Wi-Fi doméstico. Adicione uma pasta SMB2/3 e abra jogos XISO de um PC ou NAS.
-- Importe patches IPS, BPS e xdelta para imagens de disco locais.
-- Corrigidos o carregamento da casa e o reflexo em The Sims e as texturas esticadas em Return of the King.
+- Corrigida uma falha no OutRun 2006 durante os vídeos de abertura ao restaurar a escrita em todos os mapeamentos da página do convidado.
+- As sombras dinâmicas de Splinter Cell foram restauradas e a geometria que desaparecia com o Vulkan do sistema na Mali-G57 foi corrigida.
+- Novo efeito VHS ajustável e importação beta de predefinições Slang de arquivos ZIP ou pastas em Tela e imagem → Shaders.
+- Alterar ordem agora rola com as outras ações do menu de pausa e pode ser movido como qualquer outro item.
 
-[Notas completas da versão 3.1.3 (inglês)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.3#english)
+[Notas completas da versão 3.1.4 (inglês)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4#english)
 
 ## Recursos introduzidos no BoxForever 3.0.0
 
@@ -47,7 +46,7 @@ O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo
 
 ## Instalação
 
-1. Baixe o APK assinado. A versão 3.1.3 usa o pacote `io.github.wannamingo.boxforever`, então o Android a instala separadamente da versão pública 2.0.0. Mantenha a instalação anterior até transferir e conferir os dados necessários. Atualizações com o mesmo identificador preservam os dados do aplicativo.
+1. Baixe o APK assinado. A versão 3.1.4 usa o pacote `io.github.wannamingo.boxforever`, então o Android a instala separadamente da versão pública 2.0.0. Mantenha a instalação anterior até transferir e conferir os dados necessários. Atualizações com o mesmo identificador preservam os dados do aplicativo.
 2. Na biblioteca, selecione a pasta com suas imagens ISO, XISO, CCI, CHD ou CSO. Você também pode abrir jogos a partir de pastas com `default.xbe`.
 3. Escolha um driver global nas configurações ou um driver específico na página do jogo. As opções incluem Vulkan do sistema, MaliSX2 0.6.1, Unified 0.5.1, Unified 0.5.15 experimental e importação de ZIP.
 
@@ -61,7 +60,7 @@ O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), 
 
 ## Compilação e código-fonte
 
-O código da versão 3.1.3 está disponível na tag `boxforever-v3.1.3` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](android/README.md)
+O código da versão 3.1.4 está disponível na tag `boxforever-v3.1.4` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](android/README.md)
 
 ## Licença e créditos
 

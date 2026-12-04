@@ -47,6 +47,5 @@
     <item>Se recuperaron las sombras dinámicas de Splinter Cell y se corrigió la geometría que desaparecía con Vulkan del sistema en Mali-G57.</item>
     <item>Nuevo efecto VHS ajustable e importación beta de preajustes Slang desde archivos ZIP o carpetas en Pantalla e imagen → Sombreadores.</item>
     <item>Cambiar orden se desplaza junto con las demás acciones del menú de pausa y se puede mover como cualquier otra opción.</item>
-    <item>Los registros exportados ahora usan el nombre BoxForever-logs.</item>
   </string-array>
 </resources>

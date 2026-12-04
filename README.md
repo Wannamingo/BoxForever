@@ -6,7 +6,7 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.1.3](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.3/BoxForever-3.1.3-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.3) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 3.1.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.4/BoxForever-3.1.4-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
 [Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/)
 
@@ -14,15 +14,14 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.1.3
+## Новое в BoxForever 3.1.4
 
-- Переставляйте пункты меню паузы касанием или крестовиной. Фокус при открытии остаётся на «Продолжить».
-- Отключите диалог запуска в разделе «Все настройки → Библиотека и медиа», чтобы сразу открывать игру.
-- Бета домашнего Wi‑Fi: добавьте сетевую папку SMB2/3 и запускайте XISO с компьютера или NAS.
-- Импортируйте патчи IPS, BPS и xdelta для локальных образов.
-- Исправлены загрузка дома и зеркало в The Sims, а также растянутые текстуры стен в Return of the King.
+- Исправлено падение OutRun 2006 на заставках. Ядро теперь возвращает доступ на запись для всех гостевых отображений страницы.
+- В Splinter Cell вернулись динамические тени. Исправлена пропадающая геометрия на системном Vulkan Mali-G57.
+- Добавлен настраиваемый эффект VHS и бета-импорт пресетов Slang из ZIP или папки в разделе «Экран и изображение → Шейдеры».
+- «Изменить порядок» прокручивается вместе с меню паузы и перемещается как обычный пункт.
 
-[Полный список изменений 3.1.3](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.3#русский)
+[Полный список изменений 3.1.4](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4#русский)
 
 ## Из BoxForever 3.0.0
 
@@ -47,7 +46,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Установка
 
-1. Скачайте подписанный APK. Для 3.1.3 используется пакет `io.github.wannamingo.boxforever`. Android устанавливает его отдельно от публичной 2.0.0. Сохраните прежнюю установку, пока не перенесёте и не проверите нужные игровые данные. Обновление версии с тем же идентификатором сохраняет данные приложения.
+1. Скачайте подписанный APK. Для 3.1.4 используется пакет `io.github.wannamingo.boxforever`. Android устанавливает его отдельно от публичной 2.0.0. Сохраните прежнюю установку, пока не перенесёте и не проверите нужные игровые данные. Обновление версии с тем же идентификатором сохраняет данные приложения.
 2. Откройте библиотеку и выберите папку со своими образами ISO, XISO, CCI, CHD или CSO. Также можно запускать игры из папок с `default.xbe`.
 3. Выберите общий драйвер в настройках или задайте отдельный драйвер в карточке игры. Доступны системный Vulkan, MaliSX2 0.6.1, Unified 0.5.1, экспериментальный Unified 0.5.15 и импорт драйверов из ZIP.
 
@@ -61,7 +60,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.1.3 доступны по тегу `boxforever-v3.1.3` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](android/README.md)
+Исходники 3.1.4 доступны по тегу `boxforever-v3.1.4` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](android/README.md)
 
 ## Лицензия и авторство
 

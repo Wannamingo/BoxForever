@@ -47,6 +47,5 @@
     <item>Restored dynamic shadows in Splinter Cell and fixed missing geometry on stock Mali-G57 Vulkan.</item>
     <item>Added an adjustable VHS effect and beta import of Slang presets from ZIP archives or folders in Display and picture → Shaders.</item>
     <item>Change order now scrolls with the other pause actions and can be moved like any other item.</item>
-    <item>Exported logs now use the BoxForever-logs name.</item>
   </string-array>
 </resources>
