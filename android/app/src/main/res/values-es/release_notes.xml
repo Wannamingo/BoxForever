@@ -42,4 +42,7 @@
     <item>Importa parches IPS, BPS y xdelta para imágenes de disco locales.</item>
     <item>Se corrigieron la carga de la casa y el reflejo en The Sims y las texturas estiradas en Return of the King.</item>
   </string-array>
+  <string-array name="release_314_changes">
+    <item>Se corrigió un cierre de OutRun 2006 durante los vídeos de inicio al restaurar la escritura en todos los mapeos de la página invitada.</item>
+  </string-array>
 </resources>

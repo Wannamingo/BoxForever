@@ -1,5 +1,12 @@
 # Changelog
 
+## BoxForever 3.1.4
+
+Fixes an OutRun 2006 startup video crash by opening all guest mappings on the
+first tracked write. Includes the 3.1.3 fixes and features.
+
+[Release notes in Russian and English](releases/3.1.4.md)
+
 ## BoxForever 3.1.3
 
 Adds pause menu reordering, an optional game launch dialog, IPS and BPS patches,

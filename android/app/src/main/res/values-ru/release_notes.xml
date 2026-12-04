@@ -42,4 +42,7 @@
     <item>Импортируйте патчи IPS, BPS и xdelta для локальных образов.</item>
     <item>Исправлены загрузка дома и зеркало в The Sims, а также растянутые текстуры стен в Return of the King.</item>
   </string-array>
+  <string-array name="release_314_changes">
+    <item>Исправлено падение OutRun 2006 на заставках. Ядро теперь возвращает доступ на запись для всех гостевых отображений страницы.</item>
+  </string-array>
 </resources>

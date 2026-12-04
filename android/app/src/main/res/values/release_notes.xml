@@ -42,4 +42,7 @@
     <item>Import IPS, BPS and xdelta patches for local disc images.</item>
     <item>Fixed house loading and mirror corruption in The Sims and stretched wall textures in Return of the King.</item>
   </string-array>
+  <string-array name="release_314_changes">
+    <item>Fixed an OutRun 2006 crash during startup videos by restoring write access across all guest mappings of a page.</item>
+  </string-array>
 </resources>

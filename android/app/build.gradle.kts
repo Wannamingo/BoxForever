@@ -35,8 +35,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 57
-    versionName = if (boxForeverBridge) "1.9.1" else "3.1.3"
+    versionCode = if (boxForeverBridge) 42 else 58
+    versionName = if (boxForeverBridge) "1.9.1" else "3.1.4"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     manifestPlaceholders["boxForeverCleartext"] = httpXisoPrototype.toString()
