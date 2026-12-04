@@ -138,25 +138,31 @@ static bool psychonauts_g57_stock_r40p0(const HleDriver *d)
     return g_hle.title.xbe.title_id == 0x4D4A0012u && g57_stock_r40p0(d);
 }
 
-static bool forzams_g57_stock_r40p0(const HleDriver *d)
-{
-    return g_hle.title.xbe.title_id == 0x4D53006Eu && g57_stock_r40p0(d);
-}
-
 static bool arm_g57_needs_no_wbuf(const HleDriver *d)
 {
     /* Forza's billboards alternate between their front and back faces when
-     * Z depth is substituted for W on the stock RG476H driver. */
-    return g57_arm_r40(d) && !forzams_g57_stock_r40p0(d);
+     * Z depth is substituted for W on the stock RG476H driver. Splinter
+     * Cell also needs W depth to match its scenery and lighting passes.
+     * Both use static EDS1 state on this driver. */
+    const uint32_t title = g_hle.title.xbe.title_id;
+    return g57_arm_r40(d) &&
+           !((title == 0x4D53006Eu || title == 0x5553000Cu) && g57_stock_r40p0(d));
 }
 
 const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,
                                     const VkPhysicalDeviceProperties *props)
 {
-    const uint32_t title = g_hle.title.xbe.title_id;
-    if ((title != 0x4D4A0012u && title != 0x4D53006Eu && title != 0x4541002Fu) ||
-        props->apiVersion < VK_API_VERSION_1_2) {
+    if (props->apiVersion < VK_API_VERSION_1_2) {
         return NULL;
+    }
+    const char *name;
+    switch (g_hle.title.xbe.title_id) {
+    case 0x4D4A0012u: name = "Psychonauts"; break;
+    case 0x4D53006Eu: name = "Forza Motorsport"; break;
+    case 0x5553000Cu: name = "Splinter Cell"; break;
+    /* Dynamic state intermittently distorts the Create-a-Sim mirror. */
+    case 0x4541002Fu: name = "The Sims"; break;
+    default: return NULL;
     }
     HleDriver d = {
         .props = *props,
@@ -164,14 +170,7 @@ const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,
     VkPhysicalDeviceProperties2 p2 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &d.drv };
     vkGetPhysicalDeviceProperties2(phys, &p2);
-    if (!g57_stock_r40p0(&d)) {
-        return NULL;
-    }
-    if (title == 0x4541002Fu) {
-        /* Dynamic state intermittently distorts the Create-a-Sim mirror. */
-        return "The Sims";
-    }
-    return title == 0x4D53006Eu ? "Forza Motorsport" : "Psychonauts";
+    return g57_stock_r40p0(&d) ? name : NULL;
 }
 
 static bool arm_needs_counter_wait(const HleDriver *d)

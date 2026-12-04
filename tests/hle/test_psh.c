@@ -186,8 +186,9 @@ static void test_shadow_project(void)
     size_t n = hle_psh_glsl(&k, buf, sizeof(buf), NULL);
     HT_CHECK(n > 0 && n == strlen(buf));
     dump("psh_shadow");
-    HT_CHECK(strstr(buf, "vec3 pq = nvproj(vTex0);") != NULL);
-    HT_CHECK(strstr(buf, "float m = 16777215.0, r = clamp(pq.z, 0.0, m);") != NULL);
+    HT_CHECK(strstr(buf, "vec3 limit = vec3(1.0e7, 1.0e7, r_limit);") != NULL);
+    HT_CHECK(strstr(buf, "float m = 16777215.0;\n    vec3 pq = nvproj(vTex0, m);") != NULL);
+    HT_CHECK(strstr(buf, "float r = clamp(pq.z, 0.0, m);") != NULL);
     HT_CHECK(strstr(buf, "greaterThanEqual(d, vec4(r))") != NULL);
     HT_CHECK(strstr(buf, "/ vTex0.w") == NULL);
 }
