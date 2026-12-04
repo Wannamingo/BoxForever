@@ -6,7 +6,7 @@
 
 O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
 
-**[Baixar APK 3.1.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+**[Baixar APK 3.1.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.2/BoxForever-3.1.2-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
 
 [Site oficial do BoxForever](https://wannamingo.github.io/BoxForever/)
 
@@ -14,7 +14,16 @@ O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novidades do BoxForever 3.1.1
+## Novidades do BoxForever 3.1.2
+
+- **Corridas.** Escolha manualmente o perfil de corrida para qualquer jogo e remapeie o acelerador, o freio e outros botões de toque por jogo.
+- **Configurações.** Gráficos e FPS, saves na nuvem, backups e migração têm seções próprias. A busca mostra a seção e o valor atual das opções compatíveis.
+- **Pausa e biblioteca.** Fixe até quatro ajustes rápidos no menu de pausa. A biblioteca restaura o foco do controle ao voltar da página do jogo.
+- **Forza Motorsport.** Foram corrigidas falhas na folhagem e a cintilação da placa testada em Maple Valley Raceway Short no RG476H com Vulkan do sistema a 1×.
+
+[Notas completas da versão 3.1.2 (inglês)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2#english)
+
+## Recursos introduzidos no BoxForever 3.1.1
 
 - O assistente de migração do 2.0.0 mostra o conteúdo do backup, protege os slots ocupados e permite criar um backup antes de prosseguir.
 - A biblioteca agora tem favoritos, coleções e capas personalizadas para qualquer jogo.
@@ -48,11 +57,11 @@ O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo
 
 ## Instalação
 
-1. Baixe o APK assinado. A versão 3.1.1 usa o pacote `io.github.wannamingo.boxforever`, então o Android a instala separadamente da versão pública 2.0.0. Mantenha a instalação anterior até transferir e conferir os dados necessários. Atualizações com o mesmo identificador preservam os dados do aplicativo.
+1. Baixe o APK assinado. A versão 3.1.2 usa o pacote `io.github.wannamingo.boxforever`, então o Android a instala separadamente da versão pública 2.0.0. Mantenha a instalação anterior até transferir e conferir os dados necessários. Atualizações com o mesmo identificador preservam os dados do aplicativo.
 2. Na biblioteca, selecione a pasta com suas imagens ISO, XISO, CCI, CHD ou CSO. Você também pode abrir jogos a partir de pastas com `default.xbe`.
 3. Escolha um driver global nas configurações ou um driver específico na página do jogo. As opções incluem Vulkan do sistema, MaliSX2 0.6.1, Unified 0.5.1, Unified 0.5.15 experimental e importação de ZIP.
 
-O replay em vídeo exige Android 10 e codificação H.264 por hardware. Para iniciar a versão 3.1.1 pelo ES-DE, use um perfil que aponte para o pacote `io.github.wannamingo.boxforever`. [Configurações do ES-DE](https://github.com/Wannamingo/es-de-android-custom-systems)
+O replay em vídeo exige Android 10 e codificação H.264 por hardware. Para iniciar a versão 3.1.2 pelo ES-DE, use um perfil que aponte para o pacote `io.github.wannamingo.boxforever`. [Configurações do ES-DE](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Compatibilidade
 
@@ -60,7 +69,7 @@ O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), 
 
 ## Compilação e código-fonte
 
-O código da versão 3.1.1 está disponível na tag `boxforever-v3.1.1` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.1/android/README.md)
+O código da versão 3.1.2 está disponível na tag `boxforever-v3.1.2` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.2/android/README.md)
 
 ## Licença e créditos
 

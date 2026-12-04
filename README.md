@@ -6,7 +6,7 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.1.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.1/BoxForever-3.1.1-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 3.1.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.2/BoxForever-3.1.2-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
 [Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/)
 
@@ -14,7 +14,16 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.1.1
+## Новое в BoxForever 3.1.2
+
+- **Гонки.** Профиль можно вручную выбрать для любой игры и переназначить газ, тормоз и другие экранные кнопки отдельно для каждой игры.
+- **Настройки.** Графика и FPS, облачные сохранения, резервные копии и перенос данных получили свои разделы. Поиск показывает раздел и текущее значение поддерживаемых параметров.
+- **Пауза и библиотека.** В паузе можно закрепить до четырёх быстрых настроек. При возврате из карточки игры библиотека восстанавливает фокус геймпада.
+- **Forza Motorsport.** Исправлены провалы в листве и мерцание проверенного щита на Maple Valley Raceway Short на RG476H с системным Vulkan при 1×.
+
+[Полный список изменений 3.1.2](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.2#русский)
+
+## Из BoxForever 3.1.1
 
 - Мастер переноса из 2.0.0 показывает содержимое архива, защищает занятые слоты и предлагает сначала сделать резервную копию.
 - В библиотеке появились избранное, коллекции и свои обложки для любой игры.
@@ -48,11 +57,11 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Установка
 
-1. Скачайте подписанный APK. Для 3.1.1 используется пакет `io.github.wannamingo.boxforever`. Android устанавливает его отдельно от публичной 2.0.0. Сохраните прежнюю установку, пока не перенесёте и не проверите нужные игровые данные. Обновление версии с тем же идентификатором сохраняет данные приложения.
+1. Скачайте подписанный APK. Для 3.1.2 используется пакет `io.github.wannamingo.boxforever`. Android устанавливает его отдельно от публичной 2.0.0. Сохраните прежнюю установку, пока не перенесёте и не проверите нужные игровые данные. Обновление версии с тем же идентификатором сохраняет данные приложения.
 2. Откройте библиотеку и выберите папку со своими образами ISO, XISO, CCI, CHD или CSO. Также можно запускать игры из папок с `default.xbe`.
 3. Выберите общий драйвер в настройках или задайте отдельный драйвер в карточке игры. Доступны системный Vulkan, MaliSX2 0.6.1, Unified 0.5.1, экспериментальный Unified 0.5.15 и импорт драйверов из ZIP.
 
-Видеоповторы требуют Android 10 и аппаратного кодировщика H.264. Для запуска 3.1.1 из ES-DE профиль должен указывать пакет `io.github.wannamingo.boxforever`. [Конфигурации ES-DE](https://github.com/Wannamingo/es-de-android-custom-systems)
+Видеоповторы требуют Android 10 и аппаратного кодировщика H.264. Для запуска 3.1.2 из ES-DE профиль должен указывать пакет `io.github.wannamingo.boxforever`. [Конфигурации ES-DE](https://github.com/Wannamingo/es-de-android-custom-systems)
 
 ## Совместимость
 
@@ -60,7 +69,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.1.1 доступны по тегу `boxforever-v3.1.1` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.1/android/README.md)
+Исходники 3.1.2 доступны по тегу `boxforever-v3.1.2` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.2/android/README.md)
 
 ## Лицензия и авторство
 
