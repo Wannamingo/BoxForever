@@ -22,6 +22,12 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
+val slangJniDirectory = providers.gradleProperty("boxForeverSlangJniLibs").orNull?.let { file(it) }
+if (slangJniDirectory != null) {
+  require(slangJniDirectory.resolve("arm64-v8a/liblibrashader_capi.so").isFile) {
+    "boxForeverSlangJniLibs must contain arm64-v8a/liblibrashader_capi.so"
+  }
+}
 
 android {
   namespace = "com.rfandango.haku_x"
@@ -39,6 +45,7 @@ android {
     versionName = if (boxForeverBridge) "1.9.1" else "3.1.4"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
+    buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     manifestPlaceholders["boxForeverCleartext"] = httpXisoPrototype.toString()
     manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"
 
@@ -118,6 +125,7 @@ android {
 
   // The repository's mods/ folder as assets/mods (syncModAssets below).
   sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/modAssets").get().asFile)
+  slangJniDirectory?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
 }
 
 // The repository's mods/ folder (mods and cheats per game: mods/README.md),

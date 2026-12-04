@@ -186,6 +186,17 @@ internal object SettingsBackupFormat {
           require(HotkeyAction.entries.any { action -> action.name == it })
           require(integer(keys.get(it), 0, 1000) in ExperienceStore.HOTKEY_KEYS + 0)
         } }
+        fun slangId(value: Any) {
+          require(value is String && (value == SlangPresets.BUILTIN || SlangPresets.validId(value)))
+        }
+        if (json.has("slang")) {
+          val slang = json.getJSONObject("slang")
+          if (slang.has("global")) slangId(slang.get("global"))
+          if (slang.has("games")) {
+            val games = slang.getJSONObject("games")
+            games.namesSet().forEach { slangId(games.get(it)) }
+          }
+        }
       }
       "hud-settings.json" -> {
         for (key in setOf("enabled", "cpu", "gpu", "battery", "speed")) if (json.has(key)) require(json.get(key) is Boolean)

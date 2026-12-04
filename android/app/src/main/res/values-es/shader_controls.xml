@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="slang_title">Preajuste Slang</string>
+  <string name="slang_builtin">Sombreador integrado</string>
+  <string name="slang_missing">Importa de nuevo el preajuste seleccionado</string>
+  <string name="slang_import_zip">Importar ZIP de preajustes</string>
+  <string name="slang_import_folder">Importar carpeta de preajustes</string>
+  <string name="slang_importing">Leyendo el paquete de preajustes…</string>
+  <string name="slang_import_error">No se pudo importar el preajuste. %1$s</string>
+  <string name="slang_status_active">El preajuste Slang importado está activo.</string>
+  <string name="slang_status_failed">No se pudo aplicar el preajuste Slang. Consulta el registro del juego.</string>
   <string name="shader_vhs">Cinta VHS</string>
   <string name="shader_vhs_desc">Efecto de cinta con arrastre de color, temblor de líneas y ruido.</string>
   <string name="shader_vhs_color_bleed">Arrastre de color</string>

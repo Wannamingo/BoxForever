@@ -29,6 +29,9 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
     options = store.effective(game); bindings = store.hotkeys()
     NativeCoreActivity.nativeSetOutputVolume(volume, options.enabled(ExperienceSetting.MUTE))
     NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(options))
+    if (BuildConfig.SLANG_PRESETS) {
+      NativeCoreActivity.nativeSetSlangPreset(SlangPresets(activity).find(store.slangPreset(game))?.file?.path)
+    }
     NativeCoreActivity.nativeSetMoviePolicy(options[ExperienceSetting.MOVIE_ASPECT])
     NativeCoreActivity.nativeSetDynamicResolution(
       if (options.enabled(ExperienceSetting.DYNAMIC) && !GameCalibration.isTrial(activity))

@@ -60,6 +60,7 @@ add_library(hakux_hle STATIC
   ${NC_HLE}/vk/back.c
   ${NC_HLE}/vk/display.c
   ${NC_HLE}/vk/swapchain.c
+  ${NC_HLE}/vk/slang.c
   ${NC_HLE}/vk/batch.c
   ${NC_HLE}/vk/compat.c
   ${NC_HLE}/vk/draw.c
@@ -86,6 +87,12 @@ target_include_directories(hakux_hle PUBLIC "${NC_REPO}" "${NC_DEPS}/root" "${NC
 # xxhash (single header, FEX's copy): pb/pbdraw.c's span hashes
 target_include_directories(hakux_hle PRIVATE "${HAKUX_FEX_DIR}/External/xxhash")
 target_compile_definitions(hakux_hle PUBLIC CONFIG_VULKAN=1 HAKUX_HLE_GPU=1 HAKUX_NATIVE_CORE=1)
+set(HAKUX_LIBRASHADER_HEADERS "" CACHE PATH "Directory with the pinned librashader C header")
+if(HAKUX_LIBRASHADER_HEADERS)
+  target_include_directories(hakux_hle PRIVATE "${HAKUX_LIBRASHADER_HEADERS}")
+  target_compile_definitions(hakux_hle PRIVATE HAKUX_LIBRASHADER=1)
+  target_link_libraries(hakux_hle PRIVATE dl)
+endif()
 target_compile_options(hakux_hle PRIVATE -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare)
 target_link_libraries(hakux_hle PUBLIC nc_glib nc_volk nc_spirv_reflect glslang SPIRV
                       glslang-default-resource-limits android log)

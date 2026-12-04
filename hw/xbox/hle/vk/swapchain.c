@@ -35,6 +35,7 @@
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/present_wait.h"
 #include "hw/xbox/hle/vk/quirks.h"
+#include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/swapchain.h"
 
 #include <android/native_window.h>
@@ -1400,6 +1401,9 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
                             shader == POST_TEMPORAL ? P_TEMPORAL : P_CRT;
     PsFrame *f = &g_ps.fr[g_ps.cur];
     const uint32_t ww = g_ps.wsize.width, wh = g_ps.wsize.height, iw = g_ps.ext.width, ih = g_ps.ext.height;
+    const bool slang_ready = hle_slang_prepare(&T);
+    const float full_vw = sx * g_zoom * (float)ww / (g_uv[2] - g_uv[0]);
+    const float full_vh = sy * g_zoom * (float)wh / (g_uv[3] - g_uv[1]);
     uint8_t rgb[3][256];
     bool identity;
     if (hle_disp_gamma(rgb, &identity, &g_ps.ramp_gen)) {
@@ -1422,6 +1426,12 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
                                     .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     T.vkBeginCommandBuffer(cb, &bi);
     VkImageView src = g_ps.have ? g_ps.f.view : VK_NULL_HANDLE;
+    VkImageView slang_view = VK_NULL_HANDLE;
+    if (g_ps.have && slang_ready && full_vw > 0 && full_vh > 0 && full_vw <= 16384 && full_vh <= 16384) {
+        slang_view = hle_slang_frame(&T, cb, g_ps.f.img, g_ps.f.w, g_ps.f.h,
+                                    (uint32_t)(full_vw + .5f), (uint32_t)(full_vh + .5f), g_ps.serial);
+        if (slang_view) src = slang_view;
+    }
     bool fxaa_done = false;
     /* The frame's writes need no barrier here: each writer of a display
      * image (the swap's blit, the gamma pass, the overlay) ends with one
@@ -1430,7 +1440,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
      * presented). A barrier of our own drained the GPU at every refresh; a
      * wait on the render timeline at the frame's value sent the submit down
      * a slow path on Qualcomm's driver (Halo 2 at 30 fps, Adreno 830). */
-    if (g_ps.have) {
+    if (g_ps.have && !slang_view) {
         if (fxaa && g_ps.pipe[P_FXAA] && fxaa_target(g_ps.f.w, g_ps.f.h)) {
             if (g_ps.fx_serial != g_ps.serial) {
                 barrier(cb, g_ps.fx_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -1451,10 +1461,8 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
             fxaa_done = true;
         }
     }
-    const float full_vw = sx * g_zoom * (float)ww / (g_uv[2] - g_uv[0]);
-    const float full_vh = sy * g_zoom * (float)wh / (g_uv[3] - g_uv[1]);
     const bool down = g_ps.have && (g_ps.f.w > full_vw * 1.01f || g_ps.f.h > full_vh * 1.01f);
-    bool fsr = g_ps.have && !shader && !down && upscale == HLE_UPSCALE_FSR &&
+    bool fsr = g_ps.have && !slang_view && !shader && !down && upscale == HLE_UPSCALE_FSR &&
         (g_ps.f.w < full_vw * .99f || g_ps.f.h < full_vh * .99f) &&
         g_ps.pipe[P_EASU] && g_ps.pipe[P_RCAS] &&
         full_vw > 0 && full_vh > 0 && full_vw <= 16384 && full_vh <= 16384 &&
@@ -1513,7 +1521,9 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
             pc[6] = (float)g_ps.f.w;
             pc[7] = (float)g_ps.f.h;
         }
-        if (shader && g_ps.pipe[effect]) {
+        if (slang_view) {
+            p = P_BILINEAR;
+        } else if (shader && g_ps.pipe[effect]) {
             p = effect;
             shader_controls(f, shader, vw, vh);
         }
@@ -1577,7 +1587,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
         hle_disp_use_end();
     }
     if (r == VK_SUCCESS) {
-        const bool fallback = shader && !g_ps.pipe[effect];
+        const bool fallback = !slang_view && shader && !g_ps.pipe[effect];
         if (cpu_wait) {
             g_ps.pending = (HlePendingPresent){value, key, g_shader_applied_gen, fallback};
             hle_present_flush_pending();

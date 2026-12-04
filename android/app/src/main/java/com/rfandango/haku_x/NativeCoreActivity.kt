@@ -61,6 +61,7 @@ import com.rfandango.haku_x.data.ModRun
 import com.rfandango.haku_x.data.Network
 import com.rfandango.haku_x.data.PlayerSlot
 import com.rfandango.haku_x.data.PostShaders
+import com.rfandango.haku_x.data.SlangPresets
 import com.rfandango.haku_x.data.ProblemReport
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
@@ -431,13 +432,17 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (!dashboard) com.rfandango.haku_x.data.HdTexturePack.launchPath(this, gameKey())?.let {
       args += "hdtex=$it"
     }
-    val extra = com.rfandango.haku_x.data.ExperienceStore(this).effective(gameKey())
+    val experienceStore = com.rfandango.haku_x.data.ExperienceStore(this)
+    val extra = experienceStore.effective(gameKey())
     val automatic = GameCalibration.options(this) ?: if (extra.enabled(com.rfandango.haku_x.data.ExperienceSetting.AUTO_PERFORMANCE))
       com.rfandango.haku_x.data.CalibrationStore(this).measured(gameKey())?.options
         ?: com.rfandango.haku_x.data.AutomaticPerformance.forDevice(this) else null
     args += "fpslimit=${automatic?.fpsLimit ?: settings.frameRateLimit}"
     if (automatic != null) Log.i(TAG, "automatic performance: ${GameCalibration.describe(this, automatic)}; manual settings retained")
     args += com.rfandango.haku_x.data.PostShaders.argument(extra)
+    if (BuildConfig.SLANG_PRESETS) {
+      SlangPresets(this).find(experienceStore.slangPreset(gameKey()))?.let { args += "slang=${it.file.path}" }
+    }
     args += extra.audioArgument()
     args += extra.framingArgument()
     args += "anisotropy=${extra[com.rfandango.haku_x.data.ExperienceSetting.ANISOTROPY]}"
@@ -1698,13 +1703,22 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun showPostShaders() {
     val store = com.rfandango.haku_x.data.ExperienceStore(this)
     val game = gameKey()
-    val status = when (nativePostShaderStatus()) {
+    val imported = if (BuildConfig.SLANG_PRESETS && nativeSlangAvailable()) SlangPresets(this) else null
+    val preset = imported?.find(store.slangPreset(game))
+    val status = if (preset != null) when (nativeSlangStatus()) {
+      2 -> R.string.slang_status_active
+      3 -> R.string.slang_status_failed
+      else -> R.string.shader_runtime_pending
+    } else when (nativePostShaderStatus()) {
       1 -> R.string.shader_runtime_active
       2 -> R.string.shader_runtime_fallback
       else -> R.string.shader_runtime_pending
     }
     val panel = com.rfandango.haku_x.ui.settings.PostShaderPanel(
       this, store.effective(game), store.effective(), getString(status), ::nativeSetPostShaderControls,
+      imported?.let { library ->
+        (preset?.label ?: getString(R.string.slang_title)) to { chooseSlangPreset(store, library, game) }
+      },
     )
     val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.shader_title)
       .setView(panel.view)
@@ -1723,6 +1737,21 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
       }
     }
+  }
+
+  private fun chooseSlangPreset(store: com.rfandango.haku_x.data.ExperienceStore, library: SlangPresets, game: String) {
+    val entries = listOf(null to getString(R.string.extra_picture_use_global_value),
+      SlangPresets.BUILTIN to getString(R.string.slang_builtin)) +
+      library.installed().map { it.id to it.label }
+    val current = entries.indexOfFirst { it.first == store.ownSlangPreset(game) }
+    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.slang_title)
+      .setSingleChoiceItems(entries.map { it.second }.toTypedArray(), current) { dialog, index ->
+        runCatching {
+          store.setSlangPreset(game, entries[index].first)
+          nativeSetSlangPreset(library.find(store.slangPreset(game))?.file?.path)
+        }.onFailure { Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
+        dialog.dismiss()
+      }.setNegativeButton(android.R.string.cancel, null))
   }
 
   private fun confirmRestartGame() {
@@ -2226,6 +2255,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     @JvmStatic external fun nativeSetPostShader(mode:Int)
     @JvmStatic external fun nativeSetPostShaderControls(values:IntArray)
     @JvmStatic external fun nativePostShaderStatus(): Int
+    @JvmStatic external fun nativeSlangAvailable(): Boolean
+    @JvmStatic external fun nativeSlangStatus(): Int
+    @JvmStatic external fun nativeSetSlangPreset(path: String?)
     @JvmStatic external fun nativeSetMoviePolicy(mode:Int)
     @JvmStatic external fun nativeSetDynamicResolution(min:Int,max:Int,target:Int)
     @JvmStatic external fun nativeToggleMovie():Boolean

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="slang_title">Slang preset</string>
+  <string name="slang_builtin">Built-in shader</string>
+  <string name="slang_missing">Import the selected preset again</string>
+  <string name="slang_import_zip">Import preset ZIP</string>
+  <string name="slang_import_folder">Import preset folder</string>
+  <string name="slang_importing">Reading the preset package…</string>
+  <string name="slang_import_error">Could not import the preset. %1$s</string>
+  <string name="slang_status_active">The imported Slang preset is active.</string>
+  <string name="slang_status_failed">The Slang preset could not be applied. See the game log.</string>
   <string name="shader_vhs">VHS tape</string>
   <string name="shader_vhs_desc">VHS adds color bleed, line jitter and tape noise. Set each control to zero for a clean image.</string>
   <string name="shader_vhs_color_bleed">Color bleed</string>

@@ -81,7 +81,34 @@ class ExperienceStore(context: Context) {
     }
   }
 
-  fun clear(game: String) = update { it.optJSONObject("games")?.remove(game); Unit }
+  private fun slangSelection(data: JSONObject?, game: String?): String? {
+    val value = if (game == null) data?.optString("global") else data?.optJSONObject("games")?.optString(game)
+    return value?.takeIf { it == SlangPresets.BUILTIN || SlangPresets.validId(it) }
+  }
+
+  internal fun ownSlangPreset(game: String?): String? = slangSelection(read().optJSONObject("slang"), game)
+
+  internal fun slangPreset(game: String?): String? {
+    val slang = read().optJSONObject("slang")
+    return slangSelection(slang, game) ?: slangSelection(slang, null)
+  }
+
+  internal fun setSlangPreset(game: String?, id: String?) {
+    require(id == null || id == SlangPresets.BUILTIN || SlangPresets.validId(id))
+    update { json ->
+      val slang = json.optJSONObject("slang") ?: JSONObject().also { json.put("slang", it) }
+      val values = if (game == null) slang else {
+        slang.optJSONObject("games") ?: JSONObject().also { slang.put("games", it) }
+      }
+      if (id == null) values.remove(game ?: "global") else values.put(game ?: "global", id)
+    }
+  }
+
+  fun clear(game: String) = update {
+    it.optJSONObject("games")?.remove(game)
+    it.optJSONObject("slang")?.optJSONObject("games")?.remove(game)
+    Unit
+  }
   fun hotkeys(): Map<HotkeyAction, Int> {
     val data = read().optJSONObject("hotkeys") ?: JSONObject()
     return bindings(data)

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="slang_title">Пресет Slang</string>
+  <string name="slang_builtin">Встроенный шейдер</string>
+  <string name="slang_missing">Импортируйте выбранный пресет ещё раз</string>
+  <string name="slang_import_zip">Импортировать ZIP с пресетами</string>
+  <string name="slang_import_folder">Импортировать папку с пресетами</string>
+  <string name="slang_importing">Чтение пакета пресетов…</string>
+  <string name="slang_import_error">Не удалось импортировать пресет. %1$s</string>
+  <string name="slang_status_active">Работает импортированный пресет Slang.</string>
+  <string name="slang_status_failed">Пресет Slang не применился. Подробности в журнале игры.</string>
   <string name="shader_vhs">Видеокассета VHS</string>
   <string name="shader_vhs_desc">Эффект видеокассеты с цветовыми шлейфами, дрожанием строк и шумом ленты.</string>
   <string name="shader_vhs_color_bleed">Цветовые шлейфы</string>

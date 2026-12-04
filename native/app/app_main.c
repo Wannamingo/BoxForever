@@ -48,6 +48,7 @@
 #include <sys/resource.h>
 #include <time.h>
 #include "hw/xbox/hle/vk/display.h"
+#include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "hw/xbox/hle/vk/swapchain.h"
 #include "hw/xbox/hle/vk/render_scale.h"
@@ -77,6 +78,20 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 
 EXPORT JNIEXPORT jint JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativePostShaderStatus(JNIEnv *env, jclass cls)
 { return hle_present_shader_status(); }
+
+EXPORT JNIEXPORT jboolean JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSlangAvailable(JNIEnv *env, jclass cls)
+{ return hle_slang_available() ? JNI_TRUE : JNI_FALSE; }
+
+EXPORT JNIEXPORT jint JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSlangStatus(JNIEnv *env, jclass cls)
+{ return hle_slang_status(); }
+
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetSlangPreset(
+    JNIEnv *env, jclass cls, jstring file)
+{
+    const char *path = file ? (*env)->GetStringUTFChars(env, file, NULL) : NULL;
+    if (!file || path) hle_slang_set_preset(path);
+    if (path) (*env)->ReleaseStringUTFChars(env, file, path);
+}
 
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetMoviePolicy(JNIEnv *env,jclass cls,jint mode)
 { nc_present_set_movie(mode); }
@@ -809,6 +824,9 @@ EXPORT int SDL_main(int argc, char *argv[])
             if(sscanf(argv[i]+11,"%d,%d,%d,%d,%d,%d,%d,%d%c",&v[0],&v[1],&v[2],&v[3],&v[4],&v[5],&v[6],&v[7],&tail)==8)
                 nc_present_set_shader_controls(v);
             else nc_present_set_shader(atoi(argv[i]+11));
+        }
+        if (!strncmp(argv[i], "slang=", 6)) {
+            hle_slang_set_preset(argv[i] + 6);
         }
         if (!strncmp(argv[i], "fxaa=", 5)) {
             nc_present_set_fxaa(atoi(argv[i] + 5) != 0);

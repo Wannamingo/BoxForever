@@ -13,6 +13,7 @@ class PostShaderPanel(
   global: ExperienceOptions,
   private val runtimeStatus: String,
   private val preview: (IntArray) -> Unit,
+  private val slangChoice: Pair<String, () -> Unit>? = null,
 ) {
   private val draft = PostShaderDraft(base, global)
   private val body = LinearLayout(context).apply {
@@ -33,6 +34,13 @@ class PostShaderPanel(
     val scroll = view.scrollY
     body.removeAllViews()
     body.addView(text(runtimeStatus))
+    slangChoice?.let { (label, choose) ->
+      body.addView(Button(context).apply {
+        text = label
+        isAllCaps = false
+        setOnClickListener { choose() }
+      })
+    }
     val mode = draft.options()[ExperienceSetting.POST_SHADER]
     val hint = if (mode == PostShaders.VHS) R.string.shader_vhs_desc else R.string.shader_controls_desc
     body.addView(text(context.getString(hint)))

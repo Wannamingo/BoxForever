@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.rfandango.haku_x.BuildConfig
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.*
 import com.rfandango.haku_x.ui.common.ChoiceDialog
@@ -37,6 +38,7 @@ internal fun ColumnScope.PostShaderSettingsSection(gameKey: String?) {
   }
   SettingsGroup(true) {
     Section(stringResource(R.string.shader_title))
+    if (BuildConfig.SLANG_PRESETS) SlangShaderSettings(gameKey)
     val mode = options[ExperienceSetting.POST_SHADER]
     val hint = if (mode == PostShaders.VHS) R.string.shader_vhs_desc else R.string.shader_controls_desc
     Hint(stringResource(hint))

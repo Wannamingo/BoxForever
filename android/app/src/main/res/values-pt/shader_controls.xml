@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="slang_title">Predefinição Slang</string>
+  <string name="slang_builtin">Shader integrado</string>
+  <string name="slang_missing">Importe novamente a predefinição selecionada</string>
+  <string name="slang_import_zip">Importar ZIP de predefinições</string>
+  <string name="slang_import_folder">Importar pasta de predefinições</string>
+  <string name="slang_importing">Lendo o pacote de predefinições…</string>
+  <string name="slang_import_error">Não foi possível importar a predefinição. %1$s</string>
+  <string name="slang_status_active">A predefinição Slang importada está ativa.</string>
+  <string name="slang_status_failed">Não foi possível aplicar a predefinição Slang. Consulte o registro do jogo.</string>
   <string name="shader_vhs">Fita VHS</string>
   <string name="shader_vhs_desc">Efeito de fita com vazamento de cor, tremulação de linhas e ruído.</string>
   <string name="shader_vhs_color_bleed">Vazamento de cor</string>

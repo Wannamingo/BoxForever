@@ -10,6 +10,7 @@
 #include "native/app/app.h"
 #include "native/dev/dev.h"
 #include "hw/xbox/hle/vk/display.h"
+#include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/swapchain.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "native/core/movie.h"
@@ -333,7 +334,9 @@ bool nc_present_frame(struct ANativeWindow *win)
         g_picture_applied = picture;
     }
     /* what places and filters the frame, beside it and the window */
-    const uint64_t key = (picture * 0xa0761d6478bd642full) ^ (loupe * 0xd6e8feb86659fd93ull) ^ ((uint64_t)hle_present_shader_generation()*0x9e3779b97f4a7c15ull) ^ ((uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
+    const uint64_t key = (picture * 0xa0761d6478bd642full) ^ (loupe * 0xd6e8feb86659fd93ull) ^
+                         ((uint64_t)hle_slang_generation() * 0xe7037ed1a0b428dbull) ^
+                         ((uint64_t)hle_present_shader_generation()*0x9e3779b97f4a7c15ull) ^ ((uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
                          (uint64_t)g_widescreen << 5 | (uint64_t)(uint32_t)g_aspect << 8 | (uint64_t)shader << 12 |
                          (uint64_t)g_movie_w<<24 | (uint64_t)g_movie_h<<40);
     if (shader != 4 && hle_present_unchanged(win, key)) {
