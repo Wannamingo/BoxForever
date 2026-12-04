@@ -3,13 +3,15 @@ package com.rfandango.haku_x.data
 import java.io.File
 
 /** Checks the parts of a Slang package that can name files before handing it to the native runtime. */
-internal class SlangPackValidation(root: File) {
+internal class SlangPackValidation(root: File, private val materialize: (String) -> Unit = {}) {
   private val root = root.canonicalFile
+  class OutsidePackage(name: String) : IllegalArgumentException("Shader reference leaves the package: $name")
 
-  fun check(file: File) {
+  fun check(file: File): Set<File> {
     val manifests = linkedMapOf<File, List<Pair<String, String>>>()
     val visitedShaders = HashSet<File>()
-    readManifest(file, manifests, emptySet())
+    val textures = HashSet<File>()
+    readManifest(file.canonicalFile, manifests, emptySet())
     val values = manifests.values.flatten()
     val textureNames = values.filter { it.first == "textures" }
       .flatMap { it.second.split(';').map(String::trim).filter(String::isNotEmpty) }.toSet()
@@ -24,11 +26,12 @@ internal class SlangPackValidation(root: File) {
             val source = resolve(manifest, value, setOf("slang"))
             checkShader(source, visitedShaders, emptySet())
           }
-          name in textureNames -> resolve(manifest, value, imageExtensions)
+          name in textureNames -> textures.add(resolve(manifest, value, imageExtensions))
         }
       }
     }
     require(visitedShaders.isNotEmpty()) { "No shader source in ${file.name}" }
+    return manifests.keys + visitedShaders + textures
   }
 
   private fun readManifest(file: File, manifests: MutableMap<File, List<Pair<String, String>>>, stack: Set<File>) {
@@ -74,8 +77,14 @@ internal class SlangPackValidation(root: File) {
       "Unsupported package reference in ${from.name}"
     }
     val file = File(from.parentFile, name).canonicalFile
-    require(file.toPath().startsWith(root.toPath())) { "Shader reference leaves the package: $name" }
-    require(file.extension.lowercase() in extensions && (optional || file.isFile)) {
+    if (!file.toPath().startsWith(root.toPath())) throw OutsidePackage(name)
+    require(file.extension.lowercase() in extensions) { "Missing or unsupported shader dependency: $name" }
+    if (!file.isFile) {
+      val relative = file.relativeTo(root).invariantSeparatorsPath
+      require(SlangPresets.safePath(relative)) { "Invalid dependency path: $name" }
+      materialize(relative)
+    }
+    require(optional || file.isFile) {
       "Missing or unsupported shader dependency: $name"
     }
     return file

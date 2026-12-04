@@ -7,6 +7,13 @@
   <string name="slang_import_folder">Importar carpeta de preajustes</string>
   <string name="slang_importing">Leyendo el paquete de preajustes…</string>
   <string name="slang_import_error">No se pudo importar el preajuste. %1$s</string>
+  <string name="slang_parent_needed">Algunos preajustes de «%1$s» necesitan archivos de otras carpetas. Elige la carpeta superior para importar los que faltan.</string>
+  <string name="slang_parent_choose">Elegir carpeta superior</string>
+  <string name="slang_parent_wrong">La carpeta elegida no contiene «%1$s».</string>
+  <string name="slang_import_skipped">Preajustes omitidos (%1$d).</string>
+  <string name="slang_delete_pick">Eliminar preajuste importado</string>
+  <string name="slang_delete_confirm">¿Eliminar «%1$s» de BoxForever?</string>
+  <string name="slang_library_unavailable">No se pudo abrir la biblioteca de preajustes Slang.</string>
   <string name="slang_status_active">El preajuste Slang importado está activo.</string>
   <string name="slang_status_failed">No se pudo aplicar el preajuste Slang. Consulta el registro del juego.</string>
   <string name="shader_vhs">Cinta VHS</string>

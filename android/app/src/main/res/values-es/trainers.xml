@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="trainer_delete_title">¿Eliminar el trainer importado?</string>
+  <string name="trainer_delete_message">¿Eliminar «%1$s» de BoxForever? Los efectos activos terminan al reiniciar el juego.</string>
+</resources>

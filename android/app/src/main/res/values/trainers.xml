@@ -8,4 +8,6 @@
   <string name="trainer_apply_restart">Apply and restart</string>
   <string name="trainer_restart_message">The Xbox trainer runs at startup. These effects apply after a fresh start.</string>
   <string name="trainer_invalid">The file is damaged or designed for another game or edition.</string>
+  <string name="trainer_delete_title">Delete imported trainer?</string>
+  <string name="trainer_delete_message">Delete “%1$s” from BoxForever? Active effects end when the game restarts.</string>
 </resources>

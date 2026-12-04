@@ -7,6 +7,13 @@
   <string name="slang_import_folder">Импортировать папку с пресетами</string>
   <string name="slang_importing">Чтение пакета пресетов…</string>
   <string name="slang_import_error">Не удалось импортировать пресет. %1$s</string>
+  <string name="slang_parent_needed">Некоторым пресетам в папке «%1$s» нужны файлы из соседних папок. Выберите родительскую папку, чтобы импортировать пропущенные пресеты.</string>
+  <string name="slang_parent_choose">Выбрать родительскую папку</string>
+  <string name="slang_parent_wrong">В выбранной папке нет папки «%1$s».</string>
+  <string name="slang_import_skipped">Есть пропущенные пресеты (%1$d).</string>
+  <string name="slang_delete_pick">Удалить импортированный пресет</string>
+  <string name="slang_delete_confirm">Удалить «%1$s» из BoxForever?</string>
+  <string name="slang_library_unavailable">Не удалось открыть список пресетов Slang.</string>
   <string name="slang_status_active">Работает импортированный пресет Slang.</string>
   <string name="slang_status_failed">Пресет Slang не применился. Подробности в журнале игры.</string>
   <string name="shader_vhs">Видеокассета VHS</string>

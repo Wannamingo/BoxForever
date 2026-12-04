@@ -7,6 +7,13 @@
   <string name="slang_import_folder">Import preset folder</string>
   <string name="slang_importing">Reading the preset package…</string>
   <string name="slang_import_error">Could not import the preset. %1$s</string>
+  <string name="slang_parent_needed">Some presets in “%1$s” need files from other folders. Choose its parent folder to import the missing presets.</string>
+  <string name="slang_parent_choose">Choose parent folder</string>
+  <string name="slang_parent_wrong">The selected folder does not contain “%1$s”.</string>
+  <string name="slang_import_skipped">Presets skipped (%1$d).</string>
+  <string name="slang_delete_pick">Delete imported preset</string>
+  <string name="slang_delete_confirm">Delete “%1$s” from BoxForever?</string>
+  <string name="slang_library_unavailable">Could not open the Slang preset library.</string>
   <string name="slang_status_active">The imported Slang preset is active.</string>
   <string name="slang_status_failed">The Slang preset could not be applied. See the game log.</string>
   <string name="shader_vhs">VHS tape</string>

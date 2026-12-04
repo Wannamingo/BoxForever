@@ -33,7 +33,7 @@ class SlangPresetsTest {
       "common/tape.inc" to "float sample;",
       "packs/art/play.png" to "override",
     )
-    val result = store.importZip(archive.inputStream())
+    val result = store.importZip(archive.inputStream()).presets
     val vhs = result.single { it.label == "packs/vhs.slangp" }
     assertEquals("override", vhs.file.resolveSibling("art/play.png").readText())
     assertEquals(vhs, store.find(vhs.id))
@@ -58,8 +58,72 @@ class SlangPresetsTest {
       "sub/invalid.slang" to "#version 450\n#include \"include.inc\"\n",
       "sub/include.inc" to "#pragma include_optional \"../../outside.inc\"\n",
     )
-    val preset = store.importZip(archive.inputStream()).single()
+    val preset = store.importZip(archive.inputStream()).presets.single()
     assertEquals("valid.slangp", preset.label)
     assertNull(store.find(preset.id.substringBefore('/') + "/invalid.slangp"))
+  }
+
+  @Test fun repeatingAnImportKeepsTheSameIdAndStorage() {
+    val directory = folder.newFolder()
+    val store = SlangPresets(directory)
+    val archive = zip("VHSPro.slangp" to "shaders = 1\nshader0 = pass.slang\n", "pass.slang" to "#version 450\n")
+    val preset = store.importZip(archive.inputStream()).presets.single()
+    repeat(5) { assertEquals(preset, store.importZip(archive.inputStream()).presets.single()) }
+    assertEquals(listOf(preset), SlangPresets(directory).installed())
+    assertEquals(1, directory.listFiles()!!.count { it.isDirectory })
+  }
+
+  @Test fun oldDuplicatesKeepTheirIdsAndCanBeDeletedWithoutRemovingSharedFiles() {
+    val directory = folder.newFolder()
+    val store = SlangPresets(directory)
+    val archive = zip(
+      "base.slangp" to "shaders = 1\nshader0 = pass.slang\n",
+      "variant.slangp" to "#reference \"base.slangp\"\n",
+      "pass.slang" to "#version 450\n",
+    )
+    val base = store.importZip(archive.inputStream()).presets.single { it.label == "base.slangp" }
+    val original = base.file.parentFile!!
+    original.resolve(".boxforever-fingerprints").delete()
+    val olderId = "00000000-0000-0000-0000-000000000001"
+    assertTrue(original.copyRecursively(directory.resolve(olderId)))
+    val duplicate = "$olderId/base.slangp"
+
+    assertEquals(2, store.installed().size)
+    assertEquals(duplicate, store.installed(duplicate).single { it.label == "base.slangp" }.id)
+    assertNotNull(store.find(base.id))
+    assertEquals(setOf(base.id, duplicate), store.deletePreset(duplicate))
+    assertNull(store.find(base.id))
+    assertNull(store.find(duplicate))
+    val remaining = store.installed().single()
+    assertEquals("variant.slangp", remaining.label)
+    SlangPackValidation(remaining.file.parentFile!!).check(remaining.file)
+  }
+
+  @Test fun sameNameWithDifferentDependenciesKeepsBothVariants() {
+    val store = SlangPresets(folder.newFolder())
+    for (version in 1..2) {
+      val archive = zip("vhs.slangp" to "shaders = 1\nshader0 = pass.slang\n",
+        "pass.slang" to "#version 450\n// revision $version\n")
+      store.importZip(archive.inputStream())
+    }
+    assertEquals(2, store.installed().map { it.label }.distinct().size)
+  }
+
+  @Test fun copiesRelativeSiblingDependenciesOnlyInsideGrantedRoot() {
+    val root = folder.newFolder()
+    val preset = root.resolve("vhs/ntsc-vcr.slangp")
+    preset.parentFile!!.mkdirs()
+    preset.writeText("shaders = 2\nshader0 = ../ntsc/shaders/maister/pass.slang\nshader1 = ../misc/shaders/image-adjustment.slang\n")
+    val requested = mutableListOf<String>()
+    assertThrows(SlangPackValidation.OutsidePackage::class.java) {
+      SlangPackValidation(preset.parentFile!!) { requested.add(it) }.check(preset)
+    }
+    assertTrue(requested.isEmpty())
+    val dependencies = SlangPackValidation(root) {
+      requested.add(it)
+      root.resolve(it).apply { parentFile!!.mkdirs(); writeText("#version 450\n") }
+    }.check(preset)
+    assertEquals(listOf("ntsc/shaders/maister/pass.slang", "misc/shaders/image-adjustment.slang"), requested)
+    assertEquals(3, dependencies.size)
   }
 }

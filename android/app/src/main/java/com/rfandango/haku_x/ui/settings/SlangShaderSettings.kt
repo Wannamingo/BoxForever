@@ -8,6 +8,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -15,6 +16,7 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.SlangPresets
 import com.rfandango.haku_x.ui.common.ChoiceDialog
+import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.Hint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -30,10 +32,23 @@ internal fun SlangShaderSettings(gameKey: String?) {
   var revision by remember { mutableIntStateOf(0) }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
+  var parentOf by rememberSaveable { mutableStateOf<String?>(null) }
+  var skipped by rememberSaveable { mutableIntStateOf(0) }
   var choosing by remember { mutableStateOf<List<SlangPresets.Preset>?>(null) }
+  var choosingDeletion by remember { mutableStateOf(false) }
+  var pendingDeletion by remember { mutableStateOf<SlangPresets.Preset?>(null) }
+  var installed by remember { mutableStateOf(emptyList<SlangPresets.Preset>()) }
   val selected = remember(gameKey, revision) { store.slangPreset(gameKey) }
   val own = remember(gameKey, revision) { store.ownSlangPreset(gameKey) }
-  val installed = remember(revision) { library.installed() }
+  LaunchedEffect(revision, selected) {
+    try {
+      installed = withContext(Dispatchers.IO) { library.installed(selected) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      error = context.getString(R.string.slang_library_unavailable)
+    }
+  }
   fun select(id: String?) {
     try {
       store.setSlangPreset(gameKey, id)
@@ -43,24 +58,28 @@ internal fun SlangShaderSettings(gameKey: String?) {
       error = context.getString(R.string.slang_import_error, e.localizedMessage.orEmpty())
     }
   }
-  fun importPreset(uri: Uri?, folder: Boolean) {
+  fun importPreset(uri: Uri?, folder: Boolean, inside: String? = null) {
     if (uri == null) return
     scope.launch {
       busy = true
       error = null
       try {
         val imported = withContext(Dispatchers.IO) {
-          if (folder) library.importFolder(context, uri)
+          if (folder) library.importFolder(context, uri, inside)
           else {
             val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Cannot open ZIP")
             input.use(library::importZip)
           }
         }
-        if (imported.size == 1) select(imported.single().id)
-        else choosing = imported
+        parentOf = imported.parentOf
+        skipped = imported.skipped
+        if (imported.presets.size == 1) select(imported.presets.single().id)
+        else if (imported.presets.isNotEmpty()) choosing = imported.presets
         revision++
       } catch (e: CancellationException) {
         throw e
+      } catch (e: SlangPresets.MissingPresetFolder) {
+        error = context.getString(R.string.slang_parent_wrong, e.folderName)
       } catch (e: Exception) {
         error = context.getString(R.string.slang_import_error, e.localizedMessage.orEmpty())
       } finally {
@@ -70,6 +89,9 @@ internal fun SlangShaderSettings(gameKey: String?) {
   }
   val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importPreset(it, false) }
   val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { importPreset(it, true) }
+  val pickParent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    parentOf?.let { importPreset(uri, true, it) }
+  }
   val label = installed.firstOrNull { it.id == selected }?.label
     ?: stringResource(if (selected == null || selected == SlangPresets.BUILTIN) R.string.slang_builtin else R.string.slang_missing)
   ListItem(headlineContent = { Text(stringResource(R.string.slang_title)) },
@@ -77,6 +99,14 @@ internal fun SlangShaderSettings(gameKey: String?) {
   TextButton(onClick = { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
     enabled = !busy) { Text(stringResource(R.string.slang_import_zip)) }
   TextButton(onClick = { pickFolder.launch(null) }, enabled = !busy) { Text(stringResource(R.string.slang_import_folder)) }
+  parentOf?.let { child ->
+    Hint(stringResource(R.string.slang_parent_needed, child))
+    TextButton(onClick = { pickParent.launch(null) }, enabled = !busy) { Text(stringResource(R.string.slang_parent_choose)) }
+  }
+  if (skipped > 0) Hint(stringResource(R.string.slang_import_skipped, skipped))
+  if (installed.isNotEmpty()) {
+    TextButton(onClick = { choosingDeletion = true }, enabled = !busy) { Text(stringResource(R.string.slang_delete_pick)) }
+  }
   if (busy) Hint(stringResource(R.string.slang_importing))
   error?.let { Hint(it) }
   choosing?.let { presets ->
@@ -86,5 +116,33 @@ internal fun SlangShaderSettings(gameKey: String?) {
     ChoiceDialog(title = stringResource(R.string.slang_title), options = values,
       current = own ?: if (gameKey == null) SlangPresets.BUILTIN else null,
       onPick = { select(it); choosing = null }, onDismiss = { choosing = null })
+  }
+  if (choosingDeletion) {
+    ChoiceDialog(title = stringResource(R.string.slang_delete_pick), options = installed.map { it.id to it.label },
+      current = "", onPick = { id ->
+        pendingDeletion = installed.firstOrNull { it.id == id }
+        choosingDeletion = false
+      }, onDismiss = { choosingDeletion = false })
+  }
+  pendingDeletion?.let { preset ->
+    ConfirmDialog(title = stringResource(R.string.slang_delete_pick),
+      text = stringResource(R.string.slang_delete_confirm, preset.label), confirm = stringResource(R.string.common_delete),
+      onDismiss = { pendingDeletion = null }, onConfirm = {
+        pendingDeletion = null
+        scope.launch {
+          busy = true
+          error = null
+          try {
+            withContext(Dispatchers.IO) { store.removeSlangPresets(library.deletePreset(preset.id)) }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            error = context.getString(R.string.extra_save_failed)
+          } finally {
+            revision++
+            busy = false
+          }
+        }
+      })
   }
 }

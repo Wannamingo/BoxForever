@@ -87,7 +87,7 @@ internal class XboxTrainers(
     return null
   }
 
-  fun importFile(release: Release, source: Uri) {
+  @Synchronized fun importFile(release: Release, source: Uri) {
     val name = context.contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
       ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: error("Trainer filename unavailable")
     val ext = name.substringAfterLast('.').lowercase(Locale.ROOT)
@@ -104,6 +104,24 @@ internal class XboxTrainers(
     } finally {
       temp.delete()
     }
+  }
+
+  @Synchronized fun deleteImported(release: Release, trainer: XboxTrainer) {
+    val file = requireNotNull(trainer.imported)
+    require(file.canonicalFile == File(imports(release), "${trainer.sha}.${trainer.extension}").canonicalFile &&
+      file.parentFile?.canonicalFile == imports(release).canonicalFile && trainer.extension in EXTENSIONS &&
+      trainer.sha.matches(SHA256))
+
+    val settings = prefs
+    val updates = settings.edit()
+    for ((key, value) in settings.all) {
+      if (key.startsWith("${release.title}.") && (value as? String)?.substringBeforeLast('|') == trainer.id) {
+        updates.remove(key)
+      }
+    }
+    check(updates.commit())
+    Files.deleteIfExists(file.toPath())
+    File(file.path + ".name").delete()
   }
 
   private fun readName(file: File): String =
@@ -159,6 +177,7 @@ internal class XboxTrainers(
     const val ASSETS = "xbox-trainers"
     const val MAX_BYTES = 1 shl 20
     val EXTENSIONS = setOf("etm", "xbtf")
+    val SHA256 = Regex("[a-f0-9]{64}")
   }
 }
 

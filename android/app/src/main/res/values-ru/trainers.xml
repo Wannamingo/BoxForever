@@ -8,4 +8,6 @@
   <string name="trainer_apply_restart">Применить и перезапустить</string>
   <string name="trainer_restart_message">Трейнер Xbox запускается вместе с игрой. Эффекты вступят в силу после запуска игры заново.</string>
   <string name="trainer_invalid">Файл повреждён или рассчитан на другую игру или издание.</string>
+  <string name="trainer_delete_title">Удалить импортированный трейнер?</string>
+  <string name="trainer_delete_message">Удалить «%1$s» из BoxForever? Действующие эффекты исчезнут после перезапуска игры.</string>
 </resources>

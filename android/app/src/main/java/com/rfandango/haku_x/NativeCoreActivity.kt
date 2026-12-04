@@ -1114,7 +1114,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun showTrainerOptions(release: XboxTrainers.Release, trainer: XboxTrainer) {
     val current = trainers.selection(release, trainer)
     val checked = BooleanArray(current.length) { current[it] == '1' }
-    showMenuDialog(AlertDialog.Builder(this)
+    val builder = AlertDialog.Builder(this)
       .setTitle(getString(R.string.trainer_options_title, trainer.name))
       .setMultiChoiceItems(trainer.labels.toTypedArray(), checked) { _, index, on -> checked[index] = on }
       .setPositiveButton(R.string.trainer_apply_restart) { _, _ ->
@@ -1132,6 +1132,28 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
               Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
             }
           }.setNegativeButton(android.R.string.cancel, null))
+      }.setNegativeButton(android.R.string.cancel, null)
+    if (trainer.imported != null) {
+      builder.setNeutralButton(R.string.common_delete) { _, _ -> confirmTrainerDeletion(release, trainer) }
+    }
+    showMenuDialog(builder)
+  }
+
+  private fun confirmTrainerDeletion(release: XboxTrainers.Release, trainer: XboxTrainer) {
+    showMenuDialog(AlertDialog.Builder(this)
+      .setTitle(R.string.trainer_delete_title)
+      .setMessage(getString(R.string.trainer_delete_message, trainer.filename))
+      .setPositiveButton(R.string.common_delete) { _, _ ->
+        Thread {
+          val result = runCatching { trainers.deleteImported(release, trainer) }
+          runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            result.onSuccess {
+              runTrainers = runTrainers.filterNot { it.id == trainer.id }
+              showCheats()
+            }.onFailure { Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
+          }
+        }.start()
       }.setNegativeButton(android.R.string.cancel, null))
   }
 
@@ -1740,18 +1762,25 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   private fun chooseSlangPreset(store: com.rfandango.haku_x.data.ExperienceStore, library: SlangPresets, game: String) {
-    val entries = listOf(null to getString(R.string.extra_picture_use_global_value),
-      SlangPresets.BUILTIN to getString(R.string.slang_builtin)) +
-      library.installed().map { it.id to it.label }
-    val current = entries.indexOfFirst { it.first == store.ownSlangPreset(game) }
-    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.slang_title)
-      .setSingleChoiceItems(entries.map { it.second }.toTypedArray(), current) { dialog, index ->
-        runCatching {
-          store.setSlangPreset(game, entries[index].first)
-          nativeSetSlangPreset(library.find(store.slangPreset(game))?.file?.path)
-        }.onFailure { Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
-        dialog.dismiss()
-      }.setNegativeButton(android.R.string.cancel, null))
+    Thread {
+      val selection = store.ownSlangPreset(game)
+      val loaded = runCatching { library.installed(selection) }
+      runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        val entries = listOf(null to getString(R.string.extra_picture_use_global_value),
+          SlangPresets.BUILTIN to getString(R.string.slang_builtin)) +
+          loaded.getOrDefault(emptyList()).map { it.id to it.label }
+        val current = entries.indexOfFirst { it.first == selection }
+        showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.slang_title)
+          .setSingleChoiceItems(entries.map { it.second }.toTypedArray(), current) { dialog, index ->
+            runCatching {
+              store.setSlangPreset(game, entries[index].first)
+              nativeSetSlangPreset(library.find(store.slangPreset(game))?.file?.path)
+            }.onFailure { Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
+            dialog.dismiss()
+          }.setNegativeButton(android.R.string.cancel, null))
+      }
+    }.start()
   }
 
   private fun confirmRestartGame() {

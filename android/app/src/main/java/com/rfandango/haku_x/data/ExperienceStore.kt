@@ -104,6 +104,19 @@ class ExperienceStore(context: Context) {
     }
   }
 
+  internal fun removeSlangPresets(ids: Set<String>) {
+    if (ids.isEmpty()) return
+    update { json ->
+      val slang = json.optJSONObject("slang") ?: return@update
+      if (slang.optString("global") in ids) slang.remove("global")
+      val games = slang.optJSONObject("games") ?: return@update
+      val keys = games.keys()
+      while (keys.hasNext()) {
+        if (games.optString(keys.next()) in ids) keys.remove()
+      }
+    }
+  }
+
   fun clear(game: String) = update {
     it.optJSONObject("games")?.remove(game)
     it.optJSONObject("slang")?.optJSONObject("games")?.remove(game)

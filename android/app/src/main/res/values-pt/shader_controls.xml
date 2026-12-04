@@ -7,6 +7,13 @@
   <string name="slang_import_folder">Importar pasta de predefinições</string>
   <string name="slang_importing">Lendo o pacote de predefinições…</string>
   <string name="slang_import_error">Não foi possível importar a predefinição. %1$s</string>
+  <string name="slang_parent_needed">Algumas predefinições de “%1$s” precisam de arquivos de outras pastas. Escolha a pasta superior para importar as predefinições que faltam.</string>
+  <string name="slang_parent_choose">Escolher pasta superior</string>
+  <string name="slang_parent_wrong">A pasta selecionada não contém “%1$s”.</string>
+  <string name="slang_import_skipped">Predefinições ignoradas (%1$d).</string>
+  <string name="slang_delete_pick">Excluir predefinição importada</string>
+  <string name="slang_delete_confirm">Excluir “%1$s” do BoxForever?</string>
+  <string name="slang_library_unavailable">Não foi possível abrir a biblioteca de predefinições Slang.</string>
   <string name="slang_status_active">A predefinição Slang importada está ativa.</string>
   <string name="slang_status_failed">Não foi possível aplicar a predefinição Slang. Consulte o registro do jogo.</string>
   <string name="shader_vhs">Fita VHS</string>
