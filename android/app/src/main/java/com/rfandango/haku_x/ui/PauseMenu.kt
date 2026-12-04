@@ -52,12 +52,14 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   }
   private val prefs = context.getSharedPreferences("pause_menu", Context.MODE_PRIVATE)
   private var savedOrder = PauseOrder.read(prefs.getString("order", "").orEmpty())
-  private val defaultOrder = actions.map { it.id }
+  private val menuActions = actions + Action(PauseActionId.REORDER, context.getString(R.string.pause_reorder)) {
+    startEdit(PauseActionId.RESUME)
+  }
+  private val defaultOrder = menuActions.map { it.id }
   private val order = PauseOrder.arrange(defaultOrder, savedOrder).toMutableList()
   private val buttons: Map<PauseActionId, Button>
   private val scroll: ScrollView
   private val column: LinearLayout
-  private val editButton: Button
   private val editor: LinearLayout
   private var editing = false
   private var useDefault = savedOrder.isEmpty()
@@ -97,14 +99,18 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
       clipChildren = false
     }
     scroll.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    buttons = actions.associate { action ->
+    buttons = menuActions.associate { action ->
       action.id to MenuButton(context).apply {
         text = action.label; isAllCaps = false; textSize = 16f; gravity = Gravity.CENTER_VERTICAL or Gravity.START
         minHeight = dp(48); setPadding(dp(16), dp(8), dp(16), dp(8)); setTextColor(menuTextColor)
         isFocusableInTouchMode = true
         setOnFocusChangeListener { _, _ -> style(action.id) }
         setOnClickListener {
-          if (editing) pick(action.id) else onAction?.invoke(action.run)
+          when {
+            editing -> pick(action.id)
+            action.id == PauseActionId.REORDER -> action.run()
+            else -> onAction?.invoke(action.run)
+          }
         }
         setOnLongClickListener {
           if (pointer == MotionEvent.INVALID_POINTER_ID) {
@@ -125,8 +131,6 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
       }
     }
     showOrder(order)
-    editButton = footerButton(R.string.pause_reorder) { startEdit(PauseActionId.RESUME) }
-    panel.addView(editButton)
     editor = LinearLayout(context).apply {
       visibility = View.GONE
       orientation = LinearLayout.VERTICAL
@@ -202,7 +206,6 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
 
   private fun startEdit(focused: PauseActionId?) {
     editing = true
-    editButton.visibility = View.GONE
     editor.visibility = View.VISIBLE
     focused?.let(::focus)
   }
@@ -220,7 +223,6 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     useDefault = savedOrder.isEmpty()
     editing = false
     editor.visibility = View.GONE
-    editButton.visibility = View.VISIBLE
     showOrder(PauseOrder.arrange(defaultOrder, savedOrder))
     focus(PauseActionId.RESUME)
   }

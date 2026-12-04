@@ -21,4 +21,14 @@ class PauseOrderTest {
     assertEquals("RESUME,EXIT", PauseOrder.write(restored))
     assertEquals(listOf(RESUME, EXIT, REPORT), PauseOrder.arrange(listOf(EXIT, RESUME, REPORT), restored))
   }
+
+  @Test fun changeOrderFollowsExistingCommandsUntilMoved() {
+    val visible = listOf(EXIT, RESUME, REPORT, REORDER)
+    val previous = PauseOrder.read("REPORT,RESUME,EXIT")
+    assertEquals(listOf(REPORT, RESUME, EXIT, REORDER), PauseOrder.arrange(visible, previous))
+
+    val moved = listOf(REPORT, RESUME, REORDER, EXIT)
+    val saved = PauseOrder.write(PauseOrder.remember(moved, previous))
+    assertEquals(moved, PauseOrder.arrange(visible, PauseOrder.read(saved)))
+  }
 }
