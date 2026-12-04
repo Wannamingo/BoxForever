@@ -34,6 +34,9 @@ class LibraryPresentation(private val context: Context) {
   var coverSize: Int
     get() = prefs.getInt("cover_size", 1).coerceIn(0, 2)
     set(value) { prefs.edit { putInt("cover_size", value.coerceIn(0, 2)) } }
+  internal var askOnLaunch: Boolean
+    get() = prefs.getBoolean(ASK_ON_LAUNCH, true)
+    set(value) { prefs.edit { putBoolean(ASK_ON_LAUNCH, value) } }
   val recent: List<String> get() = runCatching {
     val array = JSONArray(prefs.getString("recent", "[]"))
     (0 until minOf(array.length(), 12)).map { array.getString(it) }
@@ -78,5 +81,9 @@ class LibraryPresentation(private val context: Context) {
         atomic.finishWrite(output)
       } catch (e: Exception) { atomic.failWrite(output); throw e }
     } finally { bitmap.recycle() }
+  }
+
+  internal companion object {
+    const val ASK_ON_LAUNCH = "ask_on_launch"
   }
 }

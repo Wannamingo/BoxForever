@@ -17,7 +17,7 @@ object GameSources {
   data class Progress(val done: Long = 0)
   data class Choice(val label: String, val key: String)
   sealed interface Result {
-    data class Ready(val uri: Uri) : Result
+    data class Ready(val uri: Uri, val networkDisc: String? = null) : Result
     data class Choose(val choices: List<Choice>) : Result
   }
 
@@ -33,6 +33,11 @@ object GameSources {
               progress: (Progress) -> Unit, cancelled: () -> Boolean): Result {
     fun check() { if (cancelled()) throw InterruptedIOException("Game preparation cancelled") }
     check()
+    if (NetworkFolders.isNetwork(original)) {
+      val verified = NetworkDisc.verify(context, original)
+      check()
+      return Result.Ready(original, verified.encode())
+    }
     var doc = GameDocuments.stat(context, original)
     if (!doc.directory && doc.name.equals("default.xbe", true)) {
       val parent = if (original.scheme == "file") Uri.fromFile(File(original.path!!).parentFile!!) else {
@@ -87,6 +92,7 @@ object GameSources {
 
   /** Library metadata reads the folder's XBE directly. */
   fun metadata(context: Context, uri: Uri): Pair<Uri, Boolean>? {
+    if (NetworkFolders.isNetwork(uri)) return uri to false
     val target = resolve(context, uri)
     val doc = GameDocuments.stat(context, target)
     if (doc.directory) return GameDocuments.children(context, target)
@@ -96,6 +102,7 @@ object GameSources {
   }
 
   fun open(context: Context, uri: Uri): ParcelFileDescriptor {
+    if (NetworkFolders.isNetwork(uri)) return NetworkDisc.open(context, uri)
     val target = resolve(context, uri)
     val doc = GameDocuments.stat(context, target)
     return if (doc.directory) FolderDisc.open(context, target) else openImage(context, doc)

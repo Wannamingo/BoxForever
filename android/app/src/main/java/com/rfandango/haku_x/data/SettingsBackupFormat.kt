@@ -43,7 +43,7 @@ internal object SettingsBackupFormat {
 
   fun portableKey(store: String, key: String): Boolean = when (store) {
     "x1box_prefs" -> key in appKeys
-    "library_ui" -> key in setOf("covers", "cover_size", "show_recent", "view")
+    "library_ui" -> key in setOf("covers", "cover_size", "show_recent", "view", LibraryPresentation.ASK_ON_LAUNCH)
     "per_game_settings" -> key.length <= 4096 && key.substringBeforeLast('/', "").isNotEmpty() &&
       key.substringAfterLast('/').let { setting ->
         setting in setOf(GameOverrides.GPU_DRIVER_KEY, GameOverrides.GYROSCOPE_MODE_KEY,

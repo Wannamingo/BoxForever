@@ -3,6 +3,7 @@ package com.rfandango.haku_x.data
 import android.content.Context
 import android.net.Uri
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Locale
@@ -21,53 +22,90 @@ internal object GameDelta {
 
   fun defaultHash(title: Long) = sha1ByGtaTitle[title].orEmpty()
 
-  fun install(context: Context, game: Game, disc: DiscInfo, path: String, expected: String, uri: Uri): String {
+  fun format(context: Context, uri: Uri): GamePatchFormat? =
+    context.contentResolver.openInputStream(uri)?.use { input ->
+      val header = ByteArray(5)
+      var length = 0
+      while (length < header.size) {
+        val count = input.read(header, length, header.size - length)
+        if (count <= 0) break
+        length += count
+      }
+      GamePatchFormat.detect(header.copyOf(length))
+    }
+
+  @Synchronized
+  fun install(context: Context, game: Game, disc: DiscInfo, path: String, expected: String, uri: Uri, format: GamePatchFormat) {
     check(CalibrationStore.activeGame(context) == null) { "Close the running game first" }
     val parts = path.trim().split('/')
-    require(path.length <= 250 && parts.all { it.isNotBlank() && it != "." && it != ".." && it.length <= 128 &&
+    val discPath = parts.joinToString("/")
+    val targetKey = ModFiles.key(discPath)
+    require(targetKey != null && path.length <= 250 && parts.all { it.isNotBlank() && it != "." && it != ".." && it.length <= 128 &&
       it.none { ch -> ch.code < 32 || ch in listOf('\\', '"', ':', '<', '>', '|', '?', '*') } }) {
       "Enter a path inside the disc"
     }
     val checksum = expected.trim().lowercase(Locale.ROOT)
-    require(checksum.length in setOf(40, 64) && checksum.all { it in '0'..'9' || it in 'a'..'f' }) {
+    require((format == GamePatchFormat.BPS && checksum.isEmpty()) ||
+      (checksum.length in setOf(40, 64) && checksum.all { it in '0'..'9' || it in 'a'..'f' })) {
       "Enter the SHA-1 or SHA-256 of the original file"
     }
-    val original = if (game.kind == GameKind.FOLDER) {
-      var dir = game.uri
+    val source = readSource(context, game.uri, parts)
+    val originalHash = digest(source, "SHA-256")
+    if (checksum.isNotEmpty()) {
+      val actual = if (checksum.length == 40) digest(source, "SHA-1") else originalHash
+      require(actual == checksum) { "Original file checksum differs: " + actual }
+    }
+    val delta = context.contentResolver.openInputStream(uri)?.use { bounded(it, MAX_PATCH) }
+      ?: error("Cannot read the patch file")
+    require(GamePatchFormat.detect(delta) == format) { "The selected patch file changed" }
+    val destination = when (format) {
+      GamePatchFormat.IPS -> BinaryPatch.ips(source, delta, MAX_FILE)
+      GamePatchFormat.BPS -> BinaryPatch.bps(source, delta, MAX_FILE)
+      GamePatchFormat.XDELTA -> {
+        System.loadLibrary("boxforever_xdelta")
+        decode(source, delta, MAX_FILE) ?: error("Patch rejected by xdelta3")
+      }
+    }
+    require(destination.isNotEmpty()) { "The replacement file is empty" }
+    val artifact = digest(destination, "SHA-256")
+    val key = GameOverrides.gameKey(disc.titleId, disc.version, null)
+    // Keep an existing xdelta mod's ID so reinstalling it does not create a duplicate.
+    val id = if (format == GamePatchFormat.XDELTA) "xdelta-" + artifact.take(16) else
+      format.name.lowercase(Locale.ROOT) + "-" +
+        digest("$targetKey\n$originalHash\n$artifact".toByteArray(), "SHA-256").take(32)
+    val label = "${if (format == GamePatchFormat.XDELTA) "Xdelta" else format.label} · ${parts.last()}"
+
+    // Install through the existing file-mod overlay; the actual disc is opened read-only.
+    val zip = File.createTempFile("game-patch-", ".zip", context.cacheDir)
+    try {
+      ZipOutputStream(zip.outputStream()).use { output ->
+        output.putNextEntry(ZipEntry(id + "/mod.txt"))
+        output.write("Name: $label\nSourceDigest: $originalHash\n".toByteArray(Charsets.UTF_8))
+        output.closeEntry()
+        output.putNextEntry(ZipEntry(id + "/files/" + discPath))
+        output.write(destination)
+        output.closeEntry()
+      }
+      zip.inputStream().use { UserModPack.install(ModCatalog.userRoot(context), key, it) }
+      ModChoices(context, key).enableFile(targetKey, UserModPack.PREFIX + id)
+    } finally { zip.delete() }
+  }
+
+  fun sourceDigest(context: Context, uri: Uri, path: String): String =
+    digest(readSource(context, uri, path.split('/')), "SHA-256")
+
+  private fun readSource(context: Context, uri: Uri, parts: List<String>): ByteArray {
+    val resolved = GameSources.resolve(context, uri)
+    val original = if (!NetworkFolders.isNetwork(resolved) && GameDocuments.stat(context, resolved).directory) {
+      var dir = resolved
       for ((index, name) in parts.withIndex()) {
         val child = GameDocuments.children(context, dir).firstOrNull { it.name.equals(name, ignoreCase = true) &&
           it.directory == (index < parts.lastIndex) } ?: error("File not found on the disc")
         dir = child.uri
       }
       context.contentResolver.openInputStream(dir)?.use { bounded(it, MAX_FILE) }
-    } else XboxDisc.open(context, game.uri) { it.file(parts, MAX_FILE) }
-    val source = original ?: error("Cannot read the original file")
-    val from = digest(source, if (checksum.length == 40) "SHA-1" else "SHA-256")
-    require(from == checksum) { "Original file checksum differs: " + from }
-    val delta = context.contentResolver.openInputStream(uri)!!.use { bounded(it, MAX_PATCH) }
-    val destination = decodeChecked(source, delta)
-    val artifact = digest(destination, "SHA-256")
-    val key = GameOverrides.gameKey(disc.titleId, disc.version, null)
-    val id = "xdelta-" + artifact.take(16)
-    val label = if (disc.titleId in sha1ByGtaTitle && parts.joinToString("/").equals("default.xbe", true))
-      "Xdelta · default.xbe" else "Xdelta · " + parts.last()
-
-    // Install through the existing file-mod overlay; the actual disc is opened read-only.
-    val zip = java.io.File.createTempFile("game-xdelta-", ".zip", context.cacheDir)
-    try {
-      ZipOutputStream(zip.outputStream()).use { output ->
-        output.putNextEntry(ZipEntry(id + "/mod.txt"))
-        output.write(("Name: " + label + "\nDescription: Source checksum " + checksum + "\n")
-          .toByteArray(Charsets.UTF_8))
-        output.closeEntry()
-        output.putNextEntry(ZipEntry(id + "/files/" + parts.joinToString("/")))
-        output.write(destination)
-        output.closeEntry()
-      }
-      zip.inputStream().use { UserModPack.install(ModCatalog.userRoot(context), key, it) }
-      ModChoices(context, key).setMod(UserModPack.PREFIX + id, true)
-    } finally { zip.delete() }
-    return artifact
+    } else XboxDisc.open(context, uri) { it.file(parts, MAX_FILE) }
+    return original ?: error("Cannot read the original file")
   }
 
   private fun bounded(input: InputStream, limit: Int): ByteArray {
@@ -84,13 +122,6 @@ internal object GameDelta {
 
   private fun digest(data: ByteArray, algorithm: String): String =
     MessageDigest.getInstance(algorithm).digest(data).joinToString("") { "%02x".format(it) }
-
-  private fun decodeChecked(source: ByteArray, patch: ByteArray): ByteArray {
-    require(patch.size >= 4 && patch[0] == 0xd6.toByte() && patch[1] == 0xc3.toByte() &&
-      patch[2] == 0xc4.toByte() && patch[3] == 0.toByte()) { "Not an xdelta3 patch" }
-    System.loadLibrary("boxforever_xdelta")
-    return decode(source, patch, MAX_FILE) ?: error("Patch rejected by xdelta3")
-  }
 
   @JvmStatic private external fun decode(source: ByteArray, patch: ByteArray, limit: Int): ByteArray?
 }

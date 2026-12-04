@@ -182,6 +182,8 @@ fun LibraryScreen(
     selectFilter(group = it); showCollections = false
   })
   var libraryMenu by remember { mutableStateOf(false) }
+  var addNetwork by remember { mutableStateOf(false) }
+  var manageNetwork by remember { mutableStateOf(false) }
   var coverRevision by remember { mutableIntStateOf(0) }
   var detailsRequest by remember { mutableStateOf<Game?>(null) }
   LaunchedEffect(detailsRequest) {
@@ -242,6 +244,14 @@ fun LibraryScreen(
             DropdownMenuItem(text = { Text(stringResource(R.string.library_open_disc_image)) }, onClick = {
               libraryMenu = false
               pickDisc.launch(arrayOf("*/*"))
+            })
+            DropdownMenuItem(text = { Text(stringResource(R.string.network_folder_add)) }, onClick = {
+              libraryMenu = false
+              addNetwork = true
+            })
+            DropdownMenuItem(text = { Text(stringResource(R.string.network_folder_list)) }, onClick = {
+              libraryMenu = false
+              manageNetwork = true
             })
             if (covers) DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_cover_size)) }, onClick = {
               libraryMenu = false
@@ -369,6 +379,11 @@ fun LibraryScreen(
   }
 
   state.conversion?.let { ConversionDialog(it, vm) }
+  if (addNetwork) NetworkFolderDialog(onClose = { addNetwork = false }, onSaved = {
+    addNetwork = false
+    vm.refresh()
+  })
+  if (manageNetwork) NetworkFolderList(onClose = { manageNetwork = false }, onChanged = vm::refresh)
   if (updateDialog) {
     update?.let { UpdateDialog(it, onDismiss = { updateDialog = false }) }
   }
@@ -459,7 +474,11 @@ private fun GameList(
   var launchFor by remember { mutableStateOf<Game?>(null) }
   var unavailableGame by remember { mutableStateOf<Game?>(null) }
   fun launchGame(game: Game) {
-    if (game.uri in unavailable) unavailableGame = game else launchFor = game
+    when {
+      game.uri in unavailable -> unavailableGame = game
+      presentation.askOnLaunch -> launchFor = game
+      else -> onLaunch(game)
+    }
   }
   val haptics = LocalHapticFeedback.current
   // One column in portrait, two side by side in landscape.
@@ -528,7 +547,8 @@ private fun GameList(
               Text(game.title, style = titleStyle, maxLines = if (covers) 2 else if (landscape) 1 else 3, overflow = TextOverflow.Ellipsis)
               if (disc != null && disc.titleId != 0L) IdLine(disc, idStyle)
               if (game.uri in unavailable) OfflineGameLabel()
-              Text(if (game.kind == com.rfandango.haku_x.data.GameKind.FOLDER) stringResource(R.string.game_format_folder)
+              Text(if (com.rfandango.haku_x.data.NetworkFolders.isNetwork(game.uri)) stringResource(R.string.network_disc_source)
+                else if (game.kind == com.rfandango.haku_x.data.GameKind.FOLDER) stringResource(R.string.game_format_folder)
                 else game.relativePath.substringAfterLast('.', "ISO").uppercase(java.util.Locale.ROOT), style = idStyle)
             }
           }

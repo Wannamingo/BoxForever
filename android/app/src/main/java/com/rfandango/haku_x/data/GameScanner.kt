@@ -44,20 +44,22 @@ object GameScanner {
     val incomplete = HashSet<Uri>()
     for (folder in folders) {
       checkActive()
-      val complete = scanFolder(context, folder, checkActive) { candidates ->
+      val reportBatch: (List<Game>) -> Unit = { candidates ->
         val batch = candidates.filter { seen.add(it.uri.authority to documentId(it.uri)) }
         if (batch.isNotEmpty()) {
           games.addAll(batch)
           onGames(batch)
         }
       }
+      val complete = if (NetworkFolders.isNetwork(folder)) NetworkDisc.scan(context, folder, checkActive, reportBatch)
+        else scanFolder(context, folder, checkActive, reportBatch)
       if (!complete) incomplete.add(folder)
     }
     return Catalog(games.sortedBy { it.title.lowercase(Locale.ROOT) }, incomplete)
   }
 
   private fun documentId(uri: Uri): String =
-    try {
+    if (NetworkFolders.isNetwork(uri)) uri.toString() else try {
       DocumentsContract.getDocumentId(uri)
     } catch (_: IllegalArgumentException) {
       uri.toString()

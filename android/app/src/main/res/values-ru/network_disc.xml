@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="network_folder_add">Добавить сетевую папку</string>
+  <string name="network_folder_list">Сетевые папки</string>
+  <string name="network_folder_address">Адрес SMB</string>
+  <string name="network_disc_range_address">Адрес образа XISO</string>
+  <string name="network_folder_range">Диапазоны HTTP или HTTPS</string>
+  <string name="network_folder_user">Имя пользователя (необязательно)</string>
+  <string name="network_folder_password">Пароль</string>
+  <string name="network_folder_connect">Подключить</string>
+  <string name="network_folder_connect_failed">Не удалось открыть папку SMB. Проверьте адрес, учётную запись и разрешение на чтение.</string>
+  <string name="network_folder_unc_hint">Можно вставить сетевой путь из Проводника, например %1$s.</string>
+  <string name="network_folder_edit_login">Изменить данные входа</string>
+  <string name="network_folder_edit_login_hint">Введите данные учётной записи заново. Для гостевого доступа оставьте оба поля пустыми.</string>
+  <string name="network_folder_host_unreachable">Сервер SMB недоступен. Проверьте адрес, включён ли компьютер или NAS и доступен ли SMB из этой сети Wi-Fi.</string>
+  <string name="network_folder_login_rejected">Сервер SMB отклонил вход. Проверьте имя и пароль. Если поля пустые, серверу может требоваться учётная запись.</string>
+  <string name="network_folder_read_denied">Сервер SMB запретил чтение папки. Проверьте разрешения сетевого ресурса и самой папки.</string>
+  <string name="network_folder_path_missing">Сетевой ресурс или папка не найдены. Проверьте имя общей папки и вложенные папки в адресе.</string>
+  <string name="network_folder_remove">Убрать папку</string>
+  <string name="network_folder_empty">Сетевые папки пока не подключены.</string>
+  <string name="network_disc_source">Сетевой XISO</string>
+  <string name="network_disc_invalid_xiso">В сетевом образе нет корректного раздела XISO для Original Xbox.</string>
+  <string name="network_disc_bad_response">Сервер не вернул запрошенный диапазон байтов. Проверьте адрес и поддержку Range.</string>
+  <string name="network_disc_unavailable">Сетевой образ недоступен. Проверьте соединение и работу компьютера или NAS.</string>
+  <string name="network_disc_changed">Сетевой образ изменился. Обновите библиотеку перед повторным запуском.</string>
+  <string name="network_disc_read_failed">Не удалось прочитать сетевой образ. Восстановите соединение и запустите игру из библиотеки.</string>
+  <string name="network_disc_error_title">Сетевой диск недоступен</string>
+  <string name="network_disc_return">В библиотеку</string>
+</resources>

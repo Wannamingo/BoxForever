@@ -35,4 +35,11 @@
     <item>Fixe até quatro ajustes rápidos no menu de pausa, como proporção, volume, HUD e perfil de toque.</item>
     <item>Forza Motorsport: melhorias na vegetação, nas placas e nos vidros dos carros com o driver do sistema testado no RG476H.</item>
   </string-array>
+  <string-array name="release_313_changes">
+    <item>Reordene as opções do menu de pausa usando o toque ou o direcional. O foco inicial permanece em Continuar.</item>
+    <item>Desative a caixa de diálogo de inicialização em Todas as configurações → Biblioteca e mídia para abrir os jogos diretamente.</item>
+    <item>Beta de Wi-Fi doméstico. Adicione uma pasta SMB2/3 e abra jogos XISO de um PC ou NAS.</item>
+    <item>Importe patches IPS, BPS e xdelta para imagens de disco locais.</item>
+    <item>Corrigidos o carregamento da casa e o reflexo em The Sims e as texturas esticadas em Return of the King.</item>
+  </string-array>
 </resources>

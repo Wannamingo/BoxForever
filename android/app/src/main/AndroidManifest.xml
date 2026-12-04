@@ -19,6 +19,7 @@
   </queries>
 
   <application
+    android:usesCleartextTraffic="${boxForeverCleartext}"
     android:localeConfig="@xml/locales_config"
     android:name=".HakuXApplication"
     android:label="@string/app_name"

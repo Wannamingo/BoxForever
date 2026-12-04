@@ -30,6 +30,7 @@ internal fun releaseNotesFor(version: Int): Int? = when (version) {
   54 -> R.array.release_310_changes
   55 -> R.array.release_311_changes
   56 -> R.array.release_312_changes
+  57 -> R.array.release_313_changes
   else -> null
 }
 

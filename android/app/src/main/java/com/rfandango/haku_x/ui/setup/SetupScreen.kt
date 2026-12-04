@@ -36,6 +36,7 @@ fun SetupScreen(onDone: () -> Unit) {
   val context = LocalContext.current
   val prefs = remember { AppPrefs(context) }
   var folder by remember { mutableStateOf(prefs.gamesFolderUri) }
+  var network by remember { mutableStateOf(false) }
   val ready = remember(folder) { Storage.isFolderReady(context, folder) }
 
   val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -64,6 +65,7 @@ fun SetupScreen(onDone: () -> Unit) {
       OutlinedButton(onClick = { pickFolder.launch(folder) }) {
         Text(stringResource(R.string.setup_pick_disc))
       }
+      OutlinedButton(onClick = { network = true }) { Text(stringResource(R.string.network_folder_add)) }
     }
     Spacer(Modifier.height(8.dp))
     Button(
@@ -77,4 +79,9 @@ fun SetupScreen(onDone: () -> Unit) {
       Text(stringResource(R.string.setup_finish))
     }
   }
+  if (network) com.rfandango.haku_x.ui.library.NetworkFolderDialog(onClose = { network = false }, onSaved = {
+    network = false
+    prefs.setupComplete = true
+    onDone()
+  })
 }

@@ -2,6 +2,7 @@ package com.rfandango.haku_x.data
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
@@ -21,6 +22,7 @@ data class ModInfo(
   val author: String,
   val patches: List<Pair<String, String>>,
   val refresh: Int = 0,
+  val sourceDigest: String? = null,
 )
 
 /** A cheat (mods/README.md): its name, note, once, and its code lines as written. */
@@ -104,6 +106,7 @@ object ModCatalog {
       author = fields["author"].orEmpty(),
       patches = patches,
       refresh = fields["refresh"]?.toIntOrNull() ?: 0,
+      sourceDigest = fields["sourcedigest"],
     )
   }
 
@@ -196,10 +199,11 @@ class ModChoices(context: Context, private val game: String) {
   private val app = context.applicationContext
 
   fun mod(id: String) = read().optBoolean("$game/mod/$id", false)
-  fun setMod(id: String, on: Boolean) = write("$game/mod/$id", true.takeIf { on })
+  fun setMod(id: String, on: Boolean) = write("$game/mod/$id" to true.takeIf { on })
   fun cheat(name: String) = read().optBoolean("$game/cheat/$name", false)
-  fun setCheat(name: String, on: Boolean) = write("$game/cheat/$name", true.takeIf { on })
-  fun setFile(path: String, id: String?) = write("$game/file/$path", id)
+  fun setCheat(name: String, on: Boolean) = write("$game/cheat/$name" to true.takeIf { on })
+  fun setFile(path: String, id: String?) = write("$game/file/$path" to id)
+  fun enableFile(path: String, id: String) = write("$game/mod/$id" to true, "$game/file/$path" to id)
 
   internal class Snapshot(private val game: String, private val data: JSONObject) {
     fun mod(id: String) = data.optBoolean("$game/mod/$id", false)
@@ -227,12 +231,14 @@ class ModChoices(context: Context, private val game: String) {
     }
   }
 
-  private fun write(key: String, value: Any?) {
+  private fun write(vararg entries: Pair<String, Any?>) {
     synchronized(LOCK) {
       RandomAccessFile(File(file.parentFile, "$FILE.lock"), "rw").use { lockFile ->
         lockFile.channel.lock().use {
           val o = read()
-          if (value == null) o.remove(key) else o.put(key, value)
+          for ((key, value) in entries) {
+            if (value == null) o.remove(key) else o.put(key, value)
+          }
           val tmp = File(file.parentFile, "$FILE.${android.os.Process.myPid()}.tmp")
           try {
             tmp.writeText(o.toString())
@@ -271,14 +277,27 @@ object ModRun {
   private const val TAG = "hakuX-mods"
 
   /** The manifest written (null: the game has none), and the run's cheats. */
-  fun write(context: Context, gameKey: String): Pair<File, List<CheatInfo>>? {
+  fun write(context: Context, gameKey: String, source: Uri): Pair<File, List<CheatInfo>>? {
     val game = ModCatalog.load(context, gameKey)
     if (game.isEmpty) return null
     val choices = ModChoices(context, gameKey).snapshot()
     val lines = mutableListOf<String>()
     val on = game.mods.filter { choices.mod(it.id) }
+    val digests = mutableMapOf<String, String?>()
     val files = on.flatMap { mod ->
-      ModCatalog.extract(context, gameKey, mod.id).map { (disc, file) -> ModFile(mod, disc, file) }
+      ModCatalog.extract(context, gameKey, mod.id).mapNotNull { (disc, file) ->
+        val expected = mod.sourceDigest
+        if (expected != null) {
+          if (disc !in digests) {
+            digests[disc] = runCatching { GameDelta.sourceDigest(context, source, disc) }.getOrNull()
+          }
+          if (digests[disc] != expected) {
+            Log.w(TAG, "$gameKey: ignoring ${mod.id}, original file differs ($disc)")
+            return@mapNotNull null
+          }
+        }
+        ModFile(mod, disc, file)
+      }
     }
     for (entry in ModFiles.apply(files, choices.files)) {
       lines += "file\t${entry.path.replace('/', '\\')}\t${entry.value.absolutePath}"

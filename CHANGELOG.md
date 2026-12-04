@@ -1,5 +1,13 @@
 # Changelog
 
+## BoxForever 3.1.3
+
+Adds pause menu reordering, an optional game launch dialog, IPS and BPS patches,
+and beta XISO streaming from a home SMB share. Updates the ES-DE profile and
+fixes rendering and loading issues in The Sims and Return of the King.
+
+[Release notes in Russian and English](releases/3.1.3.md)
+
 ## BoxForever 3.1.2
 
 Adds a selectable Racing touch layout and per-game button remapping. Reorganizes

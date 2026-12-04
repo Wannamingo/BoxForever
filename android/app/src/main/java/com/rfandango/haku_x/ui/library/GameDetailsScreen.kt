@@ -176,6 +176,8 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
           Text(game.title, style = MaterialTheme.typography.titleLarge)
           if (id != null) Text("$id · v${disc?.version}", style = MaterialTheme.typography.bodyMedium)
+            if (com.rfandango.haku_x.data.NetworkFolders.isNetwork(game.uri))
+              Text(stringResource(R.string.network_disc_source), style = MaterialTheme.typography.bodyMedium)
           Text(game.relativePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (member != null) {
@@ -189,7 +191,9 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       }
       if (member != null) ActionItem(stringResource(R.string.library_collections),
         groups.collections.filter { member in it.titles }.joinToString { it.name }.ifBlank { null }, null) { collections = true }
-      ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) { launch = true }
+      ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) {
+        if (presentation.askOnLaunch) launch = true else onLaunch(game)
+      }
       ActionItem(stringResource(R.string.library_menu_settings), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings) { onSettings(game, disc) }
       ActionItem(stringResource(R.string.settings_section_controls), stringResource(touchProfile.labelRes), null,
         enabled = !loading || disc != null) { showingTouchControls = true }

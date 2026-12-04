@@ -71,6 +71,7 @@ class RelaunchActivity : Activity() {
   private fun startCore() {
     val core = Intent(this, NativeCoreActivity::class.java)
       .putExtra(NativeCoreActivity.EXTRA_DVD_URI, intent.getStringExtra(NativeCoreActivity.EXTRA_DVD_URI))
+      .putExtra(NativeCoreActivity.EXTRA_NETWORK_DISC, intent.getStringExtra(NativeCoreActivity.EXTRA_NETWORK_DISC))
       .apply {
         /* a savestate's load, the title's own reboot, or the game from its start */
         val state = intent.getStringExtra(NativeCoreActivity.EXTRA_LOADSTATE)

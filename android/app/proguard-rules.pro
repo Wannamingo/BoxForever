@@ -13,3 +13,16 @@
 # activity's overridable methods).
 -keep class org.libsdl.app.** { *; }
 -keep class * extends org.libsdl.app.SDLActivity { *; }
+
+# SMBJ uses MBassador's annotated handlers with no expression filters.
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault
+-keepclassmembers class com.hierynomus.** {
+    @net.engio.mbassy.listener.Handler <methods>;
+}
+# SubscriptionFactory instantiates the default handler by its exact constructor.
+-keepclassmembers class net.engio.mbassy.dispatch.ReflectiveHandlerInvocation {
+    public <init>(net.engio.mbassy.subscription.SubscriptionContext);
+}
+-dontwarn javax.el.**
+# Only NTLM and guest authentication are configured for Android.
+-dontwarn org.ietf.jgss.**

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="network_folder_add">Añadir carpeta de red</string>
+  <string name="network_folder_list">Carpetas de red</string>
+  <string name="network_folder_address">Dirección SMB</string>
+  <string name="network_disc_range_address">URL de XISO</string>
+  <string name="network_folder_range">Rangos por HTTP o HTTPS</string>
+  <string name="network_folder_user">Nombre de usuario (opcional)</string>
+  <string name="network_folder_password">Contraseña</string>
+  <string name="network_folder_connect">Conectar</string>
+  <string name="network_folder_connect_failed">No se pudo abrir la carpeta SMB. Comprueba la dirección, la cuenta y los permisos de lectura.</string>
+  <string name="network_folder_unc_hint">Puedes pegar la ruta de Windows, por ejemplo %1$s.</string>
+  <string name="network_folder_edit_login">Cambiar credenciales</string>
+  <string name="network_folder_edit_login_hint">Vuelve a introducir los datos de la cuenta. Deja ambos campos vacíos para intentar acceder como invitado.</string>
+  <string name="network_folder_host_unreachable">No se puede acceder al servidor SMB. Comprueba la dirección, que el equipo o NAS esté encendido y que SMB esté disponible en esta red Wi-Fi.</string>
+  <string name="network_folder_login_rejected">El servidor SMB rechazó el inicio de sesión. Comprueba el usuario y la contraseña. Si los campos están vacíos, puede que el servidor requiera una cuenta.</string>
+  <string name="network_folder_read_denied">El servidor SMB denegó el acceso de lectura. Comprueba los permisos de la carpeta y del recurso compartido.</string>
+  <string name="network_folder_path_missing">No se encontró el recurso SMB o la carpeta. Comprueba el nombre del recurso compartido y las subcarpetas de la dirección.</string>
+  <string name="network_folder_remove">Quitar carpeta</string>
+  <string name="network_folder_empty">No hay carpetas de red conectadas.</string>
+  <string name="network_disc_source">XISO de red</string>
+  <string name="network_disc_invalid_xiso">La imagen de red no tiene una partición XISO válida para Xbox original.</string>
+  <string name="network_disc_bad_response">El servidor no devolvió un rango de bytes válido. Comprueba la dirección y la compatibilidad con Range.</string>
+  <string name="network_disc_unavailable">La imagen de red no está disponible. Comprueba la conexión y el equipo o NAS.</string>
+  <string name="network_disc_changed">La imagen de red ha cambiado. Actualiza la biblioteca antes de volver a abrirla.</string>
+  <string name="network_disc_read_failed">No se pudo leer la imagen de red. Restablece la conexión e inicia el juego desde la biblioteca.</string>
+  <string name="network_disc_error_title">Disco de red no disponible</string>
+  <string name="network_disc_return">Volver a la biblioteca</string>
+</resources>

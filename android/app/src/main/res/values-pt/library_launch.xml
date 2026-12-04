@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="library_launch_ask">Diálogo ao iniciar um jogo</string>
+  <string name="library_launch_ask_desc">Pergunta se você quer iniciar um novo jogo ou continuar do último estado salvo. Quando desativado, Jogar abre o jogo sem carregar um estado.</string>
   <string name="library_launch_title">Iniciar jogo: %1$s</string>
   <string name="library_launch_message">Iniciar um novo jogo abre sem carregar um estado de emulador. Salvamentos existentes são mantidos.</string>
   <string name="library_launch_new">Iniciar um novo jogo</string>

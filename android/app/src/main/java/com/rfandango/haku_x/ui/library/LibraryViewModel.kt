@@ -15,6 +15,8 @@ import com.rfandango.haku_x.data.DiscInfoCache
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameScanner
 import com.rfandango.haku_x.data.LibraryCatalog
+import com.rfandango.haku_x.data.NetworkDisc
+import com.rfandango.haku_x.data.NetworkFolders
 import com.rfandango.haku_x.data.Storage
 import com.rfandango.haku_x.data.XboxDisc
 import com.rfandango.haku_x.data.XisoConverter
@@ -81,7 +83,7 @@ data class LibraryState(
   private fun onePerDisc(): List<Game> {
     val chosen = games
       .filter { (info[it.uri]?.titleId ?: 0L) != 0L }
-      .groupBy { info.getValue(it.uri).release to it.kind }
+      .groupBy { Triple(info.getValue(it.uri).release, it.kind, it.folder.takeIf(NetworkFolders::isNetwork)) }
       .values
       .mapTo(HashSet()) { same ->
         val accessible = same.filter { it.uri !in unavailableGames }.ifEmpty { same }
@@ -142,7 +144,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
   /** Back on screen: the games folders may have changed in the settings, the dashboard come or gone (Hard disk). */
   fun onResume() {
-    if (prefs.gamesFolders != scannedFolders || _state.value.unavailableFolders.isNotEmpty() && !_state.value.loading) {
+    if (folders() != scannedFolders || _state.value.unavailableFolders.isNotEmpty() && !_state.value.loading) {
       refresh()
     }
     _state.update { it.copy(dashboard = Dashboard.installed(hddRoot)) }
@@ -179,8 +181,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
   private var scannedFolders: List<Uri> = emptyList()
 
+  private fun folders() = prefs.gamesFolders + runCatching {
+    NetworkFolders(getApplication<Application>()).list().map { it.root }
+  }.getOrDefault(emptyList())
+
   fun refresh() {
-    val folders = prefs.gamesFolders
+    val folders = folders()
     scannedFolders = folders
     val previous = scanJob
     previous?.cancel()
@@ -234,7 +240,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     publish()
     val readable = folders.filter { folder ->
       context.ensureActive()
-      runCatching { Storage.isFolderReady(app, folder) }.getOrDefault(false)
+      NetworkFolders.isNetwork(folder) || runCatching { Storage.isFolderReady(app, folder) }.getOrDefault(false)
     }
     ready = readable.isNotEmpty()
     unavailable.clear()
@@ -260,20 +266,31 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
       publish()
     }
     unavailable.addAll(found.incompleteFolders)
+    ready = readable.any { it !in unavailable }
     val seen = found.games.mapTo(HashSet()) { it.uri }
     games.entries.removeAll { (uri, game) -> uri !in seen && game.folder !in unavailable }
-    games.values.filter { it.uri !in seen }.forEach { offline.add(it.uri) }
+    games.values.filter {
+      it.uri !in seen || NetworkFolders.isNetwork(it.uri) && it.folder in unavailable
+    }.forEach { offline.add(it.uri) }
     info.keys.retainAll(games.keys)
     icons.keys.retainAll(games.keys)
     publish()
     Log.i("hakuX-library", "scan: ${found.games.size} games in ${readable.size} folders, ${SystemClock.elapsedRealtime() - started} ms")
-    val pending = found.games.filter { it.uri !in info }
+    val pending = found.games.filter { it.uri !in info && it.uri !in offline }
+    val checkedSources = HashSet<Uri>()
     _state.update { it.copy(toRead = pending.size) }
     for ((index, game) in pending.withIndex()) {
       context.ensureActive()
-      runCatching { discInfo.read(game) }.getOrNull()?.let { read ->
+      val read = if (game.folder in unavailable) null else runCatching { discInfo.read(game) }.getOrNull()
+      if (read != null) {
         info[game.uri] = read
         icons.putAll(loadIcons(mapOf(game.uri to read)))
+        checkedSources.remove(game.folder)
+      } else if (NetworkFolders.isNetwork(game.uri) && game.folder !in unavailable &&
+        checkedSources.add(game.folder) && !NetworkDisc.available(app, game.folder)) {
+        unavailable.add(game.folder)
+        games.values.filter { it.folder == game.folder }.forEach { offline.add(it.uri) }
+        ready = readable.any { it !in unavailable }
       }
       publish()
       _state.update { it.copy(read = index + 1) }

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="network_folder_add">Add network folder</string>
+  <string name="network_folder_list">Network folders</string>
+  <string name="network_folder_address">SMB address</string>
+  <string name="network_disc_range_address">XISO URL</string>
+  <string name="network_folder_range">HTTP or HTTPS Range</string>
+  <string name="network_folder_user">Username (optional)</string>
+  <string name="network_folder_password">Password</string>
+  <string name="network_folder_connect">Connect</string>
+  <string name="network_folder_connect_failed">Could not open the SMB folder. Check the address, account and read permissions.</string>
+  <string name="network_folder_unc_hint">You can paste a Windows share path such as %1$s.</string>
+  <string name="network_folder_edit_login">Change sign-in</string>
+  <string name="network_folder_edit_login_hint">Enter the account details again. Leave both fields empty to try guest access.</string>
+  <string name="network_folder_host_unreachable">Could not reach the SMB server. Check that the computer or NAS is on, the address is correct and SMB is accessible from this Wi-Fi network.</string>
+  <string name="network_folder_login_rejected">The SMB server rejected the sign-in. Check the username and password. If you left them blank, the server may require an account.</string>
+  <string name="network_folder_read_denied">The SMB server denied read access to this folder. Check the folder and share permissions.</string>
+  <string name="network_folder_path_missing">The SMB share or folder was not found. Check the share name and any subfolders in the address.</string>
+  <string name="network_folder_remove">Remove folder</string>
+  <string name="network_folder_empty">No network folders connected.</string>
+  <string name="network_disc_source">Network XISO</string>
+  <string name="network_disc_invalid_xiso">The network image has no valid Original Xbox XISO game partition.</string>
+  <string name="network_disc_bad_response">The server did not return a valid byte range. Check the address and Range support.</string>
+  <string name="network_disc_unavailable">The network image is unavailable. Check the connection and the computer or NAS.</string>
+  <string name="network_disc_changed">The network image changed. Refresh the library before launching it again.</string>
+  <string name="network_disc_read_failed">Reading the network image failed. Restore the connection, then launch the game again from the library.</string>
+  <string name="network_disc_error_title">Network disc unavailable</string>
+  <string name="network_disc_return">Back to library</string>
+</resources>

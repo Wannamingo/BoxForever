@@ -1,5 +1,12 @@
 package com.rfandango.haku_x
 
+import com.rfandango.haku_x.ui.PauseActionId
+import com.rfandango.haku_x.ui.PauseMenu
+import com.rfandango.haku_x.data.NetworkBoot
+import com.rfandango.haku_x.data.NetworkDisc
+import com.rfandango.haku_x.data.NetworkFolders
+import com.rfandango.haku_x.data.NetworkImageChanged
+
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -241,9 +248,20 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * or the HLE GPU does not support the game. Say which and go back, instead
    * of a black screen. */
   private var fatalShown = false
+  @Volatile private var networkFailure = 0
+  private val networkBoot by lazy { NetworkBoot.decode(intent.getStringExtra(EXTRA_NETWORK_DISC)) }
   private var lastReportSampleAt = 0L
   private val fatalRunnable = object : Runnable {
     override fun run() {
+      if (networkFailure != 0 && !fatalShown) {
+        fatalShown = true
+        showMenuDialog(AlertDialog.Builder(this@NativeCoreActivity)
+          .setTitle(R.string.network_disc_error_title)
+          .setMessage(networkFailure)
+          .setCancelable(false)
+          .setPositiveButton(R.string.network_disc_return) { _, _ -> exitGame() })
+        return
+      }
       val why = nativeGetFatal()
       if (why != null && !fatalShown) {
         if (calibration.fatal(why)) return
@@ -355,6 +373,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     startActivity(
       Intent(this, RelaunchActivity::class.java)
         .putExtra(EXTRA_DVD_URI, discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI))
+        .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_RESTART, true)
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
@@ -387,6 +406,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun getArguments(): Array<String> {
+    discUri?.takeIf(NetworkFolders::isNetwork)?.let { discArg = openNetwork(it) }
     val args = mutableListOf(discArg, hddDir().absolutePath)
     /* the dashboard: C:\xboxdash.xbe with no disc (discArg "none") */
     if (dashboard) args += "dash"
@@ -762,6 +782,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     startActivity(
       Intent(this, RelaunchActivity::class.java)
         .putExtra(EXTRA_DVD_URI, uri)
+        .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_LOADSTATE, path)
         .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
         .apply { if (memory != null) putExtra(EXTRA_BOOT_RAM, memory) }
@@ -1027,10 +1048,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   /** "mods=<manifest>" when the disc's title has mods or cheats (SDL's thread: may extract a mod's files). */
   private fun modsArg(): String? {
-    if (discUri == null) return null
+    val source = discUri ?: return null
     val key = gameKey()
     if (!ModCatalog.has(this, key)) return null
-    return runCatching { ModRun.write(this, key) }
+    return runCatching { ModRun.write(this, key, source) }
       .onFailure { Log.e(TAG, "mods: ${it.message}") }
       .getOrNull()
       ?.let { (file, cheats) ->
@@ -1045,7 +1066,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   @Volatile private var runTrainers = emptyList<XboxTrainer>()
 
   private fun trainersArg(): String? {
-    val release = discUri?.let { uri ->
+    val release = networkBoot?.let { XboxTrainers.Release(it.titleId, it.revision, it.regions) } ?: discUri?.let { uri ->
       XboxDisc.open(this, uri) { XboxTrainers.Release(it.titleId, it.version, it.regions) }
     }?.takeIf { it.titleId != 0L } ?: return null
     trainerRelease = release
@@ -1175,6 +1196,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    */
   private fun gameKey(): String {
     if (dashboard) return GameOverrides.gameKey(DASHBOARD_TITLE_ID, 0L, null)
+    if (NetworkFolders.isNetwork(discUri)) return networkBoot?.key.orEmpty()
     gameKeyMemo?.let { (uri, key) -> if (uri == discUri) return key }
     val (titleId, version) = discUri?.let { uri -> XboxDisc.open(this, uri) {
       reportFullIso = it.partitionOffset != 0L
@@ -1197,7 +1219,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /** The disc image's name without its extension (the game's log is named by it). */
   private fun gameName(): String =
     if (dashboard) "Dashboard"
-    else discUri?.let { DocumentFile.fromSingleUri(this, it)?.name }
+    else discUri?.let { if (NetworkFolders.isNetwork(it)) it.lastPathSegment else DocumentFile.fromSingleUri(this, it)?.name }
       ?.replace(Regex("(\\.xiso)?\\.iso$", RegexOption.IGNORE_CASE), "") ?: "game"
 
   private fun openDisc(): String {
@@ -1208,6 +1230,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       return "none"
     }
     discUri = uri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+    // SDL asks for its arguments on its own thread. The UI already has the verified disc identity.
+    if (NetworkFolders.isNetwork(discUri)) {
+      reportFullIso = false
+      return ""
+    }
     if (uri.isNullOrBlank()) {
       Log.e(TAG, "no game to run")
       return ""
@@ -1218,6 +1245,19 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     } catch (e: Exception) {
       Log.e(TAG, "can't open $uri: ${e.message}")
       ""
+    }
+  }
+
+  private fun openNetwork(uri: Uri): String {
+    try {
+      val verified = networkBoot ?: throw NetworkImageChanged()
+      val fd = NetworkDisc.open(this, uri, verified) { changed ->
+        networkFailure = if (changed) R.string.network_disc_changed else R.string.network_disc_read_failed
+      }
+      return "fd:${fd.detachFd()}"
+    } catch (error: Exception) {
+      networkFailure = if (error is NetworkImageChanged) R.string.network_disc_changed else R.string.network_disc_unavailable
+      return ""
     }
   }
 
@@ -1367,16 +1407,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /* savestates: push-buffer mode only (native/state) */
     val states = nativeStatesAvailable()
     val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
-    val items = mutableListOf<Pair<String, () -> Unit>>(
-      getString(exit) to ::requestExitGame,
-      getString(R.string.overlay_menu_resume) to {},
-    )
+    val items = mutableListOf<PauseMenu.Action>()
+    fun item(id: PauseActionId, label: Int, run: () -> Unit) {
+      items += PauseMenu.Action(id, getString(label), run)
+    }
+    item(PauseActionId.EXIT, exit, ::requestExitGame)
+    item(PauseActionId.RESUME, R.string.overlay_menu_resume) {}
     if (states) {
-      items += getString(R.string.overlay_menu_save_state) to { saveStates.showSlots(save = true) }
-      items += getString(R.string.overlay_menu_load_state) to { saveStates.showSlots(save = false) }
+      item(PauseActionId.SAVE, R.string.overlay_menu_save_state) { saveStates.showSlots(save = true) }
+      item(PauseActionId.LOAD, R.string.overlay_menu_load_state) { saveStates.showSlots(save = false) }
     }
     val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
-    items += getString(R.string.ui_pause_settings) to {
+    item(PauseActionId.SETTINGS, R.string.ui_pause_settings) {
       startActivity(Intent(this, LauncherActivity::class.java).apply {
         putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_KEY, gameKey())
         putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
@@ -1384,48 +1426,49 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     val pins = quickSettings.getStringSet("pins", emptySet()).orEmpty()
     val quick = pauseSettings()
-    items += quick.filter { it.key in pins }.map { it.label to it.open }
-    items += getString(R.string.interface_quick_settings) to ::editPauseSettings
+    items += quick.filter { it.key in pins }.map { PauseMenu.Action(it.id, it.label, it.open) }
+    item(PauseActionId.QUICK_SETTINGS, R.string.interface_quick_settings, ::editPauseSettings)
     if ("touch" !in pins && !touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
-      items += getString(R.string.game_touch_profile) to ::showTouchProfiles
+      item(PauseActionId.TOUCH_PROFILE, R.string.game_touch_profile, ::showTouchProfiles)
     }
     if (!touchLightGun && touchControlProfile == TouchControlProfile.RACING) {
-      items += getString(R.string.game_racing_steering_status, getString(racingSteering.labelRes)) to ::showRacingSteering
+      items += PauseMenu.Action(PauseActionId.RACING_STEERING,
+        getString(R.string.game_racing_steering_status, getString(racingSteering.labelRes)), ::showRacingSteering)
       if (GameGyroscope.supported(this)) {
-        items += getString(R.string.game_racing_gyro_status,
-          getString(if (racingGyro) R.string.game_settings_on else R.string.game_settings_off)) to ::showRacingGyro
+        items += PauseMenu.Action(PauseActionId.RACING_GYRO, getString(R.string.game_racing_gyro_status,
+          getString(if (racingGyro) R.string.game_settings_on else R.string.game_settings_off)), ::showRacingGyro)
       }
     }
     val replayEnabled = Build.VERSION.SDK_INT >= 29 && videoReplay?.enabled == true
-    if (replayEnabled) items += getString(R.string.replay_save) to ::saveVideoReplay
-    items += listOf(
-      getString(R.string.game_restart) to ::confirmRestartGame,
-      getString(R.string.overlay_menu_edit) to ::editControls,
-      getString(if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show) to ::toggleControls,
-      getString(R.string.overlay_menu_controllers) to ::showPlayers,
-    )
+    if (replayEnabled) item(PauseActionId.SAVE_REPLAY, R.string.replay_save, ::saveVideoReplay)
+    item(PauseActionId.RESTART, R.string.game_restart, ::confirmRestartGame)
+    item(PauseActionId.EDIT_CONTROLS, R.string.overlay_menu_edit, ::editControls)
+    item(PauseActionId.TOGGLE_CONTROLS, if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show, ::toggleControls)
+    item(PauseActionId.PLAYERS, R.string.overlay_menu_controllers, ::showPlayers)
     gyroscope?.takeIf { it.available && it.mode == GyroscopeMode.STEERING }?.let { controller ->
-      items += getString(R.string.game_gyro_recenter) to controller::recenter
+      item(PauseActionId.RECENTER, R.string.game_gyro_recenter, controller::recenter)
     }
-    if (nativeGetFrameShown()) items += getString(R.string.ux_picture_preview) to ::showPicturePreview
-    items += getString(R.string.shader_title) to ::showPostShaders
-    if (states) items += getString(R.string.cal_title) to ::beginCalibration
+    if (nativeGetFrameShown()) item(PauseActionId.PICTURE, R.string.ux_picture_preview, ::showPicturePreview)
+    item(PauseActionId.SHADERS, R.string.shader_title, ::showPostShaders)
+    if (states) item(PauseActionId.CALIBRATION, R.string.cal_title, ::beginCalibration)
     if (runCheats.isNotEmpty() || trainerRelease != null || CheatHints.forGame(this, gameKey()).isNotEmpty()) {
-      items += getString(R.string.overlay_menu_cheats) to ::showCheats
+      item(PauseActionId.CHEATS, R.string.overlay_menu_cheats, ::showCheats)
     }
-    items += getString(R.string.exp_key_screenshot) to { experience.screenshot() }
+    item(PauseActionId.SCREENSHOT, R.string.exp_key_screenshot) { experience.screenshot() }
     if (Build.VERSION.SDK_INT >= 29) {
-      items += getString(if (replayEnabled) R.string.replay_disable else R.string.replay_enable) to ::toggleVideoReplay
+      item(PauseActionId.TOGGLE_REPLAY, if (replayEnabled) R.string.replay_disable else R.string.replay_enable, ::toggleVideoReplay)
     }
-    items += getString(R.string.renderer_movie_toggle) to { runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT) }
-    items += getString(R.string.problem_report_title) to ::showProblemReport
-    val panel = com.rfandango.haku_x.ui.PauseMenu(this, title, items, initialActionIndex = 1)
+    item(PauseActionId.MOVIE_ASPECT, R.string.renderer_movie_toggle) {
+      runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT)
+    }
+    item(PauseActionId.REPORT, R.string.problem_report_title, ::showProblemReport)
+    val panel = PauseMenu(this, title, items)
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action -> action(); dialog.dismiss() }
     panel.attach(dialog)
   }
 
-  private data class PauseSetting(val key: String, val title: Int, val label: String, val open: () -> Unit)
+  private data class PauseSetting(val key: String, val id: PauseActionId, val title: Int, val label: String, val open: () -> Unit)
 
   private val quickSettings by lazy { getSharedPreferences("pause_pins", MODE_PRIVATE) }
 
@@ -1437,13 +1480,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       "$aspectLabel · ${getString(R.string.ux_value_next, getString(com.rfandango.haku_x.ui.settings.aspectLabel(nextAspect)))}"
     val session = getString(R.string.interface_session)
     return buildList {
-      add(PauseSetting("aspect", R.string.settings_aspect, "${getString(R.string.settings_aspect)} · $aspectValue", ::showPauseAspect))
-      add(PauseSetting("volume", R.string.exp_volume, "${getString(R.string.exp_volume)} · ${experience.volume}% · $session", ::showPauseVolume))
+      add(PauseSetting("aspect", PauseActionId.ASPECT, R.string.settings_aspect, "${getString(R.string.settings_aspect)} · $aspectValue", ::showPauseAspect))
+      add(PauseSetting("volume", PauseActionId.VOLUME, R.string.exp_volume, "${getString(R.string.exp_volume)} · ${experience.volume}% · $session", ::showPauseVolume))
       val hud = getString(if (fpsOn) R.string.game_settings_on else R.string.game_settings_off)
-      add(PauseSetting("hud", R.string.extra_hud, "${getString(R.string.extra_hud)} · $hud · $session", ::togglePauseHud))
+      add(PauseSetting("hud", PauseActionId.HUD, R.string.extra_hud, "${getString(R.string.extra_hud)} · $hud · $session", ::togglePauseHud))
       if (!touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
         val scope = if (sessionTouchProfile != null) " · $session" else ""
-        add(PauseSetting("touch", R.string.game_touch_profile,
+        add(PauseSetting("touch", PauseActionId.TOUCH_PROFILE, R.string.game_touch_profile,
           "${getString(R.string.game_touch_profile)} · ${getString(touchControlProfile.labelRes)}$scope", ::showTouchProfiles))
       }
     }
@@ -1613,8 +1656,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     Thread {
       val prepared = runCatching {
         val media = uri?.let { com.rfandango.haku_x.data.GameSources.metadata(this, it) }
-        val name = media?.first?.let { DocumentFile.fromSingleUri(this, it)?.name }
-        val format = if (dashboard) "Dashboard" else ProblemReport.format(name, media?.second == true, fullIso)
+        val name = media?.first?.takeUnless(NetworkFolders::isNetwork)?.let { DocumentFile.fromSingleUri(this, it)?.name }
+        val format = when {
+          dashboard -> "Dashboard"
+          NetworkFolders.isNetwork(uri) -> "Network XISO"
+          else -> ProblemReport.format(name, media?.second == true, fullIso)
+        }
         ProblemReport.create(applicationContext, ProblemReport.Run(key, format,
           values?.get(GameSetting.RENDER_SCALE.key), values?.get(GameSetting.RAM_MB.key)?.toIntOrNull(), metrics))
       }
@@ -1869,6 +1916,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     startActivity(
       Intent(this, RelaunchActivity::class.java)
         .putExtra(EXTRA_DVD_URI, uri)
+        .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_BOOT_RAM, runningRamMb())
         .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
         .putExtra(
@@ -2108,6 +2156,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   companion object {
     private const val TAG = "hakuX-native"
     const val EXTRA_DVD_URI = "dvdUri"
+    internal const val EXTRA_NETWORK_DISC = "networkDisc"
     /** Boot the XBE of the saved launch data page (a title's XLaunchNewImage). */
     const val EXTRA_RELAUNCH = "relaunch"
     /** Boot into the savestate at this path (SaveStates' Load state). */

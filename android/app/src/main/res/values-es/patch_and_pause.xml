@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_xdelta_install">Instalar parche del juego (IPS, BPS, xdelta)</string>
+  <string name="game_xdelta_target">Archivo dentro del juego</string>
+  <string name="game_xdelta_checksum">SHA-1 o SHA-256 original (obligatorio)</string>
+  <string name="game_xdelta_choose">Elegir archivo de parche</string>
+  <string name="game_xdelta_installed">Parche activado en Mods. Reinicia el juego para aplicarlo.</string>
+  <string name="game_patch_selected">Formato: %1$s</string>
+  <string name="game_patch_optional_checksum">SHA-1 o SHA-256 original (opcional)</string>
+  <string name="game_patch_unsupported">Elige un parche IPS, BPS o xdelta.</string>
+  <string name="game_patch_apply">Instalar</string>
+  <string name="pause_reorder">Cambiar orden</string>
+  <string name="pause_reorder_help">Mantén pulsada una fila y arrástrala. Con el mando, pulsa A, usa la cruceta y vuelve a pulsar A.</string>
+  <string name="pause_reorder_done">Listo</string>
+  <string name="pause_reorder_reset">Restablecer orden</string>
+  <string name="pause_reorder_picked">%1$s, seleccionado para mover</string>
+</resources>

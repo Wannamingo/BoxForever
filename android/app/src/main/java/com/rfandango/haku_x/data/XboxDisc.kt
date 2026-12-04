@@ -158,6 +158,7 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
     /** Opens the image at uri and runs use on it; null when it isn't an Xbox disc or can't be read. */
     fun <T> open(context: Context, uri: Uri, use: (XboxDisc) -> T): T? {
       return try {
+        if (NetworkFolders.isNetwork(uri)) return readNetwork(GameSources.open(context, uri), use)
         val (source, raw) = GameSources.metadata(context, uri) ?: return null
         val fd = if (raw) GameSources.openRaw(context, source) else GameSources.openImage(context, GameDocuments.stat(context, source))
         android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { fis ->
@@ -168,6 +169,12 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
         null
       }
     }
+
+    internal fun <T> readNetwork(fd: android.os.ParcelFileDescriptor, use: (XboxDisc) -> T): T? =
+      android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { input ->
+        val channel = input.channel
+        if (isVolume(channel, 0)) use(XboxDisc(channel, 0)) else null
+      }
 
     /** The game partition's offset in an image (null: not an Xbox disc). */
     fun partitionOf(ch: FileChannel): Long? = PARTITIONS.firstOrNull { isVolume(ch, it) }

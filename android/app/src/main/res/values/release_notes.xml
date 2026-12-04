@@ -35,4 +35,11 @@
     <item>Pin up to four quick settings in the pause menu, including aspect ratio, volume, HUD and touch profile.</item>
     <item>Forza Motorsport: improved foliage, trackside signs and car window rendering on the tested RG476H system driver.</item>
   </string-array>
+  <string-array name="release_313_changes">
+    <item>Reorder pause menu items by touch or with the D-pad. The initial focus stays on Resume.</item>
+    <item>Disable the Game launch dialog in All settings → Library and media to start games directly.</item>
+    <item>Home Wi-Fi beta: add an SMB2/3 network folder and launch XISO games from a PC or NAS.</item>
+    <item>Import IPS, BPS and xdelta patches for local disc images.</item>
+    <item>Fixed house loading and mirror corruption in The Sims and stretched wall textures in Return of the King.</item>
+  </string-array>
 </resources>

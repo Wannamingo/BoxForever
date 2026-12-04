@@ -36,6 +36,7 @@ import com.rfandango.haku_x.NativeCoreActivity
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.ReplayBuffer
 import com.rfandango.haku_x.data.AppPrefs
+import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.data.Logs
 import com.rfandango.haku_x.data.PreviousVersion
 import com.rfandango.haku_x.data.RenderScale
@@ -76,6 +77,7 @@ fun SettingsScreen(
 ) {
   val context = LocalContext.current
   val prefs = remember { AppPrefs(context) }
+  val libraryUi = remember { LibraryPresentation(context) }
   // the xemu-based release left its data here: its migration can run again
   val previous by produceState(false) { value = withContext(Dispatchers.IO) { PreviousVersion(context).find() != null } }
   val scope = rememberCoroutineScope()
@@ -89,6 +91,7 @@ fun SettingsScreen(
   }
   val sound = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
   var folders by remember { mutableStateOf(prefs.gamesFolders) }
+  var askOnLaunch by remember { mutableStateOf(libraryUi.askOnLaunch) }
   var showLegacyMigration by rememberSaveable { mutableStateOf(false) }
   var replacing by remember { mutableStateOf<Uri?>(null) }     /* the folder a pick replaces; null: adds */
   var removing by remember { mutableStateOf<Uri?>(null) }
@@ -191,6 +194,7 @@ fun SettingsScreen(
         R.string.settings_screen_format -> stringResource(formatLabel(format))
         R.string.settings_language -> languageLabel(language)
         R.string.settings_games_folder_add -> stringResource(R.string.ux_folder_count, folders.size)
+        R.string.library_launch_ask -> stringResource(if (askOnLaunch) R.string.game_settings_on else R.string.game_settings_off)
         R.string.replay_duration -> replayDurationLabel(replayDuration)
         R.string.extra_brightness -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.BRIGHTNESS)}%"
         R.string.extra_contrast -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.CONTRAST)}%"
@@ -267,6 +271,14 @@ fun SettingsScreen(
     }
     SettingsGroup(category == SettingsCategory.GAMES) {
       Section(stringResource(R.string.settings_section_games))
+      SettingsTarget(R.string.library_launch_ask) {
+        SwitchItem(
+          title = stringResource(R.string.library_launch_ask),
+          summary = stringResource(R.string.library_launch_ask_desc),
+          checked = askOnLaunch,
+          onChange = { askOnLaunch = it; libraryUi.askOnLaunch = it },
+        )
+      }
       for (f in folders) {
         SettingsTarget(R.string.settings_games_folder_remove) {
           ListItem(

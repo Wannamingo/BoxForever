@@ -21,6 +21,7 @@ val hasReleaseKeystore = hasKeystoreProperties &&
   }
 
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
+val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 
 android {
   namespace = "com.rfandango.haku_x"
@@ -34,9 +35,11 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 56
-    versionName = if (boxForeverBridge) "1.9.1" else "3.1.2"
+    versionCode = if (boxForeverBridge) 42 else 57
+    versionName = if (boxForeverBridge) "1.9.1" else "3.1.3"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
+    buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
+    manifestPlaceholders["boxForeverCleartext"] = httpXisoPrototype.toString()
     manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"
 
     ndk {
@@ -130,6 +133,8 @@ dependencies {
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("androidx.documentfile:documentfile:1.0.1")
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
+  implementation("com.hierynomus:smbj:0.15.0")
+  runtimeOnly("org.slf4j:slf4j-nop:2.0.18")
   implementation("com.google.android.gms:play-services-auth:22.0.0")
   implementation("com.yandex.android:authsdk:3.1.3")
   implementation("org.jetbrains.kotlin:kotlin-parcelize-runtime:2.2.21")
@@ -148,6 +153,7 @@ dependencies {
 
   // JVM unit tests (the hard disk image formats: data/hdd)
   testImplementation("junit:junit:4.13.2")
+  testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
   testImplementation("org.json:json:20240303")
 }
 

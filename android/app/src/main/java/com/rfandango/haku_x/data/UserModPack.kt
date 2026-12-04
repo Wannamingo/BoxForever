@@ -170,6 +170,12 @@ object UserModPack {
     val text = File(dir, "mod.txt").readText().removePrefix("\uFEFF")
     require(!text.contains('\u0000') && !text.contains('\t')) { "Invalid mod text" }
     val mod = ModCatalog.parseMod(dir.name, text)
+    mod.sourceDigest?.let { digest ->
+      require(Regex("[0-9a-f]{64}").matches(digest) && mod.patches.isEmpty() && mod.refresh == 0 &&
+        File(dir, "files").walkTopDown().filter { it.isFile }.take(2).count() == 1) {
+        "A source checksum must identify exactly one replacement file"
+      }
+    }
     require(mod.refresh == 0 || mod.refresh in 20..240) { "Invalid refresh rate" }
     require(dir.listFiles().orEmpty().all { it.name == "mod.txt" || (it.name == "files" && it.isDirectory) }) {
       "Only mod.txt and files/ are allowed inside a mod"

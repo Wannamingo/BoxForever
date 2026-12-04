@@ -34,8 +34,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameSources
+import com.rfandango.haku_x.data.NetworkBoot
+import com.rfandango.haku_x.data.NetworkFolders
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.GameShortcuts
+import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.data.XboxDisc
 import com.rfandango.haku_x.ui.library.GameLaunchDialog
 import com.rfandango.haku_x.data.GameOverrides
@@ -73,7 +76,7 @@ class LauncherActivity : ComponentActivity() {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
   private data class Launch(val uri: Uri, val path: String?, val title: String?, val external: Boolean,
-    val state: String? = null, val ramMb: Int? = null)
+    val state: String? = null, val ramMb: Int? = null, val expectedGameKey: String? = null)
   private data class MemoryMismatch(val game: Game, val store: SaveStateStore, val slot: Int,
     val current: Int, val required: Int)
   private var memoryMismatch by mutableStateOf<MemoryMismatch?>(null)
@@ -109,7 +112,13 @@ class LauncherActivity : ComponentActivity() {
         when (result) {
           is GameSources.Result.Choose -> choices = result.choices
           is GameSources.Result.Ready -> {
-            startCore(request.uri, request.path, request.title, request.external, request.state, request.ramMb)
+            val network = NetworkBoot.decode(result.networkDisc)
+            if (network != null && request.expectedGameKey != null && network.key != request.expectedGameKey) {
+              preparationError = getString(R.string.network_disc_changed)
+            } else {
+              startCore(request.uri, request.path, request.title, request.external, request.state,
+                request.ramMb, result.networkDisc)
+            }
           }
         }
       } catch (_: CancellationException) {
@@ -140,7 +149,7 @@ class LauncherActivity : ComponentActivity() {
     val prefs = AppPrefs(this)
 
     val usableFolders = prefs.gamesFolders.filter { Storage.hasReadPermission(this, it) }
-    val folderReady = usableFolders.isNotEmpty()
+    val folderReady = usableFolders.isNotEmpty() || hasNetworkSources()
     val lastGame = prefs.lastGameUri
     val lastGameUsable = prefs.lastGamePath?.let { File(it).isFile } == true ||
       (lastGame != null && (Storage.hasReadPermission(this, lastGame) || folderReady))
@@ -275,7 +284,8 @@ class LauncherActivity : ComponentActivity() {
     Storage.persistPermission(this, game.uri)
     val held = RelaunchActivity.heldFrame(this)
     runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
-    prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, store.state(slot).absolutePath, memory))
+    prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, store.state(slot).absolutePath, memory,
+      store.gameKey))
   }
 
   /** The core runs in its own process; this one is done until the next launch. */
@@ -286,16 +296,18 @@ class LauncherActivity : ComponentActivity() {
     launchedExternally: Boolean,
     state: String? = null,
     memory: Int? = null,
+    networkDisc: String? = null,
   ) {
     if (com.rfandango.haku_x.data.LegacyMigration.pending(this)) {
       android.widget.Toast.makeText(this, R.string.migration_recovery_before_game, android.widget.Toast.LENGTH_LONG).show()
       return
     }
     AppPrefs(this).rememberLaunch(uri, relativePath, title)
-    com.rfandango.haku_x.data.LibraryPresentation(this).record(uri.toString())
+    LibraryPresentation(this).record(uri.toString())
     startActivity(Intent(this, NativeCoreActivity::class.java).apply {
       putExtra(NativeCoreActivity.EXTRA_DVD_URI, uri.toString())
       putExtra(EXTRA_LAUNCHED_EXTERNALLY, launchedExternally)
+      networkDisc?.let { putExtra(NativeCoreActivity.EXTRA_NETWORK_DISC, it) }
       if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
       if (memory != null) putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, memory)
       /* a frontend's: the game alone in the app's task (a library left in it
@@ -309,10 +321,12 @@ class LauncherActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    if (!launchPinned() && AppPrefs(this).gamesFolders.any { Storage.hasReadPermission(this, it) }) {
+    if (!launchPinned() && (AppPrefs(this).gamesFolders.any { Storage.hasReadPermission(this, it) } || hasNetworkSources())) {
       launchExternal()
     }
   }
+
+  private fun hasNetworkSources() = runCatching { NetworkFolders(this).list().isNotEmpty() }.getOrDefault(false)
 
   private fun launchPinned(): Boolean {
     if (intent.action != GameShortcuts.ACTION) return false
@@ -323,18 +337,19 @@ class LauncherActivity : ComponentActivity() {
     }
     shortcutJob?.cancel()
     shortcutLaunch = null
+    val askOnLaunch = LibraryPresentation(this).askOnLaunch
     shortcutJob = lifecycleScope.launch {
       val game = chosen.game
       val found = withContext(Dispatchers.IO) {
         val disc = XboxDisc.open(this@LauncherActivity, game.uri) {
           DiscInfo(it.titleName, it.titleId, it.version, it.regions, it.partitionOffset, null)
         }?.takeIf(chosen::matches) ?: return@withContext null
-        val key = GameOverrides.gameKey(disc.titleId, disc.version, game.relativePath)
-        val latest = SaveStateStore(this@LauncherActivity, key, game.uri.toString()).latest()
-        disc to latest
+        val showPrompt = askOnLaunch && SaveStateStore(this@LauncherActivity,
+          GameOverrides.gameKey(disc.titleId, disc.version, game.relativePath), game.uri.toString()).latest() != null
+        disc to showPrompt
       }
       if (found == null) preparationError = getString(R.string.game_pin_shortcut_unavailable)
-      else if (found.second != null) shortcutLaunch = game to found.first
+      else if (found.second) shortcutLaunch = game to found.first
       else startNewGame(game)
     }
     return true
