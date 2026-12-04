@@ -113,12 +113,12 @@ object Logs {
   }
 
   /**
-   * Every session kept and the running one, as hakuX-logs-<now>.zip in the
+   * Every session kept and the running one, as BoxForever-logs-<now>.zip in the
    * folder tree; its name, or null if it couldn't be written.
    */
   fun export(context: Context, tree: Uri): String? {
     val dir = DocumentFile.fromTreeUri(context, tree) ?: return null
-    val name = "hakuX-logs-${fileStamp(System.currentTimeMillis())}"
+    val name = "BoxForever-logs-${fileStamp(System.currentTimeMillis())}"
     val doc = dir.createFile("application/zip", name) ?: return null
     val tmp = File(context.cacheDir, "logs-current.zip")
     try {

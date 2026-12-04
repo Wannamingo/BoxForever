@@ -44,5 +44,9 @@
   </string-array>
   <string-array name="release_314_changes">
     <item>Corrigida uma falha no OutRun 2006 durante os vídeos de abertura ao restaurar a escrita em todos os mapeamentos da página do convidado.</item>
+    <item>As sombras dinâmicas de Splinter Cell foram restauradas e a geometria que desaparecia com o Vulkan do sistema na Mali-G57 foi corrigida.</item>
+    <item>Novo efeito VHS ajustável e importação beta de predefinições Slang de arquivos ZIP ou pastas em Tela e imagem → Shaders.</item>
+    <item>Alterar ordem agora rola com as outras ações do menu de pausa e pode ser movido como qualquer outro item.</item>
+    <item>Os registros exportados agora usam o nome BoxForever-logs.</item>
   </string-array>
 </resources>
