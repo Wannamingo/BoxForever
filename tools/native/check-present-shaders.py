@@ -29,9 +29,11 @@ def extract_strings(source):
 
 def check(glslc, output):
     repo = Path(__file__).resolve().parents[2]
-    strings = extract_strings((repo / 'hw/xbox/hle/vk/swapchain.c').read_text(encoding='utf-8'))
+    renderer = repo / 'hw/xbox/hle/vk'
+    strings = extract_strings((renderer / 'swapchain.c').read_text(encoding='utf-8'))
+    strings.update(extract_strings((renderer / 'post_shaders.h').read_text(encoding='utf-8')))
     shaders = {'present.vert': strings['k_vs']}
-    for name in ['bilinear', 'area', 'sgsr', 'fxaa']:
+    for name in ['bilinear', 'area', 'sgsr', 'fxaa', 'crt', 'ntsc', 'temporal', 'vhs']:
         shaders[name + '.frag'] = strings['k_fs_head'] + strings['k_fs_' + name]
     output.mkdir(parents=True, exist_ok=True)
     for name, shader in shaders.items():

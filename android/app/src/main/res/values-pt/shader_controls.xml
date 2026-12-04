@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="shader_vhs">Fita VHS</string>
+  <string name="shader_vhs_desc">Efeito de fita com vazamento de cor, tremulação de linhas e ruído.</string>
+  <string name="shader_vhs_color_bleed">Vazamento de cor</string>
+  <string name="shader_vhs_line_jitter">Tremulação das linhas</string>
+  <string name="shader_vhs_tape_noise">Ruído da fita</string>
   <string name="shader_controls_desc">Os efeitos de exibição. Máscara, linhas de varredura, brilho, desfoque e curvatura aplicam-se às predefinições de CRT. O tamanho da máscara usa pixels de tela e permanece estável ao renderizar as alterações de resolução.</string>
   <string name="shader_mask_type">Padrão de máscara</string>
   <string name="shader_mask_size">Tamanho da máscara</string>

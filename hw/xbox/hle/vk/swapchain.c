@@ -45,7 +45,9 @@
 #define PS_RAMP 1024            /* a frame's share of the ramp buffer (768 used) */
 #define PS_PUSH_BYTES (24 * sizeof(float))
 
-enum { P_BILINEAR, P_AREA, P_SGSR, P_CRT, P_NTSC, P_TEMPORAL, P_RCAS, P_FXAA, P_EASU, P_COUNT };
+/* Window pipelines precede the fixed-format FXAA and EASU intermediate passes. */
+enum { P_BILINEAR, P_AREA, P_SGSR, P_CRT, P_NTSC, P_TEMPORAL, P_VHS, P_RCAS, P_FXAA, P_EASU, P_COUNT };
+enum { POST_NTSC = 3, POST_TEMPORAL, POST_VHS };
 
 typedef struct PsFrame {
     VkCommandPool pool;
@@ -125,9 +127,11 @@ static int g_shader_status = HLE_SHADER_PENDING;
 static int g_shader_last_presentation = HLE_SHADER_PENDING; /* presenter thread only */
 void hle_present_set_shader_controls(const int values[8])
 {
-    static const int low[8]={0,0,1,0,0,0,0,0}, high[8]={4,5,8,100,80,30,100,30};
+    static const int low[8] = {0, 0, 1, 0, 0, 0, 0, 0};
     int v[8];
-    for(unsigned i=0;i<8;i++)v[i]=MAX(low[i],MIN(values[i],high[i]));
+    v[0] = MAX(0, MIN(values[0], POST_VHS));
+    const int high[8] = {POST_VHS, 5, 8, 100, v[0] == POST_VHS ? 100 : 80, 30, 100, 30};
+    for (unsigned i = 1; i < 8; i++) v[i] = MAX(low[i], MIN(values[i], high[i]));
     pthread_mutex_lock(&g_shader_lock);
     if(memcmp(v,g_shader_pending,sizeof(v))) {
         memcpy(g_shader_pending,v,sizeof(v));g_shader_pending_gen++;
@@ -139,7 +143,13 @@ void hle_present_set_shader(int mode)
 {
     int v[8]={mode,1,1,14,24,0,0,0};
     if(mode==2){v[3]=18;v[4]=30;v[5]=12;v[7]=6;}
-    if(mode==4)v[7]=3;
+    if (mode == POST_TEMPORAL) v[7] = 3;
+    if (mode == POST_VHS) {
+        v[1] = 0;
+        v[3] = 55; /* color bleed */
+        v[4] = 35; /* line jitter */
+        v[6] = 25; /* tape noise */
+    }
     hle_present_set_shader_controls(v);
 }
 void hle_present_prepare_shader(void)
@@ -696,7 +706,11 @@ static bool init(void)
     hle_log("hakuX-hle-back", "present: completion via %s",
             g_hvk.caps.timeline ? "timeline semaphore" : "Vulkan fences");
     g_ps.vs = module(HLE_SHADER_VERTEX, k_vs, "");
-    static const char *const body[P_COUNT] = { k_fs_bilinear, k_fs_area, k_fs_sgsr, k_fs_crt, k_fs_ntsc, k_fs_temporal, k_fs_rcas, k_fs_fxaa, k_fs_easu };
+    static const char *const body[P_COUNT] = {
+        [P_BILINEAR] = k_fs_bilinear, [P_AREA] = k_fs_area, [P_SGSR] = k_fs_sgsr,
+        [P_CRT] = k_fs_crt, [P_NTSC] = k_fs_ntsc, [P_TEMPORAL] = k_fs_temporal, [P_VHS] = k_fs_vhs,
+        [P_RCAS] = k_fs_rcas, [P_FXAA] = k_fs_fxaa, [P_EASU] = k_fs_easu,
+    };
     for (unsigned i = 0; i < P_COUNT; i++) {
         g_ps.fs[i] = module(HLE_SHADER_FRAGMENT, k_fs_head, body[i]);
     }
@@ -1326,12 +1340,13 @@ static void log_path(unsigned p, bool fxaa, uint32_t vw, uint32_t vh)
             p == P_AREA ? "averaged down" : p == P_RCAS ? "scaled up by FSR1" : p == P_SGSR ? "scaled up by SGSR" : "bilinear");
 }
 
-static const float shader_presets[5][12] = {
+static const float shader_presets[POST_VHS + 1][12] = {
     {0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f},
     {1.00000000f, 0.24000000f, 0.14000000f, 0.00000000f, 0.00000000f, 1.04000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f},
     {1.00000000f, 0.30000000f, 0.18000000f, 0.06000000f, 0.12000000f, 1.05000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f},
     {0.65000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 1.00000000f, 0.40000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f, 0.00000000f},
     {1.00000000f, 0.24000000f, 0.14000000f, 0.03000000f, 0.00000000f, 1.04000000f, 0.00000000f, 0.00000000f, 0.03500000f, 8.00000000f, 0.12000000f, 12.00000000f},
+    [POST_VHS] = {1},
 };
 _Static_assert(768 + 24 * sizeof(float) <= PS_RAMP, "shader controls must fit per-frame UBO");
 static void shader_controls(const PsFrame *frame, int mode, float width, float height)
@@ -1342,12 +1357,13 @@ static void shader_controls(const PsFrame *frame, int mode, float width, float h
     float data[24] = {g_ps.f.w, g_ps.f.h, g_ps.f.signal_w, g_ps.f.signal_h,
                       width, height, (float)((now-origin)/1e9), (float)(g_ps.submitted % 65536)};
     memcpy(data + 8, shader_presets[mode], 12 * sizeof(float));
-    data[9]=g_shader_applied[4]/100.0f;   /* scanlines */
-    data[10]=g_shader_applied[3]/100.0f;  /* mask strength */
+    data[9]=g_shader_applied[4]/100.0f;   /* scanlines or VHS line jitter */
+    data[10]=g_shader_applied[3]/100.0f;  /* mask strength or VHS color bleed */
     data[11]=g_shader_applied[7]/100.0f;  /* curvature */
     data[12]=g_shader_applied[5]/100.0f;  /* glow */
     data[20]=g_shader_applied[1];data[21]=g_shader_applied[2];
-    data[22]=g_shader_applied[6]/100.0f;  /* source blur */
+    data[22]=g_shader_applied[6]/100.0f;  /* source blur or VHS tape noise */
+    if (mode == POST_VHS) data[7] = (float)(g_ps.serial % 65536); /* advances with game frames */
     memcpy(g_ps.ubo_map + (size_t)(frame-g_ps.fr)*PS_RAMP + 768, data, sizeof(data));
     static int last = -1;
     static uint64_t dimensions;
@@ -1380,6 +1396,8 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
 {
     g_ps.shown = false;
     const int shader = hle_present_shader_mode();
+    const unsigned effect = shader == POST_VHS ? P_VHS : shader == POST_NTSC ? P_NTSC :
+                            shader == POST_TEMPORAL ? P_TEMPORAL : P_CRT;
     PsFrame *f = &g_ps.fr[g_ps.cur];
     const uint32_t ww = g_ps.wsize.width, wh = g_ps.wsize.height, iw = g_ps.ext.width, ih = g_ps.ext.height;
     uint8_t rgb[3][256];
@@ -1495,7 +1513,6 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
             pc[6] = (float)g_ps.f.w;
             pc[7] = (float)g_ps.f.h;
         }
-        const unsigned effect = shader == 3 ? P_NTSC : shader == 4 ? P_TEMPORAL : P_CRT;
         if (shader && g_ps.pipe[effect]) {
             p = effect;
             shader_controls(f, shader, vw, vh);
@@ -1560,7 +1577,6 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
         hle_disp_use_end();
     }
     if (r == VK_SUCCESS) {
-        const unsigned effect = shader == 3 ? P_NTSC : shader == 4 ? P_TEMPORAL : P_CRT;
         const bool fallback = shader && !g_ps.pipe[effect];
         if (cpu_wait) {
             g_ps.pending = (HlePendingPresent){value, key, g_shader_applied_gen, fallback};

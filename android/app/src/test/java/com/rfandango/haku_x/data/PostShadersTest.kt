@@ -11,6 +11,7 @@ class PostShadersTest {
     assertArrayEquals(intArrayOf(1, 1, 1, 14, 24, 0, 0, 0), PostShaders.controls(options(1)))
     assertArrayEquals(intArrayOf(2, 1, 1, 18, 30, 12, 0, 6), PostShaders.controls(options(2)))
     assertArrayEquals(intArrayOf(4, 1, 1, 14, 24, 0, 0, 3), PostShaders.controls(options(4)))
+    assertArrayEquals(intArrayOf(5, 0, 1, 55, 35, 0, 25, 0), PostShaders.controls(options(PostShaders.VHS)))
     assertEquals("postshader=2,1,1,18,30,12,0,6", PostShaders.argument(options(2)))
   }
 
@@ -40,7 +41,7 @@ class PostShadersTest {
   @Test fun malformedValuesAreBoundedAndSentinelsNeverReachNative() {
     val raw = PostShaders.fields.associateWith { Int.MAX_VALUE } + (ExperienceSetting.POST_SHADER to 4)
     assertArrayEquals(intArrayOf(4, 5, 8, 100, 80, 30, 100, 30), PostShaders.controls(ExperienceOptions(raw)))
-    for (mode in 0..4) {
+    for (mode in PostShaders.modes) {
       val controls = PostShaders.controls(options(mode))
       assertEquals(8, controls.size)
       assertTrue(controls.all { it >= 0 })
@@ -48,6 +49,20 @@ class PostShadersTest {
     assertTrue(ExperienceSetting.POST_MASK.accepts(-1))
     assertFalse(ExperienceSetting.POST_MASK.accepts(-2))
     assertFalse(ExperienceSetting.POST_MASK_SIZE.accepts(9))
+  }
+
+  @Test fun vhsControlsAreIndependentOfCrtAndCanBeResetSeparately() {
+    val base = options(PostShaders.VHS, ExperienceSetting.POST_BLUR to 90,
+      ExperienceSetting.VHS_COLOR_BLEED to 0, ExperienceSetting.VHS_LINE_JITTER to 100,
+      ExperienceSetting.VHS_TAPE_NOISE to 40)
+    val draft = PostShaderDraft(base, ExperienceOptions())
+    assertEquals(PostShaders.vhsFields, PostShaders.parameters(PostShaders.VHS))
+    assertArrayEquals(intArrayOf(5, 0, 1, 0, 100, 0, 40, 0), PostShaders.controls(base))
+    draft.preset()
+    assertArrayEquals(PostShaders.controls(options(PostShaders.VHS)), PostShaders.controls(draft.options()))
+    assertEquals(90, draft.options()[ExperienceSetting.POST_BLUR])
+    draft.set(ExperienceSetting.POST_SHADER, 2)
+    assertArrayEquals(intArrayOf(2, 1, 1, 18, 30, 12, 90, 6), PostShaders.controls(draft.options()))
   }
 
   @Test fun draftChangesAreDeferredAndCanRestorePresetOrGlobalValues() {

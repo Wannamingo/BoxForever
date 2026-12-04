@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="shader_vhs">VHS tape</string>
+  <string name="shader_vhs_desc">VHS adds color bleed, line jitter and tape noise. Set each control to zero for a clean image.</string>
+  <string name="shader_vhs_color_bleed">Color bleed</string>
+  <string name="shader_vhs_line_jitter">Line jitter</string>
+  <string name="shader_vhs_tape_noise">Tape noise</string>
   <string name="shader_controls_desc">Display effects. Mask, scanlines, glow, blur and curvature apply to CRT presets. Mask size uses screen pixels and stays stable when rendering resolution changes. Choosing Off keeps your adjustments.</string>
   <string name="shader_mask_type">Mask pattern</string>
   <string name="shader_mask_size">Mask size</string>

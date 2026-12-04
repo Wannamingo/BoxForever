@@ -37,8 +37,10 @@ internal fun ColumnScope.PostShaderSettingsSection(gameKey: String?) {
   }
   SettingsGroup(true) {
     Section(stringResource(R.string.shader_title))
-    Hint(stringResource(R.string.shader_controls_desc))
-    for (field in PostShaders.allFields) {
+    val mode = options[ExperienceSetting.POST_SHADER]
+    val hint = if (mode == PostShaders.VHS) R.string.shader_vhs_desc else R.string.shader_controls_desc
+    Hint(stringResource(hint))
+    for (field in PostShaders.visibleFields(mode)) {
       val raw = options[field]
       val inherited = gameKey != null && field !in own
       val note = listOfNotNull(
@@ -70,13 +72,13 @@ internal fun ColumnScope.PostShaderSettingsSection(gameKey: String?) {
         }
       }
     }
-    TextButton(onClick = { update(PostShaders.fields.associateWith { it.default }) }) {
+    TextButton(onClick = { update(PostShaders.parameters(mode).associateWith { it.default }) }) {
       Text(stringResource(R.string.shader_reset_parameters))
     }
   }
   choosing?.let { field ->
     val values = when (field) {
-      ExperienceSetting.POST_SHADER -> (0..4).toList()
+      ExperienceSetting.POST_SHADER -> PostShaders.modes
       ExperienceSetting.POST_MASK -> (-1..5).toList()
       else -> (0..8).toList()
     }

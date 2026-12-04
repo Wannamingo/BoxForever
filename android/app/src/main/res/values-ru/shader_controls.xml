@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="shader_vhs">Видеокассета VHS</string>
+  <string name="shader_vhs_desc">Эффект видеокассеты с цветовыми шлейфами, дрожанием строк и шумом ленты.</string>
+  <string name="shader_vhs_color_bleed">Цветовые шлейфы</string>
+  <string name="shader_vhs_line_jitter">Дрожание строк</string>
+  <string name="shader_vhs_tape_noise">Шум ленты</string>
   <string name="shader_controls_desc">Эффекты изображения. Маска, строки, свечение, размытие и выпуклость действуют в ЭЛТ-пресетах. Размер маски задан в пикселях экрана и остаётся стабильным при смене разрешения рендеринга. Отключение шейдера сохраняет регулировки.</string>
   <string name="shader_mask_type">Тип маски</string>
   <string name="shader_mask_size">Размер маски</string>

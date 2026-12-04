@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="shader_vhs">Cinta VHS</string>
+  <string name="shader_vhs_desc">Efecto de cinta con arrastre de color, temblor de líneas y ruido.</string>
+  <string name="shader_vhs_color_bleed">Arrastre de color</string>
+  <string name="shader_vhs_line_jitter">Temblor de líneas</string>
+  <string name="shader_vhs_tape_noise">Ruido de cinta</string>
   <string name="shader_controls_desc">Máscara, líneas de escaneo, brillo, desenfoque y curvatura se aplican a los preajustes CRT. El tamaño de la máscara utiliza píxeles de pantalla y se mantiene estable cuando cambia la resolución de renderización.</string>
   <string name="shader_mask_type">Patrón de máscara</string>
   <string name="shader_mask_size">Tamaño de la máscara</string>

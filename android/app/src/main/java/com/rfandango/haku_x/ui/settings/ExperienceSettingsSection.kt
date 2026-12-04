@@ -33,7 +33,8 @@ internal fun experienceLabel(field: ExperienceSetting): Int = when (field) {
   ExperienceSetting.POST_SHADER -> R.string.shader_title
   ExperienceSetting.POST_MASK, ExperienceSetting.POST_MASK_SIZE, ExperienceSetting.POST_MASK_STRENGTH,
   ExperienceSetting.POST_SCANLINES, ExperienceSetting.POST_GLOW, ExperienceSetting.POST_BLUR,
-  ExperienceSetting.POST_CURVATURE -> PostShaders.title(field)
+  ExperienceSetting.POST_CURVATURE, ExperienceSetting.VHS_COLOR_BLEED, ExperienceSetting.VHS_LINE_JITTER,
+  ExperienceSetting.VHS_TAPE_NOISE -> PostShaders.title(field)
   ExperienceSetting.MOVIE_ASPECT -> R.string.renderer_movie_aspect
   ExperienceSetting.HUD_REFERENCE_FPS -> R.string.hud_reference_title
   ExperienceSetting.VOLUME -> R.string.exp_volume
@@ -66,7 +67,7 @@ internal fun experienceCategory(field: ExperienceSetting) = when (field) {
 // The library always offers launch choices. Keep the old preference readable in profiles only.
 internal val ExperienceIndex = ExperienceSetting.entries.filter { it != ExperienceSetting.OFFER_RESUME }.map {
   SettingsEntry(experienceLabel(it), experienceCategory(it), it.key.replace('_', ' ') +
-    if (it in PostShaders.allFields) " shader mask crt lcd oled pixels scanline glow blur curvature шейдер маска пиксели строки свечение размытие выпуклость" else "")
+    if (it in PostShaders.allFields) " shader mask crt vhs tape lcd oled pixels scanline glow blur curvature шейдер маска кассета видеокассета пиксели строки свечение размытие выпуклость" else "")
 } + listOf(SettingsEntry(R.string.exp_hotkeys, SettingsCategory.CONTROLS, "hotkey shortcut screenshot quick save сочетания снимок быстрое сохранение"),
   SettingsEntry(R.string.exp_profiles, SettingsCategory.APP, "profile export import copy профиль экспорт импорт копировать"),
   SettingsEntry(R.string.exp_key_loupe, SettingsCategory.CONTROLS, "loupe zoom magnifier лупа увеличение кнопка",
@@ -166,7 +167,7 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
     else if(field==ExperienceSetting.DYNAMIC_MAX) RenderScale.dynamicChoices.filter {
       RenderScale.dynamicSteps(it) >= RenderScale.dynamicSteps(effective[ExperienceSetting.DYNAMIC_MIN])
     }
-    else if(field==ExperienceSetting.POST_SHADER) (0..4).toList()
+    else if(field==ExperienceSetting.POST_SHADER) PostShaders.modes
     else if(field==ExperienceSetting.MOVIE_ASPECT) listOf(0,1,2,3)
     else if(field==ExperienceSetting.HUD_REFERENCE_FPS) EmulationSpeed.referenceRates
     else if(field==ExperienceSetting.ANISOTROPY) capabilities?.anisotropyChoices?:listOf(0)

@@ -24,6 +24,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -33,6 +34,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.RelativeLayout
 import android.widget.TextView
@@ -58,6 +60,7 @@ import com.rfandango.haku_x.data.ModChoices
 import com.rfandango.haku_x.data.ModRun
 import com.rfandango.haku_x.data.Network
 import com.rfandango.haku_x.data.PlayerSlot
+import com.rfandango.haku_x.data.PostShaders
 import com.rfandango.haku_x.data.ProblemReport
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
@@ -1701,16 +1704,25 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       else -> R.string.shader_runtime_pending
     }
     val panel = com.rfandango.haku_x.ui.settings.PostShaderPanel(
-      this, store.effective(game), store.effective(), getString(status),
+      this, store.effective(game), store.effective(), getString(status), ::nativeSetPostShaderControls,
     )
-    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.shader_title)
+    val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.shader_title)
       .setView(panel.view)
       .setPositiveButton(R.string.shader_apply) { _, _ ->
-        runCatching {
-          store.setAll(panel.changes, game)
-          nativeSetPostShaderControls(com.rfandango.haku_x.data.PostShaders.controls(store.effective(game)))
-        }.onFailure { android.widget.Toast.makeText(this, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show() }
-      }.setNegativeButton(android.R.string.cancel, null))
+        runCatching { store.setAll(panel.changes, game) }
+          .onFailure { Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
+      }.setNegativeButton(android.R.string.cancel, null)) {
+      nativeSetPostShaderControls(PostShaders.controls(store.effective(game)))
+    }
+    dialog.window?.apply {
+      clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+      if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+        val metrics = resources.displayMetrics
+        val width = minOf((360 * metrics.density).toInt(), metrics.widthPixels * 2 / 5)
+        setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
+        setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+      }
+    }
   }
 
   private fun confirmRestartGame() {

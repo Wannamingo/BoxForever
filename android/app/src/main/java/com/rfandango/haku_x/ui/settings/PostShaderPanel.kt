@@ -12,6 +12,7 @@ class PostShaderPanel(
   base: ExperienceOptions,
   global: ExperienceOptions,
   private val runtimeStatus: String,
+  private val preview: (IntArray) -> Unit,
 ) {
   private val draft = PostShaderDraft(base, global)
   private val body = LinearLayout(context).apply {
@@ -26,22 +27,30 @@ class PostShaderPanel(
   private fun text(value: String) = TextView(context).apply {
     text = value; textSize = 16f; setPadding(0, dp(8), 0, dp(4))
   }
+  private fun showDraft() = preview(PostShaders.controls(draft.options()))
+
   private fun refresh() {
     val scroll = view.scrollY
     body.removeAllViews()
     body.addView(text(runtimeStatus))
-    body.addView(text(context.getString(R.string.shader_controls_desc)))
-    choice(ExperienceSetting.POST_SHADER, (0..4).toList())
-    choice(ExperienceSetting.POST_MASK, (-1..5).toList())
-    choice(ExperienceSetting.POST_MASK_SIZE, (0..8).toList())
-    for (field in PostShaders.fields.drop(2)) slider(field)
+    val mode = draft.options()[ExperienceSetting.POST_SHADER]
+    val hint = if (mode == PostShaders.VHS) R.string.shader_vhs_desc else R.string.shader_controls_desc
+    body.addView(text(context.getString(hint)))
+    choice(ExperienceSetting.POST_SHADER, PostShaders.modes)
+    for (field in PostShaders.parameters(mode)) {
+      when (field) {
+        ExperienceSetting.POST_MASK -> choice(field, (-1..5).toList())
+        ExperienceSetting.POST_MASK_SIZE -> choice(field, (0..8).toList())
+        else -> slider(field)
+      }
+    }
     body.addView(Button(context).apply {
       setText(R.string.shader_reset_parameters)
-      setOnClickListener { draft.preset(); refresh() }
+      setOnClickListener { draft.preset(); showDraft(); refresh() }
     })
     body.addView(Button(context).apply {
       setText(R.string.shader_use_global)
-      setOnClickListener { draft.inherit(); refresh() }
+      setOnClickListener { draft.inherit(); showDraft(); refresh() }
     })
     view.post { view.scrollTo(0, scroll) }
   }
@@ -62,7 +71,11 @@ class PostShaderPanel(
       onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
         override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-          if (values[position] != draft.options()[field]) { draft.set(field, values[position]); refresh() }
+          if (values[position] != draft.options()[field]) {
+            draft.set(field, values[position])
+            showDraft()
+            refresh()
+          }
         }
       }
     })
@@ -84,7 +97,11 @@ class PostShaderPanel(
         override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
         override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-          if (fromUser) { draft.set(field, progress); title.text = description() }
+          if (fromUser) {
+            draft.set(field, progress)
+            title.text = description()
+            showDraft()
+          }
         }
       })
     })
