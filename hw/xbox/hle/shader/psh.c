@@ -350,7 +350,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             "void main() {\n"
             "  vec4 v0 = vDiffuse, v1 = vSpecular;\n"
             "  vec4 vTex3 = %s;\n", interp, interp, k->wbuf ? HLE_WBUF_IN_GLSL : "",
-        (k->fbfetch & ~HLE_FB_ZEQ) || k->sblend ?
+        (k->fbfetch & ~HLE_FB_ZEQ) || (k->sblend && !k->sblend_copy) ?
             "layout(input_attachment_index = 0, set = 2, binding = 0) "
             "uniform subpassInput uFb;\n" : "",
         k->fbfetch & HLE_FB_ZEQ ? HLE_ZEQ_DECL_GLSL : "",
@@ -571,11 +571,12 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
                       k->debug == 24 ? "sampc(2u, vec3(0.3, 0.5, 0.8))" : "outc";
     put(&b, "  oColor = %s;\n%s", dbg, k->out_bgra ? "  oColor = oColor.bgra;\n" : "");
     if (k->sblend) {
-        put(&b, "  { ivec4 sv = ivec4(floor(clamp(%s, 0.0, 1.0) * 255.0 + 0.5));\n"
-        "    ivec4 dv = ivec4(floor(clamp(subpassLoad(uFb), 0.0, 1.0) * 255.0 + 0.5));\n"
-        "    sv -= 256 * (sv >> 7); dv -= 256 * (dv >> 7);\n"
-        "    ivec4 r = clamp(dv %s sv, ivec4(-128), ivec4(127));\n"
-        "    oColor = vec4(r & 255) / 255.0; }\n", "oColor", k->sblend == 1 ? "+" : "-");
+        if (k->sblend_copy) {
+            put(&b, HLE_SIGNED_BLEND_COPY_GLSL, k->sblend_copy);
+        } else {
+            put(&b, "  vec4 blendDst = subpassLoad(uFb);\n");
+        }
+        put(&b, HLE_SIGNED_BLEND_GLSL, k->sblend == 1 ? "+" : "-");
     }
     put(&b, "%s}\n", k->wbuf ? HLE_WBUF_STORE_GLSL : "");
     if (unsupported) {

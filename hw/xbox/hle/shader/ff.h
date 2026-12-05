@@ -149,6 +149,7 @@ typedef struct HleFfPsKey {
                                          its pixel as the earlier draws left it (uFb),
                                          as the NV2A's texture unit reads the memory
                                          the draw renders */
+    uint16_t sblend_copy;             /* sampled image slot, or 0 for an input attachment */
 } HleFfPsKey;
 
 /* Push constants (std430 layout, <= 256 bytes: 256 used); HLE_PUSH_GLSL
@@ -270,6 +271,15 @@ static inline const char *hle_push_glsl(void)
 #define HLE_IA_DEPTH 7
 #define HLE_ZEQ_DECL_GLSL \
     "layout(input_attachment_index = 7, set = 2, binding = 1) uniform subpassInput uZ;\n"
+
+#define HLE_SIGNED_BLEND_COPY_GLSL \
+    "  vec4 blendDst = texelFetch(sampler2D(uTex2D[%u], uSmp[0]), ivec2(gl_FragCoord.xy), 0);\n"
+#define HLE_SIGNED_BLEND_GLSL \
+    "  { ivec4 sv = ivec4(floor(clamp(oColor, 0.0, 1.0) * 255.0 + 0.5));\n" \
+    "    ivec4 dv = ivec4(floor(clamp(blendDst, 0.0, 1.0) * 255.0 + 0.5));\n" \
+    "    sv -= 256 * (sv >> 7); dv -= 256 * (dv >> 7);\n" \
+    "    ivec4 r = clamp(dv %s sv, ivec4(-128), ivec4(127));\n" \
+    "    oColor = vec4(r & 255) / 255.0; }\n"
 /* after the alpha test (the derivatives' neighbours are still running) */
 #define HLE_ZEQ_TEST_GLSL(fb) \
     (((fb) & HLE_FB_ZEQ16) ? \

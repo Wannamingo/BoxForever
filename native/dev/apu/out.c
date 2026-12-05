@@ -11,6 +11,7 @@
  * stream again (reopen_thread).
  */
 #include "native/dev/apu/apu_int.h"
+#include "native/dev/dev.h"
 #include "native/kernel/kernel.h"
 
 #include <aaudio/AAudio.h>
@@ -107,6 +108,41 @@ static struct {
 } g_out = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
 static uint64_t g_short_device_callbacks, g_missing_device_frames;
+static bool g_rewind_buffer, g_rewind_capture;
+
+void nc_audio_set_rewind_buffer(bool enabled)
+{
+    __atomic_store_n(&g_rewind_buffer, enabled, __ATOMIC_RELEASE);
+}
+
+bool apu_out_rewind_buffered(void)
+{
+    return __atomic_load_n(&g_rewind_buffer, __ATOMIC_ACQUIRE);
+}
+
+int apu_out_rewind_reserve(unsigned speed)
+{
+    const int milliseconds = speed == 200 ? 112 : 96;
+    return milliseconds * (OUT_RATE / 1000) * OUT_FRAME_BYTES * speed / 100;
+}
+
+bool nc_audio_rewind_ready(void)
+{
+    if (!apu_out_rewind_buffered() || !g_out.cap) return true;
+    /* A pending R1 press can double consumption before the ring has reached
+     * the new watermark. Give the producer time to build that reserve. */
+    const unsigned running = nc_ke_speed();
+    const unsigned requested = nc_ke_requested_speed();
+    const unsigned speed = MAX(running, requested);
+    const int slack = 16 * (OUT_RATE / 1000) * OUT_FRAME_BYTES * speed / 100;
+    const int minimum = MIN(apu_out_rewind_reserve(speed) - slack, (int)g_out.cap - 2 * REPLAY_BYTES);
+    return apu_out_queued() >= minimum;
+}
+
+void nc_audio_rewind_capture(bool active)
+{
+    __atomic_store_n(&g_rewind_capture, active, __ATOMIC_RELEASE);
+}
 
 void nc_audio_report_gaps(uint64_t *callbacks, uint64_t *frames)
 {
@@ -172,12 +208,11 @@ void apu_out_stats(uint32_t *callbacks, uint32_t *short_callbacks)
 
 /* One callback's worth: what the ring has, the rest silence (a short
  * callback). It never waits: the callback runs on the device's real-time
- * thread, and the frame thread keeps one to three callbacks queued (apu.c's
- * watermarks). Paused (nc_pause_set), silence, the ring kept: the frame
- * thread stops at its high watermark. */
+ * thread. A rewind snapshot drains the queued samples while the APU is
+ * quiesced. An ordinary pause keeps the ring untouched. */
 static int fill(uint8_t *stream, int bytes)
 {
-    if (nc_paused()) {
+    if (nc_paused() && !__atomic_load_n(&g_rewind_capture, __ATOMIC_ACQUIRE)) {
         memset(stream, 0, (size_t)bytes);
         return -1;
     }

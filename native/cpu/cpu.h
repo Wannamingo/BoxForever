@@ -148,6 +148,11 @@ uint64_t nc_cpu_host_cycles(void);
  * left out), and setting it (a savestate's: the count goes on from there). */
 uint64_t nc_cpu_guest_cycles(NcCpu *cpu);
 void nc_cpu_guest_cycles_set(NcCpu *cpu, uint64_t ticks);
+/* Titles that time simulation with RDTSC can read the emulated clock,
+ * anchored to the same counter units already stored in existing states. */
+void nc_cpu_clock_anchor(NcCpu *cpu, uint64_t guest_ns, uint64_t ticks);
+uint64_t nc_cpu_clock_cycles(NcCpu *cpu, uint64_t guest_ns);
+uint64_t nc_cpu_clock_tsc(NcCpu *cpu, uint64_t guest_ns);
 /* Whether a thread selected x87 single precision (nc_cpu_x87_single_check),
  * and selecting it again in a new run (a savestate's). */
 bool nc_cpu_x87_single(NcCpu *cpu);

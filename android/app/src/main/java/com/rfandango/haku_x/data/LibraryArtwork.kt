@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -17,6 +19,7 @@ internal object LibraryArtwork {
   private const val THUMBNAIL_SIZE = 512
   private const val CACHE_COUNT = 192
   private val coverFiles = listOf("cover_front_thumbnail.jpg", "cover_front.jpg")
+  private val cacheLocks = Array(16) { Mutex() }
   @OptIn(ExperimentalCoroutinesApi::class)
   private val worker = Dispatchers.IO.limitedParallelism(2)
 
@@ -28,42 +31,75 @@ internal object LibraryArtwork {
     return String.format(Locale.ROOT, "%c%c/%03d", first, second, titleId and 0xffffL)
   }
 
-  suspend fun load(cacheRoot: File, titleId: Long): Bitmap? {
-    val path = catalogDirectory(titleId) ?: return null
+  // The pinned catalog has artwork for the PAL edition of Dead or Alive 3.
+  internal fun artworkTitleId(titleId: Long): Long = when (titleId) {
+    0x54430001L -> 0x4d53002dL
+    else -> titleId
+  }
+
+  internal fun missingMarker(directory: File, titleId: Long): File {
+    val artworkId = artworkTitleId(titleId)
+    val suffix = if (artworkId == titleId) "" else "-${artworkId.toString(16)}"
+    return File(directory, "${titleId.toString(16)}$suffix.missing")
+  }
+
+  suspend fun retry(cacheRoot: File, titleId: Long): Boolean {
+    val bitmap = load(cacheRoot, titleId, force = true) ?: return false
+    bitmap.recycle()
+    return true
+  }
+
+  suspend fun load(cacheRoot: File, titleId: Long): Bitmap? = load(cacheRoot, titleId, force = false)
+
+  private suspend fun load(cacheRoot: File, titleId: Long, force: Boolean): Bitmap? {
+    val artworkId = artworkTitleId(titleId)
+    val path = catalogDirectory(artworkId) ?: return null
     return withContext(worker) {
-      runCatching {
-        val directory = File(cacheRoot, "cover-art-v1").apply { mkdirs() }
-        val id = titleId.toString(16)
-        val cached = File(directory, "$id.jpg")
-        if (cached.isFile) {
-          BitmapFactory.decodeFile(cached.path)?.let {
-            cached.setLastModified(System.currentTimeMillis())
-            return@runCatching it
+      cacheLocks[titleId.hashCode() and (cacheLocks.size - 1)].withLock {
+        runCatching {
+          val directory = File(cacheRoot, "cover-art-v1").apply { mkdirs() }
+          val id = titleId.toString(16)
+          val cached = File(directory, "$id.jpg")
+          if (!force && cached.isFile) {
+            BitmapFactory.decodeFile(cached.path)?.let {
+              cached.setLastModified(System.currentTimeMillis())
+              return@runCatching it
+            }
           }
-        }
-        val missing = File(directory, "$id.missing")
-        if (missing.isFile) return@runCatching null
-        for (file in coverFiles) {
-          val connection = URL("$CATALOG/$path/$file").openConnection() as HttpURLConnection
-          connection.connectTimeout = 4000
-          connection.readTimeout = 5000
-          connection.instanceFollowRedirects = false
-          try {
-            val status = connection.responseCode
-            if (status == HttpURLConnection.HTTP_NOT_FOUND) continue
-            if (status != HttpURLConnection.HTTP_OK) return@runCatching null
-            if (!connection.contentType.orEmpty().startsWith("image/jpeg")) continue
-            val bitmap = downloadThumbnail(connection, cached) ?: continue
+          val oldMissing = File(directory, "$id.missing")
+          val missing = missingMarker(directory, titleId)
+          if (force) missing.delete()
+          if (missing.isFile && !force) return@runCatching null
+          var notFound = 0
+          for (file in coverFiles) {
+            val connection = URL("$CATALOG/$path/$file").openConnection() as HttpURLConnection
+            connection.connectTimeout = 4000
+            connection.readTimeout = 5000
+            connection.instanceFollowRedirects = false
+            try {
+              val status = connection.responseCode
+              if (status == HttpURLConnection.HTTP_NOT_FOUND) {
+                notFound++
+                continue
+              }
+              if (status != HttpURLConnection.HTTP_OK) return@runCatching null
+              if (!connection.contentType.orEmpty().startsWith("image/jpeg")) continue
+              val bitmap = downloadThumbnail(connection, cached) ?: continue
+              missing.delete()
+              if (oldMissing != missing) oldMissing.delete()
+              trim(directory)
+              return@runCatching bitmap
+            } finally {
+              connection.disconnect()
+            }
+          }
+          if (notFound == coverFiles.size) {
+            missing.createNewFile()
             trim(directory)
-            return@runCatching bitmap
-          } finally {
-            connection.disconnect()
           }
-        }
-        missing.createNewFile()
-        trim(directory)
-        null
-      }.getOrNull()
+          null
+        }.getOrNull()
+      }
     }
   }
 
@@ -84,8 +120,13 @@ internal object LibraryArtwork {
         }
       }
       val bitmap = decodeThumbnail(encoded) ?: return null
-      encoded.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it)) }
-      encoded.renameTo(cached)
+      try {
+        encoded.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it)) }
+        check(encoded.renameTo(cached))
+      } catch (e: Exception) {
+        bitmap.recycle()
+        throw e
+      }
       return bitmap
     } finally {
       encoded.delete()

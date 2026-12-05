@@ -86,6 +86,7 @@ typedef struct HlePshKey {
                                            v1 (a shader without one) */
     uint8_t sblend;                     /* the NV2A's signed blend equations (ff.h
                                            HleFfPsKey.sblend) */
+    uint16_t sblend_copy;               /* sampled image slot, or 0 for an input attachment */
 } HlePshKey;
 
 /* Key from the render-state array (rs[0..56] = the pixel-shader block). */

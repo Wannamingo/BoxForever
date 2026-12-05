@@ -13,7 +13,6 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import androidx.annotation.RequiresApi
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingBindings
@@ -73,7 +72,7 @@ class OnScreenController @JvmOverloads constructor(
     fun onStickReleased(stick: Stick)
   }
 
-  /** The jewel was tapped, or the swipe up from the lower screen. */
+  /** The jewel was tapped. */
   var onMenuButtonTapped: (() -> Unit)? = null
   var onQuickStateTapped: ((ControlId) -> Unit)? = null
   var onVisibilityToggleTapped: (() -> Unit)? = null
@@ -122,7 +121,7 @@ class OnScreenController @JvmOverloads constructor(
       }
     }
 
-  /** Minimal, not even the jewel (a gamepad is attached): the swipe up and back open the menu. */
+  /** Hide the jewel when a gamepad is available to open the menu. */
   var jewelHidden = false
     set(value) {
       if (field != value) {
@@ -135,20 +134,6 @@ class OnScreenController @JvmOverloads constructor(
   private fun off(s: ControlSpec) = !s.visible || (minimal && s.id != ControlId.VISIBILITY &&
     (s.id != ControlId.MENU || jewelHidden))
 
-  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-  private val swipeUp = SwipeUpGestureRecognizer(
-    minDistancePx = { max(height * 0.14f, touchSlop * 8f) },
-    touchSlopPx = { touchSlop },
-    canStartAt = { x, y ->
-      val menuRegion = if (shooterActive) x < width / 2f && y >= height * 0.75f else y >= height * 0.35f
-      menuRegion && hit(x, y) == null
-    },
-    onTriggered = {
-      releaseAll()
-      onMenuButtonTapped?.invoke()
-      invalidate()
-    },
-  )
 
   // ---------------------------------------------------------------- editing
   private val editSession = OverlayEditSession()
@@ -442,9 +427,6 @@ class OnScreenController @JvmOverloads constructor(
   // ---------------------------------------------------------------- playing
 
   private fun playTouch(event: MotionEvent) {
-    if (swipeUp.onTouchEvent(event)) {
-      return
-    }
     if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
       releaseAll()
       return
@@ -589,7 +571,6 @@ class OnScreenController @JvmOverloads constructor(
   }
 
   private fun releaseAll() {
-    swipeUp.reset()
     lookPointer = -1
     releaseLook()
     menuPressed = false

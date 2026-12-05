@@ -45,10 +45,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,22 +78,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -99,16 +97,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -124,7 +116,6 @@ import com.rfandango.haku_x.data.Updates
 import com.rfandango.haku_x.data.XisoConverter
 import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.ProgressBlock
-import com.rfandango.haku_x.ui.common.ThumbnailShape
 import com.rfandango.haku_x.ui.common.fractionOf
 import com.rfandango.haku_x.ui.common.rememberFocusOnShow
 import com.rfandango.haku_x.ui.update.UpdateDialog
@@ -147,7 +138,10 @@ fun LibraryScreen(
   val presentation = remember { LibraryPresentation(context) }
   var libraryView by remember { mutableStateOf(presentation.view) }
   val covers = libraryView == LibraryView.COVERS
+  val carousel = libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE
   var coverSize by remember { mutableIntStateOf(presentation.coverSize) }
+  var carouselCoverSize by remember { mutableIntStateOf(presentation.carouselCoverSize) }
+  var compactBar by remember { mutableStateOf(presentation.compactLibraryBar) }
   var recentOnly by rememberSaveable { mutableStateOf(false) }
   var favoritesOnly by rememberSaveable { mutableStateOf(false) }
   var selectedCollection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -198,8 +192,17 @@ fun LibraryScreen(
     title = stringResource(R.string.ui_library_cover_size),
     options = listOf(0 to stringResource(R.string.ui_library_cover_small),
       1 to stringResource(R.string.ui_library_cover_medium), 2 to stringResource(R.string.ui_library_cover_large)),
-    current = coverSize,
-    onPick = { coverSize = it; presentation.coverSize = it; showCoverSize = false },
+    current = if (carousel) carouselCoverSize else coverSize,
+    onPick = {
+      if (carousel) {
+        carouselCoverSize = it
+        presentation.carouselCoverSize = it
+      } else {
+        coverSize = it
+        presentation.coverSize = it
+      }
+      showCoverSize = false
+    },
     onDismiss = { showCoverSize = false },
   )
 
@@ -224,6 +227,85 @@ fun LibraryScreen(
 
   Scaffold { padding ->
     @Composable
+    fun LibraryOptions() {
+      Box {
+        IconButton(onClick = { libraryMenu = true }) {
+          Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_library_options))
+        }
+        DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
+          DropdownMenuItem(text = { Text(stringResource(R.string.library_open_disc_image)) }, onClick = {
+            libraryMenu = false
+            pickDisc.launch(arrayOf("*/*"))
+          })
+          DropdownMenuItem(text = { Text(stringResource(R.string.network_folder_add)) }, onClick = {
+            libraryMenu = false
+            addNetwork = true
+          })
+          DropdownMenuItem(text = { Text(stringResource(R.string.network_folder_list)) }, onClick = {
+            libraryMenu = false
+            manageNetwork = true
+          })
+          if (covers || carousel) DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_cover_size)) }, onClick = {
+            libraryMenu = false
+            showCoverSize = true
+          })
+          DropdownMenuItem(
+            text = { Text(stringResource(R.string.ui_library_compact_bar)) },
+            leadingIcon = { Checkbox(checked = compactBar, onCheckedChange = null) },
+            onClick = {
+              libraryMenu = false
+              compactBar = !compactBar
+              presentation.compactLibraryBar = compactBar
+            },
+          )
+          if (compactBar) {
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_dashboard)) },
+              onClick = {
+                libraryMenu = false
+                if (state.dashboard) onDashboard() else dashboardAsk = true
+              })
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_refresh)) },
+              onClick = { libraryMenu = false; vm.refresh() })
+            if (update != null) DropdownMenuItem(text = { Text(stringResource(R.string.update_available_icon)) },
+              onClick = { libraryMenu = false; updateDialog = true })
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_filter_all)) },
+              leadingIcon = { RadioButton(!recentOnly && !favoritesOnly && collection == null, onClick = null) },
+              onClick = { selectFilter(); libraryMenu = false })
+            DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_filter_recent)) },
+              leadingIcon = { RadioButton(recentOnly, onClick = null) },
+              onClick = { selectFilter(recent = true); libraryMenu = false })
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_favorites)) },
+              leadingIcon = { RadioButton(favoritesOnly, onClick = null) },
+              onClick = { selectFilter(favorites = true); libraryMenu = false })
+            DropdownMenuItem(text = { Text(collection?.name ?: stringResource(R.string.library_collections)) },
+              leadingIcon = { RadioButton(collection != null, onClick = null) },
+              onClick = { showCollections = true; libraryMenu = false })
+          }
+          HorizontalDivider()
+          for (view in LibraryView.entries) {
+            DropdownMenuItem(
+              text = { Text(stringResource(when (view) {
+                LibraryView.LIST -> R.string.ui_library_list
+                LibraryView.COVERS -> R.string.ui_library_covers
+                LibraryView.BOXES -> R.string.ui_library_boxes
+                LibraryView.PERSPECTIVE -> R.string.ui_library_perspective
+                LibraryView.DETAILS -> R.string.ui_library_details_view
+              })) },
+              leadingIcon = { RadioButton(selected = libraryView == view, onClick = null) },
+              onClick = {
+                libraryMenu = false
+                libraryView = view
+                presentation.view = view
+              },
+            )
+          }
+        }
+      }
+    }
+
+    @Composable
     fun LibraryHeader(modifier: Modifier) {
       Row(modifier.padding(horizontal = if (shortLandscape) 8.dp else 16.dp, vertical = if (shortLandscape) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -236,57 +318,18 @@ fun LibraryScreen(
           Text(pluralStringResource(R.plurals.ui_library_count, displayedGames.size, displayedGames.size), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Box {
-          IconButton(onClick = { libraryMenu = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_library_options))
-          }
-          DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.library_open_disc_image)) }, onClick = {
-              libraryMenu = false
-              pickDisc.launch(arrayOf("*/*"))
-            })
-            DropdownMenuItem(text = { Text(stringResource(R.string.network_folder_add)) }, onClick = {
-              libraryMenu = false
-              addNetwork = true
-            })
-            DropdownMenuItem(text = { Text(stringResource(R.string.network_folder_list)) }, onClick = {
-              libraryMenu = false
-              manageNetwork = true
-            })
-            if (covers) DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_cover_size)) }, onClick = {
-              libraryMenu = false
-              showCoverSize = true
-            })
-            for (view in LibraryView.entries) {
-              DropdownMenuItem(
-                text = { Text(stringResource(when (view) {
-                  LibraryView.LIST -> R.string.ui_library_list
-                  LibraryView.COVERS -> R.string.ui_library_covers
-                  LibraryView.BOXES -> R.string.ui_library_boxes
-                  LibraryView.PERSPECTIVE -> R.string.ui_library_perspective
-                  LibraryView.DETAILS -> R.string.ui_library_details_view
-                })) },
-                leadingIcon = { RadioButton(selected = libraryView == view, onClick = null) },
-                onClick = {
-                  libraryMenu = false
-                  libraryView = view
-                  presentation.view = view
-                },
-              )
-            }
-          }
-        }
+        LibraryOptions()
       }
     }
 
     @Composable
     fun LibraryToolbar(modifier: Modifier) {
       Row(
-        modifier.padding(start = 4.dp, end = 4.dp, top = if (shortLandscape) 0.dp else 8.dp),
+        modifier.padding(start = 4.dp, end = 4.dp, top = if (shortLandscape || compactBar) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         // the dashboard (Xbox Live's accounts): started, or installed from its zip first
-        IconButton(
+        if (!compactBar) IconButton(
           onClick = { if (state.dashboard) onDashboard() else dashboardAsk = true },
           modifier = Modifier.padding(end = 4.dp),
         ) {
@@ -294,7 +337,7 @@ fun LibraryScreen(
         }
         SearchField(state.query, vm::setQuery, Modifier.weight(1f))
         // a newer release found by a check: its notes and download
-        if (update != null) {
+        if (!compactBar && update != null) {
           IconButton(onClick = { updateDialog = true }, modifier = Modifier.padding(start = 4.dp)) {
             Icon(
               painterResource(R.drawable.ic_update),
@@ -304,17 +347,20 @@ fun LibraryScreen(
           }
         }
         // the folders listed again, as a pull does (a controller can't pull)
-        IconButton(onClick = vm::refresh, modifier = Modifier.padding(start = 4.dp)) {
+        if (!compactBar) IconButton(onClick = vm::refresh, modifier = Modifier.padding(start = 4.dp)) {
           Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.library_refresh))
         }
         IconButton(onClick = onOpenSettings) {
           Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title))
         }
+        if (compactBar) LibraryOptions()
       }
     }
 
     Column(Modifier.padding(padding).fillMaxSize()) {
-      if (shortLandscape) {
+      if (compactBar) {
+        LibraryToolbar(Modifier.fillMaxWidth())
+      } else if (shortLandscape) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           LibraryHeader(Modifier.weight(.33f))
           LibraryToolbar(Modifier.weight(.67f))
@@ -323,7 +369,7 @@ fun LibraryScreen(
         LibraryHeader(Modifier.fillMaxWidth())
         LibraryToolbar(Modifier.fillMaxWidth())
       }
-      Row(
+      if (!compactBar) Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
           .padding(start = 16.dp, end = 16.dp, top = if (shortLandscape) 0.dp else 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -362,7 +408,7 @@ fun LibraryScreen(
                 onOpenGame(game, disc)
               }
             }, onLoadState, vm::resolveDisc, libraryView, coverSize, presentation, coverRevision,
-            gridState, state.query, recentOnly, returningGame,
+            gridState, state.query, recentOnly, returningGame, carouselCoverSize, presentation.libraryHaptics,
           )
           state.loading -> Unit
           !state.folderReady -> Message(stringResource(R.string.library_no_folder)) {
@@ -470,6 +516,8 @@ private fun GameList(
   query: String,
   recentOnly: Boolean,
   returningGame: String?,
+  carouselCoverSize: Int,
+  libraryHaptics: Boolean,
 ) {
   var launchFor by remember { mutableStateOf<Game?>(null) }
   var unavailableGame by remember { mutableStateOf<Game?>(null) }
@@ -480,24 +528,20 @@ private fun GameList(
       else -> onLaunch(game)
     }
   }
-  val haptics = LocalHapticFeedback.current
   // One column in portrait, two side by side in landscape.
   val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
   val colors = MaterialTheme.colorScheme
   val shape = remember { RoundedCornerShape(12.dp) }
-  val iconShape = ThumbnailShape
-  val titleStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface)
-  val idStyle = SMALL_PRINT.copy(fontFamily = FontFamily.Monospace, color = colors.onSurfaceVariant)
   val covers = libraryView == LibraryView.COVERS
   if (libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE) {
     key(libraryView, recentOnly) {
       GameBoxCarousel(games, info, icons, unavailable, presentation, coverRevision, query, recentOnly,
         perspective = libraryView == LibraryView.PERSPECTIVE, launchGame = ::launchGame, openGame = onOpenGame,
-        returningGame = returningGame)
+        returningGame = returningGame, coverSize = carouselCoverSize, haptics = libraryHaptics)
     }
   } else if (libraryView == LibraryView.DETAILS) {
     LibraryDetailsView(games, info, icons, unavailable, presentation, coverRevision,
-      query, recentOnly, ::launchGame, onOpenGame, returningGame)
+      query, recentOnly, ::launchGame, onOpenGame, returningGame, haptics = libraryHaptics)
   } else LazyVerticalGrid(
     columns = if (covers) GridCells.Adaptive(listOf(112, 144, 184)[coverSize].dp) else GridCells.Fixed(if (landscape) 2 else 1),
     state = gridState,
@@ -510,50 +554,44 @@ private fun GameList(
       val disc = info[game.uri]
       var focused by remember { mutableStateOf(false) }
       val returnFocus = rememberLibraryReturnFocus(returningGame == game.uri.toString())
-      Box {
-        Column(
-          Modifier
-            .focusRequester(returnFocus)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface)
-            .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
-            .onFocusChanged { focused = it.isFocused }
-            // a controller's Y, or its select (sent as Menu), opens the menu
-            .onKeyEvent { e ->
-              if (e.key != Key.ButtonY && e.key != Key.Menu) return@onKeyEvent false
-              if (e.type == KeyEventType.KeyUp) onOpenGame(game, disc)
-              true
-            }
-            .combinedClickable(
-              onClick = { launchGame(game) },
-              onLongClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onOpenGame(game, disc)
-              },
-            )
-            .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-        ) {
-          if (covers) {
-            GameCover(game, disc, icons[game.uri], presentation, coverRevision, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-            Spacer(Modifier.height(8.dp))
+      Column(
+        Modifier
+          .focusRequester(returnFocus)
+          .fillMaxWidth()
+          .clip(shape)
+          .background(colors.surface)
+          .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
+          .onFocusChanged { focused = it.isFocused }
+          .then(if (covers) Modifier.semantics { contentDescription = game.title } else Modifier)
+          // A controller's Y or Select (sent as Menu) opens the game details.
+          .onKeyEvent { e ->
+            if (e.key != Key.ButtonY && e.key != Key.Menu) return@onKeyEvent false
+            if (e.type == KeyEventType.KeyUp) onOpenGame(game, disc)
+            true
           }
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!covers) {
-              val artwork = rememberGameCover(game, disc, presentation, coverRevision, includeAutomatic = false)
-              TitleIcon(game, artwork?.bitmap ?: icons[game.uri], iconShape, colors.surfaceVariant, colors.onSurfaceVariant)
-            }
-            Column(Modifier.weight(1f).padding(start = if (covers) 0.dp else 12.dp, end = 4.dp)) {
-              Text(game.title, style = titleStyle, maxLines = if (covers) 2 else if (landscape) 1 else 3, overflow = TextOverflow.Ellipsis)
-              if (disc != null && disc.titleId != 0L) IdLine(disc, idStyle)
+          .combinedClickable(
+            hapticFeedbackEnabled = libraryHaptics,
+            onClick = { launchGame(game) },
+            onLongClick = { onOpenGame(game, disc) },
+          )
+          .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        if (covers) {
+          GameCover(game, disc, icons[game.uri], presentation, coverRevision,
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+          if (game.uri in unavailable) OfflineGameLabel()
+        } else {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GameCover(game, disc, icons[game.uri], presentation, coverRevision, Modifier.width(40.dp).height(60.dp))
+            Column(Modifier.weight(1f).padding(end = 4.dp)) {
+              Text(game.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
               if (game.uri in unavailable) OfflineGameLabel()
-              Text(if (com.rfandango.haku_x.data.NetworkFolders.isNetwork(game.uri)) stringResource(R.string.network_disc_source)
-                else if (game.kind == com.rfandango.haku_x.data.GameKind.FOLDER) stringResource(R.string.game_format_folder)
-                else game.relativePath.substringAfterLast('.', "ISO").uppercase(java.util.Locale.ROOT), style = idStyle)
             }
           }
         }
-
       }
     }
   }
@@ -573,35 +611,6 @@ private fun GameList(
     )
   }
 
-}
-
-/**
- * The title ID and the region flags as one text (one layout, wrapping the
- * flags onto a second line when they don't fit), read out by TalkBack as the
- * ID and the regions' labels.
- */
-@Composable
-private fun IdLine(disc: DiscInfo, style: TextStyle) {
-  val line = remember(disc.titleId, disc.regions) {
-    buildAnnotatedString {
-      append(disc.titleIdText)
-      for (region in REGIONS) {
-        if (disc.regions and region.bit != 0) {
-          append(' ')
-          withStyle(FLAG_SPAN) { append(region.flag) }
-        }
-      }
-    }
-  }
-  val spoken = remember(disc.titleId, disc.regions) {
-    (listOf(disc.titleIdText) + REGIONS.filter { disc.regions and it.bit != 0 }.map { it.label })
-      .joinToString(", ")
-  }
-  Text(
-    line,
-    style = style,
-    modifier = Modifier.padding(top = 2.dp).semantics { contentDescription = spoken },
-  )
 }
 
 /** Converting a dump to an XISO: the question, the progress, the outcome. */
@@ -668,48 +677,6 @@ private fun ConversionDialog(c: Conversion, vm: LibraryViewModel) {
       text = { Text(c.error.orEmpty()) },
       confirmButton = { TextButton(onClick = vm::dismissConversion) { Text(stringResource(android.R.string.ok)) } },
     )
-  }
-}
-
-/** The title ID's type: smaller than the theme's smallest. */
-private val SMALL_PRINT = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 0.2.sp)
-
-/** A region's flag, in the ID's line (IdLine). */
-private val FLAG_SPAN = SpanStyle(fontSize = 14.sp)
-
-/** The certificate's region bits as the flags they're known by. */
-private class Region(val bit: Int, val flag: String, val label: String)
-
-private val REGIONS = listOf(
-  Region(DiscInfo.REGION_NA, "\uD83C\uDDFA\uD83C\uDDF8", "NTSC"),
-  Region(DiscInfo.REGION_JAPAN, "\uD83C\uDDEF\uD83C\uDDF5", "NTSC-J"),
-  Region(DiscInfo.REGION_REST_OF_WORLD, "\uD83C\uDDEA\uD83C\uDDFA", "PAL"),
-)
-
-/** The title image from the game's disc, or its initial while there is none. */
-@Composable
-private fun TitleIcon(game: Game, icon: ImageBitmap?, shape: Shape, background: Color, initialColor: Color) {
-  Box(
-    Modifier
-      .size(48.dp)
-      .clip(shape)
-      .background(background),
-    contentAlignment = Alignment.Center,
-  ) {
-    if (icon != null) {
-      Image(
-        icon,
-        contentDescription = null,
-        contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxSize(),
-      )
-    } else {
-      Text(
-        game.title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-        style = MaterialTheme.typography.titleMedium,
-        color = initialColor,
-      )
-    }
   }
 }
 

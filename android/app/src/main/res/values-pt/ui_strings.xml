@@ -37,12 +37,12 @@
   <string name="ui_library_boxes">Carrossel de ponta a ponta</string>
   <string name="ui_library_details_view">Lista e detalhes</string>
   <string name="ui_library_play">Jogar</string>
+  <string name="ui_description_title">Descrição</string>
   <string name="ui_description_loading">Carregando descrição…</string>
   <string name="ui_description_unavailable">Descrição indisponível</string>
   <string name="ui_carousel_previous">Jogo anterior</string>
   <string name="ui_carousel_next">Próximo jogo</string>
   <string name="ui_carousel_position">%1$d de %2$d</string>
-  <string name="ui_carousel_details">Detalhes</string>
   <string name="ui_library_cover_size">Tamanho da capa</string>
   <string name="ui_library_cover_small">Pequeno.</string>
   <string name="ui_library_cover_medium">Médio.</string>
@@ -54,4 +54,9 @@
   <string name="ui_pause_title">Jogo pausado</string>
   <string name="ui_pause_settings">Configurações do jogo</string>
   <string name="ui_hud_format">FPS: %1$.0f  |  %2$.1f ms média  /  %3$.1f ms último</string>
+  <string name="ui_library_compact_bar">Barra compacta da biblioteca</string>
+  <string name="ui_library_haptics">Vibração ao tocar na biblioteca</string>
+  <string name="ui_library_haptics_desc">Vibra ao manter um jogo pressionado para abrir os detalhes.</string>
+  <string name="ui_library_retry_cover">Tentar baixar a capa novamente</string>
+  <string name="ui_library_retry_cover_failed">Não foi possível baixar uma capa do catálogo.</string>
 </resources>

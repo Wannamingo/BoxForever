@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -14,11 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -38,9 +36,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -51,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
-import com.rfandango.haku_x.data.GameSynopses
 import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.ui.theme.appInDarkTheme
 import kotlinx.coroutines.launch
@@ -72,6 +69,7 @@ internal fun LibraryDetailsView(
   launchGame: (Game) -> Unit,
   openGame: (Game, DiscInfo?) -> Unit,
   returningGame: String?,
+  haptics: Boolean,
 ) {
   var selection by rememberSaveable { mutableStateOf<String?>(null) }
   val feed = games
@@ -94,13 +92,24 @@ internal fun LibraryDetailsView(
       pager.scrollToPage(loopStart + index)
     }
   }
-  val cache = LocalContext.current.cacheDir
-  val synopses by produceState<Map<Long, String>?>(null, cache) { value = GameSynopses.load(cache) }
   val colors = MaterialTheme.colorScheme
   val dark = appInDarkTheme()
   val shape = RoundedCornerShape(12.dp)
+  val coverShape = RoundedCornerShape(5.dp)
   var wheelAnchor by remember { mutableStateOf<Offset?>(null) }
   var backgroundOrigin by remember { mutableStateOf(Offset.Zero) }
+
+  fun handleGameActionKey(event: KeyEvent): Boolean = when (event.key) {
+    Key.ButtonA, Key.DirectionCenter, Key.Enter -> {
+      if (event.type == KeyEventType.KeyUp) launchGame(selected)
+      true
+    }
+    Key.ButtonY, Key.Menu -> {
+      if (event.type == KeyEventType.KeyUp) openGame(selected, info[selected.uri])
+      true
+    }
+    else -> false
+  }
 
   @Composable
   fun GamePicker(modifier: Modifier) {
@@ -141,15 +150,7 @@ internal fun LibraryDetailsView(
                 }
                 true
               }
-              Key.ButtonA, Key.DirectionCenter, Key.Enter -> {
-                if (event.type == KeyEventType.KeyUp) launchGame(selected)
-                true
-              }
-              Key.ButtonY, Key.Menu -> {
-                if (event.type == KeyEventType.KeyUp) openGame(selected, info[selected.uri])
-                true
-              }
-              else -> false
+              else -> handleGameActionKey(event)
             }
           }.focusable(),
         contentAlignment = Alignment.Center,
@@ -178,6 +179,7 @@ internal fun LibraryDetailsView(
               }.padding(horizontal = maxWidth * .18f).focusProperties { canFocus = false }
                 .semantics { this.selected = active }
                 .combinedClickable(
+                  hapticFeedbackEnabled = haptics,
                   onClick = {
                     if (active) launchGame(game)
                     else scope.launch { pager.animateScrollToPage(index) }
@@ -186,14 +188,10 @@ internal fun LibraryDetailsView(
                 ),
               contentAlignment = Alignment.Center,
             ) {
-              Text(
-                game.title,
+              Text(game.title,
                 style = if (active) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 color = if (active) colors.primary else colors.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
           }
         }
@@ -204,29 +202,31 @@ internal fun LibraryDetailsView(
   @Composable
   fun DetailsPane(modifier: Modifier) {
     val disc = info[selected.uri]
-    val description = disc?.let { synopses?.get(it.titleId) }
     key(selected.uri) {
-      Column(modifier.clip(shape).background(colors.surfaceContainer.copy(alpha = if (dark) .76f else 1f))
-        .verticalScroll(rememberScrollState()).padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      var focused by remember { mutableStateOf(false) }
+      BoxWithConstraints(modifier.clip(shape).background(colors.surfaceContainer.copy(alpha = if (dark) .76f else 1f)),
+        contentAlignment = Alignment.Center) {
+        val offline = selected.uri in unavailable
+        val artworkHeight = (maxHeight - if (offline) 48.dp else 28.dp).coerceAtLeast(0.dp)
+        val artworkWidth = minOf((maxWidth - 28.dp).coerceAtLeast(0.dp), artworkHeight * (2f / 3f))
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
+          horizontalAlignment = Alignment.CenterHorizontally) {
           GameCover(selected, disc, icons[selected.uri], presentation, coverRevision,
-            Modifier.width(96.dp).aspectRatio(2f / 3f))
-          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(selected.title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
-              overflow = TextOverflow.Ellipsis)
-            if (disc != null && disc.titleId != 0L) {
-              Text("${disc.titleIdText} · v${disc.version}", style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant)
-            }
-            if (selected.uri in unavailable) Text(stringResource(R.string.library_source_offline),
-              style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { launchGame(selected) }) { Text(stringResource(R.string.ui_library_play)) }
-            TextButton(onClick = { openGame(selected, disc) }) { Text(stringResource(R.string.game_details_title)) }
-          }
+            Modifier.width(artworkWidth).aspectRatio(2f / 3f).clip(coverShape)
+              .then(if (focused) Modifier.border(2.dp, colors.primary, coverShape) else Modifier)
+              .onFocusChanged { focused = it.isFocused }
+              .onPreviewKeyEvent(::handleGameActionKey)
+              .semantics { contentDescription = selected.title }
+              .combinedClickable(
+                onClickLabel = stringResource(R.string.ui_library_play),
+                onLongClickLabel = stringResource(R.string.game_details_title),
+                hapticFeedbackEnabled = haptics,
+                onClick = { launchGame(selected) },
+                onLongClick = { openGame(selected, disc) },
+              ))
+          if (offline) Text(stringResource(R.string.library_source_offline),
+            style = MaterialTheme.typography.bodySmall)
         }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Text(description ?: stringResource(if (synopses == null) R.string.ui_description_loading
-          else R.string.ui_description_unavailable), style = MaterialTheme.typography.bodyMedium)
       }
     }
   }

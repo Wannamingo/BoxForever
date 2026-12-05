@@ -40,6 +40,7 @@ internal class GameRewind(
   private var next = elapsed + INTERVAL_MS
   private var points = emptyList<RewindHistory.Point>()
   private var enabled = resumed != null
+  private var bufferingAudio = false
   private var unavailable: Int? = null
   private var closed = false
   private var working = false
@@ -60,6 +61,10 @@ internal class GameRewind(
 
   fun setPlaying(playing: Boolean) {
     if (closed) return
+    if (bufferingAudio != enabled) {
+      activity.setRewindAudioBuffer(enabled)
+      bufferingAudio = enabled
+    }
     if (playing && enabled && startedAt == null) startedAt = SystemClock.elapsedRealtime()
     if ((!playing || !enabled) && startedAt != null) {
       elapsed = position()
@@ -336,6 +341,7 @@ internal class GameRewind(
 
   fun close(keepHistory: Boolean) {
     closed = true
+    if (bufferingAudio) activity.setRewindAudioBuffer(false)
     handler.removeCallbacks(tick)
     if (!keepHistory) worker.execute { history.clear() }
     worker.shutdown()

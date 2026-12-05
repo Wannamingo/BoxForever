@@ -599,7 +599,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       rewind = GameRewind(this, fpsHandler, intent.getStringExtra(EXTRA_REWIND_SESSION),
         intent.getStringExtra(EXTRA_LOADSTATE), ::showMenuDialog, { done -> copyGameFrame(320, done) },
         canCapture = { !relaunching && !relaunchStarted && !exitSaving && !fatalShown &&
-          !calibration.active && !calibration.trial && nativeStatesAvailable() && nativeGetFrameShown() },
+          !calibration.active && !calibration.trial && nativeStatesAvailable() && nativeGetFrameShown() &&
+          nativeRewindAudioReady() },
         pauseChanged = ::syncPause,
         restore = { path, session -> restartInto(path, runningRamMb(), session) })
     }
@@ -844,6 +845,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   internal fun saveCoreState(path: String): String? = synchronized(stateLock) { nativeSaveState(path) }
 
   internal fun saveRewindState(path: String): String? = synchronized(stateLock) { nativeSaveRewindState(path) }
+  internal fun setRewindAudioBuffer(enabled: Boolean) = nativeSetRewindAudioBuffer(enabled)
 
   internal fun checkCoreState(path: String): String? = synchronized(stateLock) { nativeStateCheck(path) }
 
@@ -1496,7 +1498,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var editorBar: View? = null
 
   /**
-   * The jewel, the swipe up and the back key: edit, show or hide the controls,
+   * The jewel and the back key open the menu: edit, show or hide the controls,
    * or leave the game. The game stops while it is open; Resume, a tap outside
    * it or back closes it and the game goes on (showMenuDialog).
    */
@@ -2461,6 +2463,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
     @JvmStatic
     private external fun nativeSaveRewindState(path: String): String?
+
+    @JvmStatic
+    private external fun nativeSetRewindAudioBuffer(enabled: Boolean)
+
+    @JvmStatic
+    private external fun nativeRewindAudioReady(): Boolean
 
     /** Whether the savestate at path can load into this game: null, or why not. */
     @JvmStatic

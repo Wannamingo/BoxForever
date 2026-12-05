@@ -160,6 +160,8 @@ const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,
     case 0x4D4A0012u: name = "Psychonauts"; break;
     case 0x4D53006Eu: name = "Forza Motorsport"; break;
     case 0x5553000Cu: name = "Splinter Cell"; break;
+    /* A blue strip flashes over the coast-stage waterfront with dynamic EDS1. */
+    case 0x53450088u: name = "OutRun 2006"; break;
     /* Dynamic state intermittently distorts the Create-a-Sim mirror. */
     case 0x4541002Fu: name = "The Sims"; break;
     default: return NULL;

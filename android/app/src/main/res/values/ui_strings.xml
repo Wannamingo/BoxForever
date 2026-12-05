@@ -38,12 +38,12 @@
   <string name="ui_library_boxes">Edge-to-edge carousel</string>
   <string name="ui_library_details_view">List and details</string>
   <string name="ui_library_play">Play</string>
+  <string name="ui_description_title">Description</string>
   <string name="ui_description_loading">Loading description…</string>
   <string name="ui_description_unavailable">Description unavailable</string>
   <string name="ui_carousel_previous">Previous game</string>
   <string name="ui_carousel_next">Next game</string>
   <string name="ui_carousel_position">%1$d of %2$d</string>
-  <string name="ui_carousel_details">Details</string>
   <string name="ui_library_cover_size">Cover size</string>
   <string name="ui_library_cover_small">Small</string>
   <string name="ui_library_cover_medium">Medium</string>
@@ -55,4 +55,9 @@
   <string name="ui_pause_title">Game paused</string>
   <string name="ui_pause_settings">Game settings</string>
   <string name="ui_hud_format">FPS: %1$.0f  |  %2$.1fms avg  /  %3$.1fms last</string>
+  <string name="ui_library_compact_bar">Compact library bar</string>
+  <string name="ui_library_haptics">Library touch vibration</string>
+  <string name="ui_library_haptics_desc">Vibrate when holding a game to open its details.</string>
+  <string name="ui_library_retry_cover">Retry automatic cover</string>
+  <string name="ui_library_retry_cover_failed">Could not download an automatic cover.</string>
 </resources>

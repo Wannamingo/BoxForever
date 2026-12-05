@@ -58,7 +58,7 @@
   <string name="game_racing_right">ПРАВО</string>
   <string name="game_racing_gyro">Гироскоп для гонок</string>
   <string name="game_racing_gyro_status">Гироскоп для гонок · %1$s</string>
-  <string name="game_touch_shooter_hint">В режиме «Шутер» ведите пальцем справа для обзора или начните движение с кнопки R, чтобы целиться и стрелять. Для паузы нажмите значок меню или проведите вверх со свободного места внизу слева. Профиль можно сменить в меню паузы.</string>
+  <string name="game_touch_shooter_hint">В режиме «Шутер» ведите пальцем справа для обзора или начните движение с кнопки R, чтобы целиться и стрелять. Меню паузы открывается кнопкой на экране. В нём можно сменить профиль.</string>
   <string name="game_touch_use_this_session">До конца сеанса</string>
   <string name="game_touch_remember_for_game">Запомнить для этой игры</string>
   <string name="game_gyro_steering">Руление (левый стик)</string>

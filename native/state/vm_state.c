@@ -131,23 +131,47 @@ bool nc_ram_state_save(NcBuf *b)
     return !b->fail;
 }
 
-/* Rewind points are short-lived. The reader already supports stored blocks,
- * so skip deflate while the running game is paused to take one. */
-bool nc_ram_state_save_fast(NcBuf *b)
+bool nc_ram_rewind_prepare(NcBuf *b, uint32_t size)
+{
+    const NcRamState st = {size, RAM_BLOCK};
+    nc_rec_put(b, &nc_rec_NcRamState, &st);
+    if (b->fail) return false;
+    const size_t raw_offset = (b->len + size / RAM_BLOCK + 7) & ~(size_t)7;
+    const size_t cap = raw_offset + size;
+    uint8_t *p = realloc(b->p, cap);
+    if (!p) return false;
+    b->p = p;
+    b->cap = cap;
+    /* Fault in the destination on the worker so the frozen guest only pays
+     * for one contiguous RAM copy. Leave the section header intact. */
+    volatile uint8_t *pages = p;
+    for (size_t off = b->len; off < cap; off += NC_PAGE) pages[off] = 0;
+    pages[cap - 1] = 0;
+    return true;
+}
+
+bool nc_ram_rewind_capture(NcBuf *b)
 {
     const NcVm *vm = nc_state_kernel()->vm;
-    const NcRamState st = {vm->ram_size, RAM_BLOCK};
-    nc_rec_put(b, &nc_rec_NcRamState, &st);
-    for (uint32_t off = 0; off < vm->ram_size && !b->fail; off += RAM_BLOCK) {
-        const uint8_t *block = vm->phys + off;
+    memcpy(b->p + b->cap - vm->ram_size, vm->phys, vm->ram_size);
+    return true;
+}
+
+void nc_ram_rewind_finish(NcBuf *b, uint32_t size)
+{
+    /* Raw RAM starts after the header and space for every block tag. Writing
+     * forward from the header cannot overrun the next unread raw block. */
+    const uint8_t *raw = b->p + b->cap - size;
+    for (uint32_t off = 0; off < size; off += RAM_BLOCK) {
+        const uint8_t *block = raw + off;
         if (all_zero(block, RAM_BLOCK)) {
-            nc_buf_u8(b, BLK_ZERO);
+            b->p[b->len++] = BLK_ZERO;
         } else {
-            nc_buf_u8(b, BLK_STORED);
-            nc_buf_put(b, block, RAM_BLOCK);
+            b->p[b->len++] = BLK_STORED;
+            memmove(b->p + b->len, block, RAM_BLOCK);
+            b->len += RAM_BLOCK;
         }
     }
-    return !b->fail;
 }
 
 bool nc_ram_state_load(NcRd *r, unsigned v)

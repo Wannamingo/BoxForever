@@ -294,8 +294,26 @@ static void test_overflow(void)
     HT_CHECK(hle_psh_glsl(&k, buf, 1024, NULL) == 0);
 }
 
+static void test_signed_blend_copy(void)
+{
+    const uint32_t rs[HLE_PS_REGS] = { 0 };
+    HlePshKey k;
+    hle_psh_key(rs, &k);
+    k.sblend = 1;
+    k.sblend_copy = 17;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), NULL) > 0);
+    HT_CHECK(strstr(buf, "texelFetch(sampler2D(uTex2D[17], uSmp[0]), ivec2(gl_FragCoord.xy), 0)") != NULL);
+    HT_CHECK(strstr(buf, "clamp(dv + sv, ivec4(-128), ivec4(127))") != NULL);
+    HT_CHECK(strstr(buf, "subpassInput") == NULL);
+    dump("psh_signed_blend_copy");
+    k.sblend_copy = 0;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), NULL) > 0);
+    HT_CHECK(strstr(buf, "blendDst = subpassLoad(uFb)") != NULL);
+}
+
 int main(void)
 {
+    HT_RUN(test_signed_blend_copy);
     HT_RUN(test_modulate);
     HT_RUN(test_final_fog);
     HT_RUN(test_dot_mux);

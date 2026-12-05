@@ -127,7 +127,8 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
     onDismiss = { showingTouchControls = false },
   )
   val canLoad = remember(store, cloudRevision, archiveRevision, resumeRevision) { store.saved().isNotEmpty() }
-  val id = disc?.takeIf { it.titleId != 0L }?.titleIdText
+  val knownDisc = disc?.takeIf { it.titleId != 0L }
+  val id = knownDisc?.titleIdText
   var dlc by remember { mutableStateOf(false) }
   if (dlc && id != null) GameDlcDialog(game.title, id) { dlc = false }
   val busy by data.busy.collectAsStateWithLifecycle()
@@ -172,7 +173,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   SubScreen(title = stringResource(R.string.game_details_title), subtitle = game.title, onBack = onBack, snackbar = snackbar) { padding ->
     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
       Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        GameCover(game, icon, cover, Modifier.width(96.dp).height(144.dp))
+        GameCover(icon, cover, Modifier.width(96.dp).height(144.dp))
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
           Text(game.title, style = MaterialTheme.typography.titleLarge)
           if (id != null) Text("$id · v${disc?.version}", style = MaterialTheme.typography.bodyMedium)
@@ -195,6 +196,21 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
         if (presentation.askOnLaunch) launch = true else onLaunch(game)
       }
       ActionItem(stringResource(R.string.library_menu_settings), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings) { onSettings(game, disc) }
+      if (knownDisc != null) key(knownDisc.titleId) {
+        val description by produceState<String?>(null) {
+          value = GameSynopses.load(context.cacheDir)[knownDisc.titleId].orEmpty()
+        }
+        Section(stringResource(R.string.ui_description_title))
+        Text(
+          when (val synopsis = description) {
+            null -> stringResource(R.string.ui_description_loading)
+            "" -> stringResource(R.string.ui_description_unavailable)
+            else -> synopsis
+          },
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      }
       ActionItem(stringResource(R.string.settings_section_controls), stringResource(touchProfile.labelRes), null,
         enabled = !loading || disc != null) { showingTouchControls = true }
       ActionItem(stringResource(R.string.library_menu_mods), stringResource(R.string.game_details_mods_desc), Icons.Filled.Star, enabled = id != null) {
@@ -231,6 +247,24 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       Section(stringResource(R.string.game_details_library))
       ActionItem(stringResource(R.string.ui_library_set_cover), null, null,
         enabled = (!loading || disc != null) && !changingCover) { pickCover.launch(arrayOf("image/*")) }
+      val coverTitleId = disc?.titleId ?: 0L
+      if (LibraryArtwork.catalogDirectory(coverTitleId) != null && cover?.custom != true) {
+        ActionItem(stringResource(R.string.ui_library_retry_cover), null, null,
+          enabled = cover != null && !changingCover) {
+          scope.launch {
+            changingCover = true
+            try {
+              if (LibraryArtwork.retry(context.cacheDir, coverTitleId)) {
+                coverRevision++
+              } else {
+                snackbar.showSnackbar(context.getString(R.string.ui_library_retry_cover_failed))
+              }
+            } finally {
+              changingCover = false
+            }
+          }
+        }
+      }
       if (cover?.custom == true) ActionItem(stringResource(R.string.ui_library_remove_cover), null, null,
         enabled = !changingCover) {
         scope.launch {

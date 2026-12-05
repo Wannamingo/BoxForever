@@ -193,6 +193,7 @@ struct NcKernel {
     const struct NcDiscFile *xbe_file;    /* the running XBE on it */
     int xbe_fd;                           /* or its host file (a hard disk partition's), else -1 */
     uint32_t xbe_base;
+    bool race_clock_tsc, race_clock_seen;
     uint32_t xbe_size;                    /* SizeOfImage */
     uint32_t game_region;                 /* from the XBE certificate: 1 NA, 2 JP, 4 elsewhere */
     uint32_t kprocess;                    /* the one KPROCESS, every thread's ApcState.Process */
@@ -497,6 +498,7 @@ void nc_ke_time_stale(void);
  * time stands still between the two; _end returns how long that was (ns). */
 void nc_ke_request_speed(unsigned percent);
 unsigned nc_ke_speed(void);
+unsigned nc_ke_requested_speed(void);
 void nc_ke_apply_speed(void);
 void nc_ke_pause_begin(void);
 uint64_t nc_ke_pause_end(void);
@@ -686,6 +688,7 @@ bool nc_x86mmio_hook(NcKernel *k, NcFrame *f, uint32_t eip);
 
 /* The CPU's system-op callback (opaque = NcKernel). */
 bool nc_kernel_sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size);
+bool nc_kernel_race_tsc_site(const NcKernel *k, uint32_t eip);
 
 /* Stops the guest at the next return from a system op. */
 void nc_kernel_request_stop(NcKernel *k, NcFrame *f, const char *fmt, ...)

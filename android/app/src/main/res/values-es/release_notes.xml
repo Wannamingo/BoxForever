@@ -48,4 +48,11 @@
     <item>Nuevo efecto VHS ajustable e importación beta de preajustes Slang desde archivos ZIP o carpetas en Pantalla e imagen → Sombreadores.</item>
     <item>Cambiar orden se desplaza junto con las demás acciones del menú de pausa y se puede mover como cualquier otra opción.</item>
   </string-array>
+  <string-array name="release_315_changes">
+    <item>Rebobina la partida y asigna botones del mando. Mantén pulsado el botón de avance rápido para jugar a 1,5× o 2×.</item>
+    <item>Las carreras de OutRun 2006 se aceleran correctamente. Las capturas de rebobinado conservan el sonido y una corrección de Vulkan reduce el parpadeo de texturas en RG476H.</item>
+    <item>Portadas más grandes en los carruseles, barra compacta, reintento de descarga de portadas y vibración opcional. Las descripciones se abren en los detalles del juego.</item>
+    <item>Las importaciones repetidas de Slang se deduplican. Los preajustes y entrenadores importados se pueden eliminar por separado.</item>
+    <item>Mejoras en el mando y en la renderización de varios juegos.</item>
+  </string-array>
 </resources>

@@ -14,6 +14,8 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.settings_games_folder_add, SettingsCategory.GAMES, "games folder iso xiso default.xbe папка игры образы"),
   SettingsEntry(R.string.library_launch_ask, SettingsCategory.GAMES,
     "launch prompt dialog new game continue load save запуск диалог окно новая игра продолжение загрузка inicio diálogo partida iniciar janela continuar"),
+  SettingsEntry(R.string.ui_library_haptics, SettingsCategory.GAMES,
+    "vibration rumble haptic feedback long press вибрация виброотклик долгое нажатие vibración vibração"),
   SettingsEntry(R.string.migration_title, SettingsCategory.SAVES, "2.0.0 migrate transfer backup zip json old перенос миграция старая версия сохранения копия"),
   SettingsEntry(R.string.settings_overlay, SettingsCategory.CONTROLS, "touch controls overlay экранные кнопки"),
   SettingsEntry(R.string.controllers_title, SettingsCategory.CONTROLS, "gamepad controller mapping геймпад кнопки управление"),

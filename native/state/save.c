@@ -17,6 +17,7 @@
 #include "native/state/sections.h"
 #include "native/core/core.h"
 #include "native/core/irq.h"
+#include "native/dev/dev.h"
 #include "hw/xbox/hle/host.h"
 #include "hw/xbox/hle/pb/pbmode.h"
 #include "hw/xbox/hle/pb/pbstate.h"
@@ -60,8 +61,6 @@ void nc_state_set_core_version(const char *name)
 
 /* In load order: memory before what refers to it, the kernel before the
  * devices, the NV2A's registers before the decoder. */
-bool nc_ram_state_save_fast(NcBuf *b);
-
 static const NcStateSection k_sections[] = {
     {NC_TAG('R', 'A', 'M', ' '), "RAM", NC_STATE_V_RAM, NC_STATE_MIN_RAM, nc_ram_state_save, nc_ram_state_load},
     {NC_TAG('V', 'M', ' ', ' '), "VM", NC_STATE_V_VM, NC_STATE_MIN_VM, nc_vm_state_save, nc_vm_state_load},
@@ -89,6 +88,11 @@ static const NcStateSection k_sections[] = {
      true},
 };
 #define NSECTIONS (sizeof(k_sections) / sizeof(k_sections[0]))
+
+typedef struct RewindSnapshot {
+    NcStateInfo info;
+    NcBuf body[NSECTIONS];
+} RewindSnapshot;
 
 static uint64_t mono_ns(void)
 {
@@ -137,12 +141,14 @@ static void identity(NcStateInfo *in)
 static struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;          /* CLOCK_MONOTONIC (init_req) */
-    bool pending, taking, done, temporary;
+    bool pending, taking, done;
+    RewindSnapshot *snapshot;
     char path[512];
     const char *result;
     char why[256];
 } g_req = {PTHREAD_MUTEX_INITIALIZER};
 static pthread_once_t g_req_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void init_req(void)
 {
@@ -177,16 +183,19 @@ static const char *capture(NcKernel *k, const NcFrame *f, bool idle)
     snprintf(info.core_git, sizeof(info.core_git), "%s", NC_GIT);
     const uint64_t t1 = mono_ns();
     snprintf(g_path, sizeof(g_path), "%s", g_req.path);
-    const NcStateSection *sections = k_sections;
-    NcStateSection fast[NSECTIONS];
-    if (g_req.temporary) {
+    if (g_req.snapshot) {
+        NcStateSection fast[NSECTIONS];
         memcpy(fast, k_sections, sizeof(fast));
-        fast[0].save = nc_ram_state_save_fast;  /* RAM is the first section */
-        sections = fast;
+        fast[0].save = nc_ram_rewind_capture;
+        g_req.snapshot->info = info;
+        err = nc_state_collect(fast, g_req.snapshot->body, NSECTIONS);
+        nc_log("hakuX-native-state", "rewind snapshot: %s in %.1f ms (devices and I/O %.1f ms)",
+               err ? err : "captured", (mono_ns() - t0) / 1e6, (t1 - t0) / 1e6);
+        return err;
     }
-    err = nc_state_write(g_req.path, &info, sections, NSECTIONS, !g_req.temporary);
-    if (!err && !g_req.temporary) {
-        nc_cache_gc(g_req.path);  /* rewind prunes its own temporary blobs off the guest thread */
+    err = nc_state_write(g_req.path, &info, k_sections, NSECTIONS, true);
+    if (!err) {
+        nc_cache_gc(g_req.path);
     }
     struct stat st;
     nc_log("hakuX-native-state", "save %s: %s (devices and I/O %.0f ms, written in %.0f ms, %.1f MiB, %s)", g_req.path,
@@ -223,9 +232,18 @@ static const char *request_save(const char *path, bool temporary)
     if (!hle_pb_active()) {
         return "savestates need push-buffer mode";
     }
+    if (pthread_mutex_trylock(&g_save_mu) != 0) {
+        return "another state is being saved";
+    }
     pthread_once(&g_req_once, init_req);    /* the guest CPU waits on it only for a request */
     const uint64_t t0 = mono_ns();
     const bool was_paused = nc_paused();
+    RewindSnapshot snapshot = {0};
+    if (temporary && !nc_ram_rewind_prepare(&snapshot.body[0], g_core->vm.ram_size)) {
+        nc_buf_free(&snapshot.body[0]);
+        pthread_mutex_unlock(&g_save_mu);
+        return "out of memory preparing rewind RAM";
+    }
     /* the frame before the next flip: the decoder stops at its stall, the
      * guest runs on to its next kernel entry (paused meanwhile: for that) */
     if (was_paused) {
@@ -242,20 +260,20 @@ static const char *request_save(const char *path, bool temporary)
     } else {
         pthread_mutex_lock(&g_req.mu);
         snprintf(g_req.path, sizeof(g_req.path), "%s", path);
-        g_req.temporary = temporary;
+        g_req.snapshot = temporary ? &snapshot : NULL;
         g_req.pending = true;
         g_req.taking = false;
         g_req.done = false;
         g_req.result = NULL;
         pthread_mutex_unlock(&g_req.mu);
+        if (temporary && !was_paused) nc_audio_rewind_capture(true);
         nc_pause_set(true);
         nc_pause_kick();
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
         ts.tv_sec += 15;
-        /* 15 s for the guest CPU to take the request; once it has, the
-         * state is being written and the game resumes only after it (the
-         * devices would change what it writes) */
+        /* 15 s to take the request. The caller owns the snapshot until
+         * the guest finishes collecting it. */
         pthread_mutex_lock(&g_req.mu);
         int rc = 0;
         while (!g_req.done && (rc == 0 || g_req.taking)) {
@@ -264,11 +282,21 @@ static const char *request_save(const char *path, bool temporary)
         }
         result = g_req.done ? g_req.result : "the game did not stop";
         g_req.pending = false;          /* not taken: withdrawn */
+        g_req.snapshot = NULL;
         pthread_mutex_unlock(&g_req.mu);
     }
     hle_pb_unpark();
     nc_pause_set(was_paused);
+    if (temporary) {
+        nc_audio_rewind_capture(false);
+        if (!result) {
+            nc_ram_rewind_finish(&snapshot.body[0], snapshot.info.ram_size);
+            result = nc_state_write_collected(path, &snapshot.info, k_sections, snapshot.body, NSECTIONS, false);
+        }
+        for (unsigned i = 0; i < NSECTIONS; i++) nc_buf_free(&snapshot.body[i]);
+    }
     nc_log("hakuX-native-state", "save: %s in %.0f ms", result ? result : "saved", (mono_ns() - t0) / 1e6);
+    pthread_mutex_unlock(&g_save_mu);
     return result;
 }
 

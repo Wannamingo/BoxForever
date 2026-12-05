@@ -38,12 +38,12 @@
   <string name="ui_library_boxes">Карусель от края до края</string>
   <string name="ui_library_details_view">Список и описание</string>
   <string name="ui_library_play">Играть</string>
+  <string name="ui_description_title">Описание</string>
   <string name="ui_description_loading">Загрузка описания…</string>
   <string name="ui_description_unavailable">Описание недоступно</string>
   <string name="ui_carousel_previous">Предыдущая игра</string>
   <string name="ui_carousel_next">Следующая игра</string>
   <string name="ui_carousel_position">%1$d из %2$d</string>
-  <string name="ui_carousel_details">Подробнее</string>
   <string name="ui_library_cover_size">Размер обложек</string>
   <string name="ui_library_cover_small">Маленькие</string>
   <string name="ui_library_cover_medium">Средние</string>
@@ -55,4 +55,9 @@
   <string name="ui_pause_title">Игра приостановлена</string>
   <string name="ui_pause_settings">Настройки игры</string>
   <string name="ui_hud_format">FPS: %1$.0f  |  %2$.1fмс ср.  /  %3$.1fмс посл.</string>
+  <string name="ui_library_compact_bar">Компактная панель библиотеки</string>
+  <string name="ui_library_haptics">Виброотклик в библиотеке</string>
+  <string name="ui_library_haptics_desc">Вибрация при долгом нажатии на игру для открытия её карточки.</string>
+  <string name="ui_library_retry_cover">Повторить загрузку обложки</string>
+  <string name="ui_library_retry_cover_failed">Не удалось загрузить обложку из каталога.</string>
 </resources>

@@ -108,10 +108,10 @@ void AssertHandler(const char* Message) {
   abort();
 }
 
-uint64_t TscRatioQ32() {
+uint64_t HostCounterHz() {
   uint64_t Freq;
   asm volatile("mrs %0, cntfrq_el0" : "=r"(Freq));
-  return static_cast<uint64_t>((static_cast<unsigned __int128>(733'333'333) << 32) / Freq);
+  return Freq;
 }
 
 } // namespace
@@ -183,6 +183,10 @@ struct NcCpu {
   Syscalls Sys;
   Signals Sig;
   FEXCore::Core::InternalThreadState* Thread {};
+  uint64_t CounterHz = HostCounterHz();
+  uint64_t TscRatioQ32 = (static_cast<uint64_t>(733'333'333) << 32) / CounterHz;
+  uint64_t ClockAnchorNs = 0;
+  uint64_t ClockAnchorCycles = 0;
   FEXCore::Core::CPUState::gdt_segment Gdt[32] {};
   SavedState Reset {}; // the JIT's reset state, for new guest threads
   bool X87Watch = false;  // reduced x87 with precision control: watch FCW.PC (nc_cpu_x87_single_check)
@@ -342,7 +346,7 @@ extern "C" NcCpu* nc_cpu_create(const NcCpuConfig* cfg, uint32_t fs_base) {
     Cpu->CTX->SetHookQuery(HookAdapter, Cpu);
   }
   Cpu->CTX->EnableExitOnHLT();
-  Cpu->CTX->SetGuestCycleCounterRatio(TscRatioQ32());
+  Cpu->CTX->SetGuestCycleCounterRatio(Cpu->TscRatioQ32);
   if (!Cpu->CTX->InitCore()) {
     nc_log("hakuX-native", "cpu: InitCore failed");
     delete Cpu;
@@ -459,6 +463,22 @@ extern "C" uint64_t nc_cpu_guest_cycles(NcCpu* cpu) {
 
 extern "C" void nc_cpu_guest_cycles_set(NcCpu* cpu, uint64_t ticks) {
   cpu->Thread->CurrentFrame->CycleCounterOffset = nc_cpu_host_cycles() - ticks;
+}
+
+extern "C" void nc_cpu_clock_anchor(NcCpu* cpu, uint64_t guest_ns, uint64_t ticks) {
+  cpu->ClockAnchorNs = guest_ns;
+  cpu->ClockAnchorCycles = ticks;
+}
+
+extern "C" uint64_t nc_cpu_clock_cycles(NcCpu* cpu, uint64_t guest_ns) {
+  const uint64_t elapsed = guest_ns - cpu->ClockAnchorNs;
+  const uint64_t whole = elapsed / 1'000'000'000 * cpu->CounterHz;
+  const uint64_t fraction = elapsed % 1'000'000'000 * cpu->CounterHz / 1'000'000'000;
+  return cpu->ClockAnchorCycles + whole + fraction;
+}
+
+extern "C" uint64_t nc_cpu_clock_tsc(NcCpu* cpu, uint64_t guest_ns) {
+  return (static_cast<unsigned __int128>(nc_cpu_clock_cycles(cpu, guest_ns)) * cpu->TscRatioQ32) >> 32;
 }
 
 extern "C" bool nc_cpu_x87_single(NcCpu* cpu) {

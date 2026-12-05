@@ -37,12 +37,12 @@
   <string name="ui_library_boxes">Carrusel de lado a lado</string>
   <string name="ui_library_details_view">Lista y detalles</string>
   <string name="ui_library_play">Jugar</string>
+  <string name="ui_description_title">Descripción</string>
   <string name="ui_description_loading">Cargando descripción…</string>
   <string name="ui_description_unavailable">Descripción no disponible</string>
   <string name="ui_carousel_previous">Juego anterior</string>
   <string name="ui_carousel_next">Juego siguiente</string>
   <string name="ui_carousel_position">%1$d de %2$d</string>
-  <string name="ui_carousel_details">Detalles</string>
   <string name="ui_library_cover_size">Tamaño de portada</string>
   <string name="ui_library_cover_small">Pequeño</string>
   <string name="ui_library_cover_medium">Medio</string>
@@ -54,4 +54,9 @@
   <string name="ui_pause_title">Juego pausado</string>
   <string name="ui_pause_settings">Configuración del juego</string>
   <string name="ui_hud_format">FPS: %1$.0f  |  %2$.1f ms media  /  %3$.1f ms último</string>
+  <string name="ui_library_compact_bar">Barra compacta de la biblioteca</string>
+  <string name="ui_library_haptics">Vibración táctil en la biblioteca</string>
+  <string name="ui_library_haptics_desc">Vibra al mantener pulsado un juego para abrir sus detalles.</string>
+  <string name="ui_library_retry_cover">Volver a descargar la portada</string>
+  <string name="ui_library_retry_cover_failed">No se pudo descargar una portada del catálogo.</string>
 </resources>

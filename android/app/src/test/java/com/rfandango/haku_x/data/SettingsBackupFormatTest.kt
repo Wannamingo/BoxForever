@@ -20,7 +20,9 @@ class SettingsBackupFormatTest {
         "4541005B.2/racing_steering" to "arrows",
         "4541005B.2/racing_bindings" to "RIGHT_TRIGGER=A,LEFT_TRIGGER=RIGHT_STICK_DOWN",
         "12345678.1/racing_bindings" to "RIGHT_TRIGGER=RIGHT_STICK_UP,LEFT_TRIGGER=X"),
-      "library_ui" to mapOf("covers" to true, "cover_size" to 2, LibraryPresentation.ASK_ON_LAUNCH to false),
+      "library_ui" to mapOf("covers" to true, "cover_size" to 2, LibraryPresentation.ASK_ON_LAUNCH to false,
+        LibraryPresentation.CAROUSEL_COVER_SIZE to 0, LibraryPresentation.COMPACT_LIBRARY_BAR to true,
+        "cover_titles" to false, LibraryPresentation.LIBRARY_HAPTICS to false),
     ),
     SettingsBackupFormat.files.associateWith { name -> when (name) {
       "overlay_layout.json" -> """{"version":2,"controls":{"A":{"x":0.8,"y":0.7,"r":0.072,"v":true,"o":0},"VISIBILITY":{"x":0.4,"y":0.2,"r":0.05,"v":false,"o":0}}}"""

@@ -35,6 +35,7 @@ typedef struct HleVshKey {
                                    no oFog: distance 0, else factor 1) */
     uint8_t zclamp;             /* depth clamped, not clipped (the pipeline's: in the
                                    padding, the key's size is the pipeline record's) */
+    uint8_t arl_floor;          /* floor the guest index without the rounding bias */
 } HleVshKey;
 
 /* Direct screen-space X/Y binding, or -1 when it cannot be proven. */

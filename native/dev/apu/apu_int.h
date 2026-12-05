@@ -124,6 +124,8 @@ extern MCPXAPUState *g_state; /* the one APU: the savestate section's */
 int apu_out_open(int capacity_bytes, int samples, pthread_cond_t *wake);
 /* the bytes queued */
 int apu_out_queued(void);
+bool apu_out_rewind_buffered(void);
+int apu_out_rewind_reserve(unsigned speed);
 /* one EP frame in (the frame thread: the only producer; there is room) */
 void apu_out_push(const void *frame, int bytes);
 /* debug (HAKUX_APU_STATS): callbacks, and those that came up short, since

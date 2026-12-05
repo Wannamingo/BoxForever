@@ -19,6 +19,7 @@
  * per display refresh.
  */
 #include "native/app/app.h"
+#include "native/dev/dev.h"
 #include "native/app/emulation_speed.h"
 #include "native/core/cheats.h"
 #include "native/core/xcheat.h"
@@ -343,6 +344,18 @@ EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_n
     JNIEnv *env, jclass cls, jstring jpath)
 {
     return save_game_state(env, jpath, true);
+}
+
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetRewindAudioBuffer(
+    JNIEnv *env, jclass cls, jboolean enabled)
+{
+    nc_audio_set_rewind_buffer(enabled != JNI_FALSE);
+}
+
+EXPORT JNIEXPORT jboolean JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeRewindAudioReady(
+    JNIEnv *env, jclass cls)
+{
+    return nc_audio_rewind_ready() ? JNI_TRUE : JNI_FALSE;
 }
 
 /* debug: a new value of debug.hakux.state ("save:<slot>", "load:<slot>")

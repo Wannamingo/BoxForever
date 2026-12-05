@@ -6,7 +6,7 @@
 
 BoxForever es un emulador de la Xbox original para Android. Requiere un dispositivo ARM64 con Android 9 o posterior.
 
-**[Descargar APK 3.1.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.4/BoxForever-3.1.4-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
+**[Descargar APK 3.1.5](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.5/BoxForever-3.1.5-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.5) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
 [Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/)
 
@@ -14,7 +14,16 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — apoyar en rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novedades de BoxForever 3.1.4
+## Novedades de BoxForever 3.1.5
+
+- Rebobina hasta un punto guardado o mantén pulsado el botón asignado del mando para acelerar a 1,5× o 2×.
+- OutRun 2006 acelera toda la carrera. Se mantiene la reproducción de audio al grabar puntos y se reduce el parpadeo con el controlador Vulkan del sistema en RG476H.
+- Portadas más grandes en los carruseles, barra compacta, reintento de descarga de portadas y vibración opcional.
+- Se eliminan los duplicados al reimportar Slang. Los shaders y entrenadores importados se pueden eliminar por separado.
+
+[Notas completas de la versión 3.1.5 (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.5#english)
+
+## Funciones añadidas en BoxForever 3.1.4
 
 - Se corrigió un cierre de OutRun 2006 durante los vídeos de inicio al restaurar la escritura en todos los mapeos de la página invitada.
 - Se recuperaron las sombras dinámicas de Splinter Cell y se corrigió la geometría que desaparecía con Vulkan del sistema en Mali-G57.
@@ -22,6 +31,17 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 - Cambiar orden se desplaza junto con las demás acciones del menú de pausa y se puede mover como cualquier otra opción.
 
 [Notas completas de la versión 3.1.4 (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.4#english)
+
+## Funciones introducidas en BoxForever 3.1.1
+
+- El asistente de migración desde 2.0.0 muestra el contenido de la copia, protege las ranuras ocupadas y permite guardar una copia nueva primero.
+- La biblioteca ahora admite favoritos, colecciones y carátulas personalizadas para cualquier juego.
+- Compara las versiones local y en la nube de la ranura 1 por fecha, dispositivo y vista previa. Restaura una copia en una ranura libre.
+- Elige el perfil táctil desde la ficha del juego o la pausa. Halo 2 permite apuntar y disparar con un dedo. Burnout 3 ofrece volante o flechas, pedales y giroscopio.
+- Correcciones gráficas en Halo 2, Area 51, Republic Commando, Max Payne 2 y Midtown Madness 3. Mejor actualización de texturas y compatibilidad con más secciones de XBE.
+- Crea un informe local desde la ficha del juego o la pausa con el controlador Vulkan, los ajustes y las métricas disponibles.
+
+[Notas completas de la versión 3.1.1 (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.1#english)
 
 ## Funciones introducidas en BoxForever 3.0.0
 
@@ -46,7 +66,7 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 ## Instalación
 
-1. Descarga el APK firmado. La versión 3.1.4 usa el paquete `io.github.wannamingo.boxforever`, por lo que Android la instala por separado de la versión pública 2.0.0. Conserva la instalación anterior hasta transferir y comprobar los datos que necesites. Las actualizaciones con el mismo identificador mantienen los datos de la aplicación.
+1. Descarga el APK firmado. La versión 3.1.5 usa el paquete `io.github.wannamingo.boxforever`, por lo que Android la instala por separado de la versión pública 2.0.0. Conserva la instalación anterior hasta transferir y comprobar los datos que necesites. Las actualizaciones con el mismo identificador mantienen los datos de la aplicación.
 2. En la biblioteca, selecciona la carpeta que contiene tus imágenes ISO, XISO, CCI, CHD o CSO. También puedes iniciar juegos desde carpetas con `default.xbe`.
 3. Selecciona un controlador general en Ajustes o uno específico en la ficha del juego. Opciones disponibles: Vulkan del sistema, MaliSX2 0.6.1, Unified 0.5.1, Unified 0.5.15 experimental e importación desde ZIP.
 
@@ -60,7 +80,7 @@ BoxForever es compatible con ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG 
 
 ## Compilación y código fuente
 
-El código de la versión 3.1.4 está en la etiqueta `boxforever-v3.1.4` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](android/README.md)
+El código de la versión 3.1.5 está en la etiqueta `boxforever-v3.1.5` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.5/android/README.md)
 
 ## Licencia y créditos
 

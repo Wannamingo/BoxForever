@@ -2,6 +2,7 @@
 #include "hw/xbox/hle/shader/ff.h"
 #include "hw/xbox/hle/vk/horplus_layout.h"
 #include "hle_test.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,21 @@ static void test_program(void)
 }
 
 /* S32K attributes arrive as ivec4, CMP as one packed int */
+static void test_midtown_paris_arl(void)
+{
+    const uint32_t bits = 0x426bffff;
+    float index;
+    memcpy(&index, &bits, sizeof(index));
+    HT_EQ_INT((int)floorf(index), 58);
+    HT_EQ_INT((int)floorf(index + 1.0f / 1024.0f), 59);
+
+    const HleVshKey key = { .in_mask = 1u | 1u << 3 | 1u << 4, .arl_floor = 1 };
+    HT_CHECK(hle_vsh_glsl(k_prog[0], NSLOTS, &key, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "A0 = int(floor(m.x));") != NULL);
+    HT_CHECK(strstr(buf, "c[clamp(A0 + 121, 0, 191)]") != NULL);
+    dump("vsh_midtown_paris");
+}
+
 static void test_attr_kinds(void)
 {
     HleVshKey k = { .in_mask = 0x19, .int_mask = 0x08, .cmp_mask = 0x10 };
@@ -297,6 +313,7 @@ static void test_horplus_projection_with_clamped_vertex_offset(void)
 int main(void)
 {
     HT_RUN(test_program);
+    HT_RUN(test_midtown_paris_arl);
     HT_RUN(test_attr_kinds);
     HT_RUN(test_no_final);
     HT_RUN(test_stops_at_final);

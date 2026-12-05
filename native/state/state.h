@@ -150,6 +150,13 @@ enum { NC_STATE_AT_ENTRY = 1, NC_STATE_AT_IDLE = 2 };
  * with every device quiesced (save.c). NULL: saved; else why not. */
 const char *nc_state_write(const char *path, const NcStateInfo *info, const NcStateSection *secs,
                            unsigned nsecs, bool durable);
+/* Collect live sections while the devices are stopped. The caller owns the
+ * buffers, including any partially collected sections when capture fails. */
+const char *nc_state_collect(const NcStateSection *secs, NcBuf *body, unsigned nsecs);
+/* Commit the immutable sections. No access to the running emulation. */
+const char *nc_state_write_collected(const char *path, const NcStateInfo *info,
+                                     const NcStateSection *secs, const NcBuf *body,
+                                     unsigned nsecs, bool durable);
 
 /* Reads the state at path: the header into *info, and each section through
  * secs (refused: a section this core doesn't know, or one older than its

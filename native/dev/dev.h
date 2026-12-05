@@ -44,6 +44,10 @@ void nc_dev_apu_spin_wait(const uint32_t *word);
  * with it. */
 void nc_dev_apu_time_held(uint64_t ns);
 void nc_dev_apu_dump_idle_trace(void);
+/* Keep enough real samples queued to play through a rewind snapshot. */
+void nc_audio_set_rewind_buffer(bool enabled);
+void nc_audio_rewind_capture(bool active);
+bool nc_audio_rewind_ready(void);
 /* aci.c: the AC'97 audio codec interface (0xFEC00000, IRQ 6). */
 void nc_dev_aci_init(struct NcVm *vm);
 /* nvnet.c: the Ethernet controller (0xFEF00000, IRQ 4) and its link state for

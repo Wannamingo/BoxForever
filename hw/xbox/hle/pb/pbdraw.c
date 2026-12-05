@@ -1603,25 +1603,6 @@ void hle_pbd_trap(void)
 
 static uint32_t object_at(uint32_t pa);
 
-/* A frame presented: the frame rate in the log every 5 s (perf A/B from
- * logcat: hakuX-hle-fps). */
-static void fps_log(void)
-{
-    static int64_t s_t0;
-    static unsigned s_n, s_n0;
-    const int64_t now = g_get_monotonic_time();
-    s_n++;
-    if (!s_t0) {
-        s_t0 = now;
-        s_n0 = s_n;
-    } else if (now - s_t0 >= 5000000) {
-        hle_log("hakuX-hle-fps", "%.1f fps (%u frames in %.2f s)",
-                (s_n - s_n0) * 1e6 / (double)(now - s_t0), s_n - s_n0, (now - s_t0) / 1e6);
-        s_t0 = now;
-        s_n0 = s_n;
-    }
-}
-
 /* The part of object o the display shows: as many of its pixels from its top
  * left as the display has (ax x ay samples each: an antialiased target's),
  * as the NV2A's scanout reads them; it scales nothing. A frame buffer made
@@ -1663,7 +1644,6 @@ static void present_now(uint32_t id)
     g_pd.kick_ns = hle_now_ns();
     g_pd.vis_unsent = false;
     hle_disp_present(c->swap_id);           /* applies once the back end writes it */
-    fps_log();
     g_pd.epoch++;
 }
 
@@ -1742,7 +1722,6 @@ static bool present_flipped(void)
     __atomic_store_n(&g_pd.shown_ns, hle_now_ns(), __ATOMIC_RELAXED);
     hle_hitch_frame(id, HLE_FR_FLIP);
     hle_disp_present(id);
-    fps_log();
     if (g_pd.flipped_presents++ < 4) {
         hle_log("hakuX-hle-pb", "scanout: swap %u, flipped before it came, had no flip since: shown "
                 "(first 4 logged)", id);
@@ -1938,7 +1917,6 @@ void hle_pbd_overlay(bool show)
         hle_hitch_frame(s->swap_id, HLE_FR_FLIP);
         hle_fe_commit();
         hle_disp_present(s->swap_id);
-        fps_log();
         g_pd.epoch++;
     }
     static unsigned s_logged;
@@ -1981,7 +1959,6 @@ void hle_pb_flipped(uint32_t start)
     __atomic_store_n(&g_pd.flipped_ns, hle_now_ns(), __ATOMIC_RELAXED);     /* once a frame */
     hle_hitch_frame(id, HLE_FR_FLIP);
     hle_disp_present(id);
-    fps_log();
     g_pd.shown++;
 }
 
@@ -2203,18 +2180,42 @@ static uint32_t attr_bytes(uint32_t fmt)
 
 /* ---- 2D blits ---- */
 
-/* The colour object whose memory starts at pa (the one bound last), else 0 */
-static uint32_t object_at(uint32_t pa)
+/* A 2D blit specifies a linear row pitch and pixel size. Prefer the image
+ * with that layout when a later render target aliases the same address. */
+static uint32_t object_for_view(uint32_t pa, HleTexView view)
 {
-    const PbObj *best = NULL;
+    const PbObj *best = NULL, *latest = NULL;
+    HleTexView best_view = { 0 };
+    const bool trace = view.pitch && g_hle.title.xbe.title_id == 0x54510018u;
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         const PbObj *o = &g_pd.objs[i];
         const HleFmtInfo *oi = o->d.pa == pa && !o->cube && !o->tex_view ? hle_fmt_info(o->d.xfmt) : NULL;
-        if (oi && !(oi->flags & HLE_FI_DEPTH) && (!best || o->bound > best->bound)) {
+        if (!oi || (oi->flags & HLE_FI_DEPTH)) {
+            continue;
+        }
+        const HleTexView candidate = { o->d.pitch, o->d.w, o->d.h, oi->bpp };
+        if (!best || hle_tex_view_prefer(view, candidate, o->bound, best_view, best->bound)) {
             best = o;
+            best_view = candidate;
+        }
+        if (trace && (!latest || o->bound > latest->bound)) {
+            latest = o;
+        }
+    }
+    if (latest && latest != best) {
+        static unsigned logged;
+        if (logged < 8) {
+            logged++;
+            hle_log("hakuX-hle-pb", "blit alias %08x: pitch %u bpp %u selected surface %u over %u (pitch %u)",
+                    pa, view.pitch, view.bpp, best->id, latest->id, latest->d.pitch);
         }
     }
     return best ? best->id : 0;
+}
+
+static uint32_t object_at(uint32_t pa)
+{
+    return object_for_view(pa, (HleTexView){ 0 });
 }
 
 /* A colour target whose memory is exactly face f of a cube (w x w texels
@@ -2343,13 +2344,13 @@ static const HleSurfDesc *object_desc(uint32_t id)
     return NULL;
 }
 
-void hle_pbd_blit_begin(uint32_t sbase, uint32_t dbase)
+void hle_pbd_blit_begin(uint32_t sbase, uint32_t sp, uint32_t dbase, uint32_t dp, uint32_t bpp)
 {
     if (!g_pd.on || !g_pd.device) {
         return;
     }
-    rt_cpu_sync(object_at(sbase));
-    rt_cpu_sync(object_at(dbase));
+    rt_cpu_sync(object_for_view(sbase, (HleTexView){ .pitch = sp, .bpp = bpp * 8 }));
+    rt_cpu_sync(object_for_view(dbase, (HleTexView){ .pitch = dp, .bpp = bpp * 8 }));
 }
 
 void hle_pbd_blit(uint32_t sbase, uint32_t sp, uint32_t dbase, uint32_t dp, uint32_t bpp,
@@ -2358,7 +2359,8 @@ void hle_pbd_blit(uint32_t sbase, uint32_t sp, uint32_t dbase, uint32_t dp, uint
     if (!g_pd.on || !g_pd.device) {
         return;
     }
-    uint32_t src = object_at(sbase), dst = object_at(dbase);
+    uint32_t src = object_for_view(sbase, (HleTexView){ .pitch = sp, .bpp = bpp * 8 });
+    uint32_t dst = object_for_view(dbase, (HleTexView){ .pitch = dp, .bpp = bpp * 8 });
     if (g_dlog_left > 0) {
         hle_log("hakuX-hle-pb", "blit %08x/%u -> %08x/%u bpp %u %ux%u from %u,%u to %u,%u objects %u -> %u",
                 sbase, sp, dbase, dp, bpp, w, h, ix, iy, ox, oy, src, dst);
@@ -2881,6 +2883,38 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
             (!best || hle_tex_view_prefer(view, candidate, o->bound, best_view, best->bound))) {
             best = o;
             best_view = candidate;
+        }
+    }
+    /* Beyond Good & Evil creates linear and swizzled 128 x 128 A8R8G8B8
+     * render images over the same address. An unwritten swizzled image can
+     * win on bind order alone and hide the pixels already drawn there. */
+    if (best && !best->written && best->d.xfmt == HLE_XFMT_A8R8G8B8 &&
+        code == HLE_XFMT_A8R8G8B8 && !(fmt & HLE_FMT_CUBEMAP) &&
+        HLE_FMT_GET(fmt, HLE_FMT_DIM_SHIFT) == 2 && HLE_FMT_GET(fmt, HLE_FMT_MIPMAP_SHIFT) == 1 &&
+        HLE_FMT_GET(fmt, HLE_FMT_USIZE_SHIFT) == 7 && HLE_FMT_GET(fmt, HLE_FMT_VSIZE_SHIFT) == 7 &&
+        best_view.w == 128 && best_view.h == 128 && g_hle.title.xbe.title_id == 0x55530018u) {
+        for (unsigned i = 0; i < g_pd.nobjs; i++) {
+            PbObj *o = &g_pd.objs[i];
+            const HleTexView linear = { o->d.pitch, o->d.w, o->d.h, 32 };
+            if (o->d.pa == pa && o->d.xfmt == HLE_XFMT_LIN_A8R8G8B8 && !o->cube && !o->tex_view &&
+                o->written && !obj_superseded(o) &&
+                hle_tex_view_use_linear_alias(best_view, best->written, linear, o->written_rows)) {
+                const uint32_t end = pa + linear.pitch * linear.h;
+                uint32_t page = pa & ~4095u;
+                while (page < end && !edge_dirty(page)) {
+                    page += 4096;
+                }
+                if (page < end) {
+                    continue;
+                }
+                static unsigned logged;
+                if (logged < 4) {
+                    logged++;
+                    hle_log("hakuX-hle-pb", "swizzled texture %08x: unwritten image %u, using linear image %u",
+                            pa, best->id, o->id);
+                }
+                return o->id;
+            }
         }
     }
     if (best) {

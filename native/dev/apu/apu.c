@@ -383,9 +383,20 @@ static void throttle(MCPXAPUState *d)
 
     int64_t start_us = apu_host_us();
     int queued_bytes = apu_out_queued();
+    int low = d->monitor.queued_bytes_low;
+    int high = d->monitor.queued_bytes_high;
+    if (apu_out_rewind_buffered()) {
+        /* At 2x on the G57 the APU can take longer to catch up after the
+         * snapshot. Size the reserve in output time and leave one EP frame. */
+        const int room = d->monitor.fifo_capacity_bytes - (int)sizeof(d->monitor.frame_buf);
+        const int step = d->monitor.device_buffer_bytes;
+        const int reserve = apu_out_rewind_reserve(speed);
+        low = MAX(low, MIN(reserve, room - step));
+        high = MIN(room, MAX(high, low + 2 * step));
+    }
 
     while (!apu_ld(&d->exiting) && !nc_paused() &&
-           queued_bytes >= d->monitor.queued_bytes_high) {
+           queued_bytes >= high) {
         apu_cond_timedwait_ms(&d->cond, &d->lock, EP_FRAME_US / 1000);
         if (apu_ld(&d->exiting)) {
             break;
@@ -395,7 +406,7 @@ static void throttle(MCPXAPUState *d)
 
     /* Above the low watermark, frames are paced in real time (one GP frame
      * per GP_FRAME_US). */
-    if (queued_bytes > d->monitor.queued_bytes_low) {
+    if (queued_bytes > low) {
         int64_t now_us = apu_host_us();
         if (d->next_frame_time_us == 0 ||
             now_us - d->next_frame_time_us > EP_FRAME_US) {
@@ -408,7 +419,7 @@ static void throttle(MCPXAPUState *d)
         /* Nudge frame timing based on queue level to avoid drifting
          * toward one of the watermarks.
          */
-        int mid = (d->monitor.queued_bytes_low + d->monitor.queued_bytes_high) / 2;
+        int mid = (low + high) / 2;
         d->next_frame_time_us += (queued_bytes > mid) - (queued_bytes < mid);
     } else {
         d->next_frame_time_us = start_us;

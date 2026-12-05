@@ -48,4 +48,11 @@
     <item>Novo efeito VHS ajustável e importação beta de predefinições Slang de arquivos ZIP ou pastas em Tela e imagem → Shaders.</item>
     <item>Alterar ordem agora rola com as outras ações do menu de pausa e pode ser movido como qualquer outro item.</item>
   </string-array>
+  <string-array name="release_315_changes">
+    <item>Volte no tempo e configure os botões do controle. Segure o botão de avanço rápido para jogar em 1,5× ou 2×.</item>
+    <item>As corridas de OutRun 2006 aceleram como esperado. As capturas de retrocesso mantêm o áudio, e uma correção do Vulkan reduz a cintilação das texturas no RG476H.</item>
+    <item>Capas maiores nos carrosséis, barra compacta, nova tentativa de baixar capas e vibração opcional. As descrições ficam nos detalhes do jogo.</item>
+    <item>Importações repetidas do Slang são deduplicadas. É possível excluir presets e trainers importados individualmente.</item>
+    <item>Melhorias na entrada do controle e na renderização de vários jogos.</item>
+  </string-array>
 </resources>

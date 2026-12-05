@@ -192,6 +192,8 @@ static int compare_double(const void *a, const void *b)
 static struct {
     bool paused;
     int64_t last;
+    int64_t fps_start;
+    unsigned fps_frames;
     unsigned count, next;
     double ms[REPORT_INTERVALS];
 } g_report;
@@ -203,6 +205,8 @@ void hle_disp_report_pause(bool paused)
     if (g_report.paused != paused) {
         g_report.paused = paused;
         g_report.last = 0;
+        g_report.fps_start = 0;
+        g_report.fps_frames = 0;
     }
     hle_mutex_unlock(&g_disp.lock);
 }
@@ -374,10 +378,26 @@ void hle_disp_present_late(bool on)
 bool hle_disp_present(uint32_t swap_id)
 {
     bool found = false;
+    unsigned frames = 0;
+    int64_t elapsed = 0;
     if (!g_disp.inited) {
         return false;
     }
     hle_mutex_lock(&g_disp.lock);
+    if (!g_report.paused) {
+        const int64_t now = g_get_monotonic_time();
+        if (!g_report.fps_start) {
+            g_report.fps_start = now;
+        } else {
+            g_report.fps_frames++;
+            if (now - g_report.fps_start >= 5000000) {
+                elapsed = now - g_report.fps_start;
+                frames = g_report.fps_frames;
+                g_report.fps_start = now;
+                g_report.fps_frames = 0;
+            }
+        }
+    }
     for (int i = 0; i < HLE_DISP_SLOTS; i++) {
         HleDispSlot *s = &g_disp.s[i];
         if (s->state != SLOT_FREE && s->swap_id == swap_id) {
@@ -391,6 +411,10 @@ bool hle_disp_present(uint32_t swap_id)
     }
     hle_cond_broadcast(&g_disp.cond);
     hle_mutex_unlock(&g_disp.lock);
+    if (frames) {
+        hle_log("hakuX-hle-fps", "%.1f fps (%u frames in %.2f s)",
+                frames * 1e6 / (double)elapsed, frames, elapsed / 1e6);
+    }
     return found;
 }
 

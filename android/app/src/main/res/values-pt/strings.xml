@@ -58,7 +58,7 @@
   <string name="game_racing_right">DIREITA</string>
   <string name="game_racing_gyro">Giroscópio para corridas</string>
   <string name="game_racing_gyro_status">Giroscópio para corridas · %1$s</string>
-  <string name="game_touch_shooter_hint">Deslize o dedo no lado direito para olhar ou arraste a partir de R para mirar e atirar. Para pausar, toque no ícone de pausa ou deslize para cima a partir de uma área livre no canto inferior esquerdo. Você pode trocar de perfil no menu de pausa.</string>
+  <string name="game_touch_shooter_hint">Deslize o dedo no lado direito para olhar ou arraste a partir de R para mirar e atirar. Toque no ícone de pausa para abrir o menu, onde você pode trocar de perfil.</string>
   <string name="game_touch_use_this_session">Até o fim desta sessão</string>
   <string name="game_touch_remember_for_game">Lembrar para este jogo</string>
   <string name="game_gyro_steering">Direção (analógico esquerdo)</string>

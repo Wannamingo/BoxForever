@@ -242,47 +242,48 @@ static bool write_all(int fd, const void *p, size_t n)
     return true;
 }
 
-const char *nc_state_write(const char *path, const NcStateInfo *info, const NcStateSection *secs,
-                           unsigned nsecs, bool durable)
+const char *nc_state_collect(const NcStateSection *secs, NcBuf *body, unsigned nsecs)
 {
-    static char why[256];
-    NcBuf *body = calloc(nsecs, sizeof(NcBuf));
+    static _Thread_local char why[256];
+    for (unsigned i = 0; i < nsecs; i++) {
+        if (!secs[i].save(&body[i])) {
+            snprintf(why, sizeof(why), "the %s state could not be saved", secs[i].name);
+            return why;
+        }
+        if (body[i].fail) {
+            snprintf(why, sizeof(why), "out of memory saving the %s state", secs[i].name);
+            return why;
+        }
+    }
+    return NULL;
+}
+
+const char *nc_state_write_collected(const char *path, const NcStateInfo *info,
+                                     const NcStateSection *secs, const NcBuf *body,
+                                     unsigned nsecs, bool durable)
+{
+    static _Thread_local char why[256];
     SecEntry *tab = calloc(nsecs, sizeof(SecEntry));
-    if (!body || !tab) {
-        free(body);
-        free(tab);
+    if (!tab) {
         return "out of memory";
     }
     const char *err = NULL;
-    for (unsigned i = 0; i < nsecs && !err; i++) {
-        if (!secs[i].save(&body[i])) {
-            snprintf(why, sizeof(why), "the %s state could not be saved", secs[i].name);
-            err = why;
-        } else if (body[i].fail) {
-            snprintf(why, sizeof(why), "out of memory saving the %s state", secs[i].name);
-            err = why;
-        }
-    }
     NcBuf head = {0};
-    if (!err) {
-        nc_buf_u32(&head, NC_STATE_MAGIC);
-        nc_buf_u32(&head, NC_STATE_CONTAINER);
-        put_info(&head, info);
-        nc_buf_u32(&head, nsecs);
-        uint64_t off = head.len + (uint64_t)nsecs * sizeof(SecEntry);
-        for (unsigned i = 0; i < nsecs; i++) {
-            tab[i].tag = secs[i].tag;
-            tab[i].version = secs[i].version;
-            tab[i].off = off;
-            tab[i].len = body[i].len;
-            tab[i].crc = (uint32_t)crc32(0, body[i].p, (uInt)body[i].len);
-            off += body[i].len;
-        }
-        nc_buf_put(&head, tab, (size_t)nsecs * sizeof(SecEntry));
-        if (head.fail) {
-            err = "out of memory";
-        }
+    nc_buf_u32(&head, NC_STATE_MAGIC);
+    nc_buf_u32(&head, NC_STATE_CONTAINER);
+    put_info(&head, info);
+    nc_buf_u32(&head, nsecs);
+    uint64_t off = head.len + (uint64_t)nsecs * sizeof(SecEntry);
+    for (unsigned i = 0; i < nsecs; i++) {
+        tab[i].tag = secs[i].tag;
+        tab[i].version = secs[i].version;
+        tab[i].off = off;
+        tab[i].len = body[i].len;
+        tab[i].crc = (uint32_t)crc32(0, body[i].p, (uInt)body[i].len);
+        off += body[i].len;
     }
+    nc_buf_put(&head, tab, (size_t)nsecs * sizeof(SecEntry));
+    if (head.fail) err = "out of memory";
     if (!err) {
         char tmp[600];
         snprintf(tmp, sizeof(tmp), "%s.tmp", path);
@@ -302,11 +303,21 @@ const char *nc_state_write(const char *path, const NcStateInfo *info, const NcSt
         }
     }
     nc_buf_free(&head);
+    free(tab);
+    return err;
+}
+
+const char *nc_state_write(const char *path, const NcStateInfo *info, const NcStateSection *secs,
+                           unsigned nsecs, bool durable)
+{
+    NcBuf *body = calloc(nsecs, sizeof(*body));
+    if (!body) return "out of memory";
+    const char *err = nc_state_collect(secs, body, nsecs);
+    if (!err) err = nc_state_write_collected(path, info, secs, body, nsecs, durable);
     for (unsigned i = 0; i < nsecs; i++) {
         nc_buf_free(&body[i]);
     }
     free(body);
-    free(tab);
     return err;
 }
 

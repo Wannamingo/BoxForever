@@ -48,4 +48,11 @@
     <item>Added an adjustable VHS effect and beta import of Slang presets from ZIP archives or folders in Display and picture → Shaders.</item>
     <item>Change order now scrolls with the other pause actions and can be moved like any other item.</item>
   </string-array>
+  <string-array name="release_315_changes">
+    <item>Rewind gameplay and assign controller buttons for rewind and fast-forward. Hold fast-forward to play at 1.5× or 2×.</item>
+    <item>OutRun 2006 races now speed up as intended. Rewind snapshots preserve audio, and a Vulkan fix reduces texture flicker on RG476H.</item>
+    <item>The library has larger carousel covers, a compact toolbar, cover download retry, and optional vibration. Game descriptions are available in Game details.</item>
+    <item>Repeated Slang imports are deduplicated. Imported presets and trainers can be removed individually.</item>
+    <item>Improved controller input and rendering in several games.</item>
+  </string-array>
 </resources>

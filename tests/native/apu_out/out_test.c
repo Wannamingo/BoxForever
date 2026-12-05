@@ -25,9 +25,22 @@ void nc_log(const char *tag, const char *fmt, ...)
     va_end(ap);
 }
 
+static bool g_guest_paused;
+static unsigned g_requested_speed = 100;
+
 bool nc_paused(void)
 {
-    return false;
+    return g_guest_paused;
+}
+
+unsigned nc_ke_speed(void)
+{
+    return 100;
+}
+
+unsigned nc_ke_requested_speed(void)
+{
+    return g_requested_speed;
 }
 
 void apu_thread_start(pthread_t *t, const char *name, void *(*fn)(void *), void *arg, bool joinable)
@@ -79,6 +92,37 @@ static void check(bool ok, const char *what)
     g_failed += !ok;
 }
 
+static void check_snapshot_audio(void)
+{
+    uint8_t ring[FRAME], samples[FRAME], output[FRAME];
+    memset(samples, 0x31, sizeof(samples));
+    g_out.buf = ring;
+    g_out.cap = sizeof(ring);
+    g_out.wake = &g_wake;
+    apu_out_push(samples, sizeof(samples));
+    g_guest_paused = true;
+    int bytes = fill(output, sizeof(output));
+    check(bytes == -1 && apu_out_queued() == FRAME, "ordinary pause leaves queued audio alone");
+    nc_audio_rewind_capture(true);
+    bytes = fill(output, sizeof(output));
+    check(bytes == FRAME && memcmp(output, samples, FRAME) == 0 && apu_out_queued() == 0,
+          "rewind snapshot plays the real queued samples");
+    nc_audio_rewind_capture(false);
+    g_guest_paused = false;
+    g_out.cap = 48 * FRAME;
+    g_out.tail = 0;
+    g_out.head = 16 * FRAME;
+    nc_audio_set_rewind_buffer(true);
+    check(nc_audio_rewind_ready(), "the ordinary-speed reserve is ready");
+    g_requested_speed = 200;
+    check(!nc_audio_rewind_ready(), "a pending 2x press defers snapshots until the ring is ready");
+    g_out.head = 40 * FRAME;
+    check(nc_audio_rewind_ready(), "snapshots resume when the faster reserve is ready");
+    g_requested_speed = 100;
+    nc_audio_set_rewind_buffer(false);
+    g_out.head = g_out.tail = 0;
+}
+
 /* frames pushed (the ring drained) and callbacks over one second */
 static void second(int *pushed, uint32_t *cb, uint32_t *short_cb)
 {
@@ -92,6 +136,7 @@ static void second(int *pushed, uint32_t *cb, uint32_t *short_cb)
 
 int main(void)
 {
+    check_snapshot_audio();
     const int drain = apu_out_open(48 * FRAME, SAMPLES, &g_wake);
     g_high = 3 * drain;
     check(g_out.stream != NULL, "a stream opened");

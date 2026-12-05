@@ -1,5 +1,13 @@
 # Changelog
 
+## BoxForever 3.1.5
+
+Adds gameplay rewind and hold-to-fast-forward at 1.5× or 2×. Fixes the race clock
+and texture flicker in OutRun 2006, updates the library and cover download
+controls, and adds selective removal of imported Slang presets and trainers.
+
+[Release notes in Russian and English](releases/3.1.5.md)
+
 ## BoxForever 3.1.4
 
 Fixes an OutRun 2006 startup video crash and restores dynamic shadows and parking

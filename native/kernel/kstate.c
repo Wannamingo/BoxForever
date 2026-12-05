@@ -64,7 +64,8 @@ bool nc_kern_state_save(NcBuf *b)
     NcKState s = {0};
     nc_ke_state(&s.boot_ns, &s.time_offset, &s.guest_ns);
     /* RDTSC as the pause began: the time paused so far isn't the guest's */
-    s.guest_cycles = nc_cpu_guest_cycles(k->cpu) - (nc_cpu_host_cycles() - nc_kernel_pause_cycles());
+    s.guest_cycles = k->race_clock_tsc ? nc_cpu_clock_cycles(k->cpu, s.guest_ns)
+        : nc_cpu_guest_cycles(k->cpu) - (nc_cpu_host_cycles() - nc_kernel_pause_cycles());
     s.x87_single = nc_cpu_x87_single(k->cpu);
     s.av_saved = nc_kernel_av_saved();
     s.isr_line = nc_intr_isr_line();
@@ -97,6 +98,9 @@ bool nc_kern_state_load(NcRd *r, unsigned v)
     k->nstack_free = 0;                 /* the boot's slots given back, not the state's */
     nc_ke_state_set(s.boot_ns, s.time_offset, s.guest_ns);
     nc_cpu_guest_cycles_set(k->cpu, s.guest_cycles);
+    if (k->race_clock_tsc) {
+        nc_cpu_clock_anchor(k->cpu, s.guest_ns, s.guest_cycles);
+    }
     if (s.x87_single) {
         nc_cpu_x87_single_restore(k->cpu);
     }

@@ -28,4 +28,14 @@ static inline bool hle_tex_view_needs_crop(HleTexView texture, HleTexView target
     return texture.w && texture.h && hle_tex_view_fits(texture, target) &&
            (texture.w != target.w || texture.h != target.h);
 }
+
+/* A normalized view can sample a fully drawn, tightly packed target at
+ * the same address when its own render image has never been initialized. */
+static inline bool hle_tex_view_use_linear_alias(HleTexView texture, uint64_t swizzled_written,
+                                                HleTexView linear, uint32_t linear_written_rows)
+{
+    return !swizzled_written && !texture.pitch && texture.bpp && texture.w && texture.h &&
+           linear.w == texture.w && linear.h == texture.h && linear.bpp == texture.bpp &&
+           linear.pitch == texture.w * (texture.bpp / 8) && linear_written_rows >= texture.h;
+}
 #endif

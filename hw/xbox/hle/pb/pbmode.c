@@ -513,7 +513,7 @@ static void blit(const uint32_t *r)
         g_pb.copies_skipped++;
         return;
     }
-    hle_pbd_blit_begin(sbase, dbase);       /* the CPU's writes before the blit's */
+    hle_pbd_blit_begin(sbase, sp, dbase, dp, bpp);  /* the CPU's writes before the blit's */
     /* This host copy bypasses the guest's first-write trap. Finish earlier
      * uses of its rows first, including readbacks that land in guest RAM:
      * a late readback must not overwrite the new background with the old

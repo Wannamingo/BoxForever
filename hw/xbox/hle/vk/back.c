@@ -2843,8 +2843,8 @@ static void dispatch(const HleCmdHdr *h)
             close_pass_why(PE_PREP);             /* sampled render targets change layout */
             hle_draw_tex_prep(p, g_back.rt, cb_get());
         }
-        /* combiner stages reading the target at their own coordinates: a
-         * copy of it, made outside the pass */
+        /* Dependent texture reads and signed blending without framebuffer
+         * fetch sample a copy of the target made outside the pass. */
         bool snap = hle_draw_snap_needed(p, g_back.rt);
         if (snap) {
             close_pass_why(PE_COPY);

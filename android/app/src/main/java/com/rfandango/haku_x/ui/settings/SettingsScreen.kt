@@ -92,6 +92,7 @@ fun SettingsScreen(
   val sound = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
   var folders by remember { mutableStateOf(prefs.gamesFolders) }
   var askOnLaunch by remember { mutableStateOf(libraryUi.askOnLaunch) }
+  var libraryHaptics by remember { mutableStateOf(libraryUi.libraryHaptics) }
   var showLegacyMigration by rememberSaveable { mutableStateOf(false) }
   var replacing by remember { mutableStateOf<Uri?>(null) }     /* the folder a pick replaces; null: adds */
   var removing by remember { mutableStateOf<Uri?>(null) }
@@ -195,6 +196,7 @@ fun SettingsScreen(
         R.string.settings_language -> languageLabel(language)
         R.string.settings_games_folder_add -> stringResource(R.string.ux_folder_count, folders.size)
         R.string.library_launch_ask -> stringResource(if (askOnLaunch) R.string.game_settings_on else R.string.game_settings_off)
+        R.string.ui_library_haptics -> stringResource(if (libraryHaptics) R.string.game_settings_on else R.string.game_settings_off)
         R.string.replay_duration -> replayDurationLabel(replayDuration)
         R.string.extra_brightness -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.BRIGHTNESS)}%"
         R.string.extra_contrast -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.CONTRAST)}%"
@@ -277,6 +279,14 @@ fun SettingsScreen(
           summary = stringResource(R.string.library_launch_ask_desc),
           checked = askOnLaunch,
           onChange = { askOnLaunch = it; libraryUi.askOnLaunch = it },
+        )
+      }
+      SettingsTarget(R.string.ui_library_haptics) {
+        SwitchItem(
+          title = stringResource(R.string.ui_library_haptics),
+          summary = stringResource(R.string.ui_library_haptics_desc),
+          checked = libraryHaptics,
+          onChange = { libraryHaptics = it; libraryUi.libraryHaptics = it },
         )
       }
       for (f in folders) {

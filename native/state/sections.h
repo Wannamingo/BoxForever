@@ -20,6 +20,9 @@ struct NcKernel *nc_state_kernel(void);
     bool nc_##x##_state_load(NcRd *r, unsigned v);
 
 NC_SECTION_FNS(ram)   /* native/state/vm_state.c: guest RAM */
+bool nc_ram_rewind_prepare(NcBuf *b, uint32_t size);
+bool nc_ram_rewind_capture(NcBuf *b);
+void nc_ram_rewind_finish(NcBuf *b, uint32_t size);
 NC_SECTION_FNS(vm)    /* ... its page tables */
 NC_SECTION_FNS(kern)  /* native/kernel/kstate.c */
 NC_SECTION_FNS(thrd)  /* ... */

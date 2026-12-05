@@ -205,6 +205,7 @@ bool nc_core_boot(NcCore *c, int disc_fd)
         nc_kernel_launch_page_restore(&c->kernel, page);
     }
     nc_kernel_title_fixups(&c->kernel, &c->xbe.info);
+    c->kernel.race_clock_tsc = c->xbe.info.title_id == 0x53450088u; /* OutRun 2006 */
 
     NcCpuConfig cfg = {
         .membase = c->vm.base,
@@ -260,6 +261,9 @@ void nc_core_run(NcCore *c)
      * wait run 50 us late by default. */
     prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
     /* a savestate: the thread it was running, or the scheduler first */
+    if (c->kernel.race_clock_tsc && !g_loaded) {
+        nc_cpu_clock_anchor(c->cpu, nc_ke_now_ns(), nc_cpu_guest_cycles(c->cpu));
+    }
     const NcCpuContext *start = g_loaded ? nc_kstate_start_context(&c->kernel) : &g_boot->ctx;
     nc_cpu_run(c->cpu, start ? start : &g_boot->ctx);
     const NcKernel *k = &c->kernel;
@@ -281,7 +285,8 @@ void nc_core_run(NcCore *c)
 /* Hooked guest addresses: the HLE GPU's functions and device-access sites. */
 static bool core_hook_query(void *opaque, uint32_t eip)
 {
-    return nc_x86mmio_is_site(eip) || nc_hle_hook_query(opaque, eip);
+    return nc_x86mmio_is_site(eip) || nc_hle_hook_query(opaque, eip) ||
+           nc_kernel_race_tsc_site(opaque, eip);
 }
 
 /* A fault in translated code the core can't take as the guest's: where the

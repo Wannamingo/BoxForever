@@ -122,7 +122,7 @@
   <string name="game_racing_right">RIGHT</string>
   <string name="game_racing_gyro">Racing gyroscope</string>
   <string name="game_racing_gyro_status">Racing gyroscope · %1$s</string>
-  <string name="game_touch_shooter_hint">In Shooter mode, swipe on the right to look, or drag while holding R to aim and fire. Tap the pause icon or swipe up from an empty spot in the lower-left. You can switch profiles in the pause menu.</string>
+  <string name="game_touch_shooter_hint">In Shooter mode, swipe on the right to look, or drag while holding R to aim and fire. Tap the pause icon to open the menu or switch profiles.</string>
   <string name="game_touch_use_this_session">Until the end of this session</string>
   <string name="game_touch_remember_for_game">Remember for this game</string>
   <string name="game_gyro_steering">Steering (left stick)</string>

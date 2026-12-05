@@ -43,7 +43,10 @@ internal object SettingsBackupFormat {
 
   fun portableKey(store: String, key: String): Boolean = when (store) {
     "x1box_prefs" -> key in appKeys
-    "library_ui" -> key in setOf("covers", "cover_size", "show_recent", "view", LibraryPresentation.ASK_ON_LAUNCH)
+    // Keep accepting cover_titles from backups made before card labels were removed.
+    "library_ui" -> key in setOf("covers", "cover_size", "cover_titles", "show_recent", "view", LibraryPresentation.ASK_ON_LAUNCH,
+      LibraryPresentation.CAROUSEL_COVER_SIZE, LibraryPresentation.COMPACT_LIBRARY_BAR,
+      LibraryPresentation.LIBRARY_HAPTICS)
     "per_game_settings" -> key.length <= 4096 && key.substringBeforeLast('/', "").isNotEmpty() &&
       key.substringAfterLast('/').let { setting ->
         setting in setOf(GameOverrides.GPU_DRIVER_KEY, GameOverrides.GYROSCOPE_MODE_KEY,
@@ -141,7 +144,7 @@ internal object SettingsBackupFormat {
       return value
     }
     if (store == "library_ui") return when (key) {
-      "cover_size" -> integer(value, 0, 2)
+      "cover_size", LibraryPresentation.CAROUSEL_COVER_SIZE -> integer(value, 0, 2)
       "view" -> { require(value is String && LibraryView.entries.any { it.id == value }); value }
       else -> { require(value is Boolean); value }
     }

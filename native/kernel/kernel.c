@@ -1597,6 +1597,18 @@ bool nc_kernel_sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
     return r;
 }
 
+bool nc_kernel_race_tsc_site(const NcKernel *k, uint32_t eip)
+{
+    if (!k->race_clock_tsc || eip < k->xbe_base || k->xbe_size < 2 ||
+        eip - k->xbe_base >= k->xbe_size - 1) {
+        return false;
+    }
+    const uint8_t *code = nc_vm_host(k->vm, eip);
+    return code[0] == 0x0f &&
+           ((eip & (NC_PAGE - 1)) != NC_PAGE - 1 || nc_vm_phys(k->vm, eip + 1) != UINT32_MAX) &&
+           code[1] == 0x31;
+}
+
 static bool sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
 {
     NcKernel *k = opaque;
@@ -1714,6 +1726,17 @@ static bool sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
         break;
     case NC_SYSOP_HOOK:
         if (nc_x86mmio_hook(k, f, eip)) {
+            break;
+        }
+        if (nc_kernel_race_tsc_site(k, eip)) {
+            if (!k->race_clock_seen) {
+                nc_log("BoxForever-Speed", "OutRun 2006 reads the emulated RDTSC at %08x", eip);
+                k->race_clock_seen = true;
+            }
+            const uint64_t tsc = nc_cpu_clock_tsc(k->cpu, nc_ke_now_ns());
+            nc_frame_set_gpr(f, NC_EAX, (uint32_t)tsc);
+            nc_frame_set_gpr(f, NC_EDX, tsc >> 32);
+            nc_frame_set_eip(f, eip + 2);
             break;
         }
         if (k->hle_hook) {

@@ -94,6 +94,11 @@ unsigned nc_ke_speed(void)
     return __atomic_load_n(&g_rate, __ATOMIC_RELAXED);
 }
 
+unsigned nc_ke_requested_speed(void)
+{
+    return __atomic_load_n(&g_want_rate, __ATOMIC_RELAXED);
+}
+
 void nc_ke_request_speed(unsigned percent)
 {
     if (percent == 100 || percent == 150 || percent == 200) {
@@ -160,7 +165,7 @@ void nc_ke_clock_snapshot(uint64_t *host_ns, uint64_t *guest_ns, uint32_t *epoch
 /* Only the guest CPU changes the mapping, preserving the time at the switch. */
 void nc_ke_apply_speed(void)
 {
-    const unsigned rate = __atomic_load_n(&g_want_rate, __ATOMIC_RELAXED);
+    const unsigned rate = nc_ke_requested_speed();
     const unsigned old = nc_ke_speed();
     if (rate == old) return;
     const uint64_t raw = raw_ns();

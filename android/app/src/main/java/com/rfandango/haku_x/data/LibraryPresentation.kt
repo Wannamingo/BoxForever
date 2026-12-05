@@ -34,6 +34,15 @@ class LibraryPresentation(private val context: Context) {
   var coverSize: Int
     get() = prefs.getInt("cover_size", 1).coerceIn(0, 2)
     set(value) { prefs.edit { putInt("cover_size", value.coerceIn(0, 2)) } }
+  internal var carouselCoverSize: Int
+    get() = prefs.getInt(CAROUSEL_COVER_SIZE, 1).coerceIn(0, 2)
+    set(value) { prefs.edit { putInt(CAROUSEL_COVER_SIZE, value.coerceIn(0, 2)) } }
+  internal var compactLibraryBar: Boolean
+    get() = prefs.getBoolean(COMPACT_LIBRARY_BAR, false)
+    set(value) { prefs.edit { putBoolean(COMPACT_LIBRARY_BAR, value) } }
+  internal var libraryHaptics: Boolean
+    get() = prefs.getBoolean(LIBRARY_HAPTICS, true)
+    set(value) { prefs.edit { putBoolean(LIBRARY_HAPTICS, value) } }
   internal var askOnLaunch: Boolean
     get() = prefs.getBoolean(ASK_ON_LAUNCH, true)
     set(value) { prefs.edit { putBoolean(ASK_ON_LAUNCH, value) } }
@@ -85,5 +94,8 @@ class LibraryPresentation(private val context: Context) {
 
   internal companion object {
     const val ASK_ON_LAUNCH = "ask_on_launch"
+    const val CAROUSEL_COVER_SIZE = "carousel_cover_size"
+    const val COMPACT_LIBRARY_BAR = "compact_library_bar"
+    const val LIBRARY_HAPTICS = "library_haptics"
   }
 }

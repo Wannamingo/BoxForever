@@ -35,6 +35,21 @@ int main(void)
     const HleTexView swizzled = {0, 256, 256, 32};
     assert(hle_tex_view_prefer(swizzled, movie, 3, half, 2));
     assert(!hle_tex_view_prefer(swizzled, movie, 1, half, 2));
+
+    /* The Punisher puts a swizzled RGB565 target over its linear scene copy. */
+    const HleTexView scene_blit = { .pitch = 2560, .bpp = 32 };
+    const HleTexView rgb565_alias = {0, 256, 256, 16};
+    assert(hle_tex_view_prefer(scene_blit, movie, 10, rgb565_alias, 20));
+    assert(!hle_tex_view_prefer(scene_blit, rgb565_alias, 20, movie, 10));
+    assert(hle_tex_view_prefer((HleTexView){0}, rgb565_alias, 20, movie, 10));
+
+    const HleTexView photo = {0, 128, 128, 32};
+    const HleTexView photo_linear = {512, 128, 128, 32};
+    assert(hle_tex_view_use_linear_alias(photo, 0, photo_linear, 128));
+    assert(!hle_tex_view_use_linear_alias(photo, 1, photo_linear, 128));
+    assert(!hle_tex_view_use_linear_alias(photo, 0, photo_linear, 127));
+    assert(!hle_tex_view_use_linear_alias(photo, 0, (HleTexView){576, 128, 128, 32}, 128));
+    assert(!hle_tex_view_use_linear_alias(photo, 0, (HleTexView){512, 128, 256, 32}, 256));
     puts("Texture view selection: full/half aliases, pitch, size, bpp, recency, subrect and swizzle passed");
     return 0;
 }

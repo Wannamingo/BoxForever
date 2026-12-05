@@ -22,6 +22,7 @@
 #include <time.h>
 
 #define XID_PLAYERS 4
+#define BACK_TAP_MS 80u
 
 typedef struct Xid {
     NcUsbDev dev;
@@ -54,6 +55,8 @@ static const char *const k_strings[] = {"hakuX", "Microsoft Xbox Controller", "1
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static NcPadState g_pad[XID_PLAYERS];
+static bool g_back_pending[XID_PLAYERS];
+static uint64_t g_back_until[XID_PLAYERS];
 static uint16_t g_rumble[XID_PLAYERS][2];
 
 /* NC_PAD_SCRIPT. */
@@ -157,11 +160,23 @@ static void script_load(void)
     nc_log("hakuX-native-usb", "pad script: %u steps", g_nscript);
 }
 
-static void make_report(unsigned player, uint8_t r[20])
+static void make_report(unsigned player, uint8_t r[20], int len)
 {
     NcPadState p;
     pthread_mutex_lock(&g_lock);
     p = g_pad[player];
+    if (len >= 4 && (g_back_pending[player] || g_back_until[player])) {
+        const uint64_t now = now_ms();
+        if (g_back_pending[player]) {
+            g_back_until[player] = now + BACK_TAP_MS;
+            g_back_pending[player] = false;
+        }
+        if (now < g_back_until[player]) {
+            p.buttons |= NC_PAD_BACK;
+        } else {
+            g_back_until[player] = 0;
+        }
+    }
     pthread_mutex_unlock(&g_lock);
 
     if (player == 0 && g_nscript) {
@@ -222,7 +237,7 @@ static int xid_control(NcUsbDev *d, const uint8_t *s, uint8_t *data, int len)
         }
         {
             uint8_t r[20];
-            make_report(x->player, r);
+            make_report(x->player, r, len);
             memcpy(data, r, MIN(len, 20));
             return MIN(len, 20);
         }
@@ -275,7 +290,7 @@ static int xid_data(NcUsbDev *d, bool in, int ep, uint8_t *buf, int len)
             nc_log("hakuX-native-usb", "gamepad %u: polled", x->player);
         }
         uint8_t r[20];
-        make_report(x->player, r);
+        make_report(x->player, r, len);
         {   /* button changes as the title reads them (a few a second at most) */
             static uint16_t s_last[XID_PLAYERS];
             static unsigned s_logged;
@@ -299,6 +314,10 @@ NcUsbDev *nc_xid_gamepad_new(unsigned player)
 {
     Xid *x = calloc(1, sizeof(Xid));
     x->player = player % XID_PLAYERS;
+    pthread_mutex_lock(&g_lock);
+    g_back_pending[x->player] = false;
+    g_back_until[x->player] = 0;
+    pthread_mutex_unlock(&g_lock);
     x->dev.name = "gamepad";
     x->dev.dev_desc = k_dev_desc;
     x->dev.dev_desc_len = sizeof(k_dev_desc);
@@ -317,6 +336,12 @@ void nc_pad_set(unsigned player, const NcPadState *s)
 {
     if (player < XID_PLAYERS) {
         pthread_mutex_lock(&g_lock);
+        /* An unused Select shortcut prefix is sent as down/up together.
+         * Start a short pulse at the first USB report so both the USB poll
+         * and the game's own input update have time to see it. */
+        if ((s->buttons & NC_PAD_BACK) && !(g_pad[player].buttons & NC_PAD_BACK)) {
+            g_back_pending[player] = true;
+        }
         g_pad[player] = *s;
         pthread_mutex_unlock(&g_lock);
     }

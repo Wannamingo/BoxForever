@@ -1179,11 +1179,18 @@ static unsigned shadow_fmt(uint32_t id)
 static unsigned signed_blend(const HleCmdState *s)
 {
     uint32_t op = s->rs[RS_BLENDOP];
-    if (!g_hvk.caps.fbfetch || !s->rs[RS_ALPHABLENDENABLE] || (op != 0xF005 && op != 0xF006) ||
+    if (!s->rs[RS_ALPHABLENDENABLE] || (op != 0xF005 && op != 0xF006) ||
         s->rs[RS_SRCBLEND] != 1 || s->rs[RS_DESTBLEND] != 1) {
         return 0;
     }
     return op == 0xF006 ? 1 : 2;
+}
+
+static bool signed_blend_can_copy(const HleVkSurf *rt)
+{
+    return !g_hvk.caps.fbfetch && g_hvk.caps.bindless && rt && !rt->general && !rt->d.parent &&
+           (rt->aspect & VK_IMAGE_ASPECT_COLOR_BIT) &&
+           (rt->fmt == VK_FORMAT_B8G8R8A8_UNORM || rt->fmt == VK_FORMAT_R8G8B8A8_UNORM);
 }
 
 static bool is_colour_rt(uint32_t rt_id)
@@ -1494,7 +1501,13 @@ static bool samples(unsigned mode)
 
 bool hle_draw_snap_needed(const HleCmdDraw *c, uint32_t rt_id)
 {
-    if (!rt_id || !g_dr.st_valid || !g_dr.st.psh) {
+    if (!rt_id || !g_dr.st_valid) {
+        return false;
+    }
+    if (!g_hvk.caps.fbfetch && signed_blend(&g_dr.st) && signed_blend_can_copy(hle_surf_get(rt_id))) {
+        return true;
+    }
+    if (!g_dr.st.psh) {
         return false;
     }
     unsigned m = 0;
@@ -1579,6 +1592,9 @@ static int snap_get(const HleVkSurf *rt)
 
 void hle_draw_snap(VkCommandBuffer cb, HleVkSurf *rt)
 {
+    if (!rt || !rt->img || rt->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+        return;
+    }
     int i = snap_get(rt);
     g_snap_cur = i;
     g_snap_rt = rt->id;
@@ -4138,6 +4154,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         k.vk.flat = s->rs[RS_SHADEMODE] == 0x1D00;
         k.vk.spec_off = !s->spec;
         k.vk.fog_table = s->rs[RS_FOGENABLE] && (s->rs[RS_FOGTABLEMODE] & 3) != 0;
+        k.vk.arl_floor = g_hle.title.xbe.title_id == 0x4d53002au;
     }
     if (!s->psh) {
         k.ps.alpha_test = s->rs[RS_ALPHATESTENABLE] != 0;
@@ -4158,13 +4175,24 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
      * faces into the alpha of a cleared light mask, so the faces in front of
      * the road cancel to 0 (an unsigned subtract clamps at 0 and the add then
      * lights everything in front of the volume). With ONE / ONE the shader
-     * does the equation on the target's pixel (fbfetch), the blend is off. */
+     * does the equation on the target's pixel, and the blend is off. Older
+     * drivers without framebuffer fetch read a copy taken before the draw. */
     if (k.blend_en && (k.op == 0xF005 || k.op == 0xF006)) {
         unsigned sb = signed_blend(s);
-        if (sb && rt && (rt->aspect & VK_IMAGE_ASPECT_COLOR_BIT)) {
+        uint16_t slot = sb && g_snap_cur >= 0 && g_snap_rt == rt_id && signed_blend_can_copy(rt)
+                        ? (uint16_t)g_snap[g_snap_cur].slot : 0;
+        if (sb && rt && (rt->aspect & VK_IMAGE_ASPECT_COLOR_BIT) && (g_hvk.caps.fbfetch || slot)) {
             k.blend_en = 0;
             k.op = 0x8006;
             k.ps.sblend = k.pk.sblend = (uint8_t)sb;
+            k.ps.sblend_copy = k.pk.sblend_copy = slot;
+            if (slot) {
+                static bool logged;
+                if (!logged) {
+                    logged = true;
+                    hle_log("hakuX-hle-back", "signed blend: using a copy of the color target");
+                }
+            }
             g_dr.signed_blends++;
         } else {
             static unsigned s_logged;

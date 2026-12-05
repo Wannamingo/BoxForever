@@ -33,14 +33,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -48,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
-import com.rfandango.haku_x.data.GameSynopses
 import com.rfandango.haku_x.data.LibraryPresentation
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -72,6 +69,8 @@ internal fun GameBoxCarousel(
   launchGame: (Game) -> Unit,
   openGame: (Game, DiscInfo?) -> Unit,
   returningGame: String?,
+  coverSize: Int,
+  haptics: Boolean,
 ) {
   var pageAnchor by key(query, recentOnly) { rememberSaveable { mutableIntStateOf(0) } }
   val returnIndex = feed.indexOfFirst { it.uri.toString() == returningGame }
@@ -79,9 +78,6 @@ internal fun GameBoxCarousel(
   LaunchedEffect(returnIndex) { if (returnIndex >= 0) pageAnchor = returnIndex }
   val page = Math.floorMod(pageAnchor, feed.size)
   val game = feed[page]
-  val cache = LocalContext.current.cacheDir
-  val descriptions by produceState<Map<Long, String>>(emptyMap(), cache) { value = GameSynopses.load(cache) }
-  val description = info[game.uri]?.let { descriptions[it.titleId] }
   val scope = rememberCoroutineScope()
   val mirrored = !perspective && LocalLayoutDirection.current == LayoutDirection.Rtl
   val stepDirection = if (mirrored) -1 else 1
@@ -112,11 +108,7 @@ internal fun GameBoxCarousel(
       colors.surfaceContainerHigh, colors.surfaceContainerLowest, colors.surfaceContainer,
     )))
   } else Modifier
-  BoxWithConstraints(Modifier.fillMaxSize().then(shelfBackground)) {
-    val compact = maxHeight < 244.dp
-    val headerLines = if (compact) 1 else 2
-    val titleInset = if (perspective) maxWidth * .067f else 16.dp
-
+  Column(Modifier.fillMaxSize().then(shelfBackground)) {
     @Composable
     fun Arrow(step: Int) {
       val previous = step < 0
@@ -128,72 +120,55 @@ internal fun GameBoxCarousel(
       }
     }
 
-    Column(Modifier.fillMaxSize()) {
-      Row(Modifier.fillMaxWidth().padding(start = titleInset, end = 16.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-          // Keep the shelf dimensions fixed when the selected game's text changes.
-          Text(game.title, style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-            minLines = headerLines, maxLines = headerLines, overflow = TextOverflow.Ellipsis)
-          Text(description.orEmpty(), minLines = headerLines, maxLines = headerLines, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-          if (compact) CarouselPosition(game.uri in unavailable, page, feed.size)
-        }
-        TextButton(onClick = { openGame(game, info[game.uri]) }) {
-          Text(stringResource(R.string.ui_carousel_details))
-        }
-        if (compact) {
-          Arrow(-1)
-          Arrow(1)
-        }
-      }
-
-      CarouselShelf(
-        gameCount = feed.size,
-        perspective = perspective,
-        pageAnchor = pageAnchor,
-        stepDirection = stepDirection,
-        modifier = Modifier.weight(1f).fillMaxWidth()
-          .focusRequester(returnFocus).onFocusChanged { focused = it.isFocused }
-          .onPreviewKeyEvent { event ->
-            when (event.key) {
-              Key.DirectionLeft, Key.DirectionRight -> {
-                if (event.type == KeyEventType.KeyDown) {
-                  moveBy(if (event.key == Key.DirectionLeft) -stepDirection else stepDirection)
-                }
-                true
+    CarouselShelf(
+      gameCount = feed.size,
+      perspective = perspective,
+      coverSize = coverSize,
+      pageAnchor = pageAnchor,
+      stepDirection = stepDirection,
+      modifier = Modifier.weight(1f).fillMaxWidth()
+        .focusRequester(returnFocus).onFocusChanged { focused = it.isFocused }
+        .onPreviewKeyEvent { event ->
+          when (event.key) {
+            Key.DirectionLeft, Key.DirectionRight -> {
+              if (event.type == KeyEventType.KeyDown) {
+                moveBy(if (event.key == Key.DirectionLeft) -stepDirection else stepDirection)
               }
-              Key.DirectionCenter, Key.ButtonA, Key.Enter -> {
-                if (event.type == KeyEventType.KeyUp) launchGame(game)
-                true
-              }
-              Key.ButtonY, Key.Menu -> {
-                if (event.type == KeyEventType.KeyUp) openGame(game, info[game.uri])
-                true
-              }
-              else -> false
+              true
             }
-          }.focusable(),
-        bufferBefore = bufferBefore,
-        bufferAfter = bufferAfter,
-        motionOffset = { motion.value + drag },
-        onDragStart = { scope.launch(start = CoroutineStart.UNDISPATCHED) { motion.stop() } },
-        onDrag = { drag = it },
-        onMove = { moveBy(it * stepDirection) },
-      ) { depth, caseModifier ->
-        val step = depth * stepDirection
-        val item = feed[Math.floorMod(pageAnchor + step, feed.size)]
-        CarouselCase(item, info[item.uri], icons[item.uri], presentation, coverRevision, depth == 0, focused,
-          caseModifier, onClick = { if (depth == 0) launchGame(item) else moveBy(step) },
-          onDetails = { openGame(item, info[item.uri]) })
-      }
+            Key.DirectionCenter, Key.ButtonA, Key.Enter -> {
+              if (event.type == KeyEventType.KeyUp) launchGame(game)
+              true
+            }
+            Key.ButtonY, Key.Menu -> {
+              if (event.type == KeyEventType.KeyUp) openGame(game, info[game.uri])
+              true
+            }
+            else -> false
+          }
+        }.focusable(),
+      bufferBefore = bufferBefore,
+      bufferAfter = bufferAfter,
+      motionOffset = { motion.value + drag },
+      onDragStart = { scope.launch(start = CoroutineStart.UNDISPATCHED) { motion.stop() } },
+      onDrag = { drag = it },
+      onMove = { moveBy(it * stepDirection) },
+    ) { depth, caseModifier ->
+      val step = depth * stepDirection
+      val item = feed[Math.floorMod(pageAnchor + step, feed.size)]
+      CarouselCase(item, info[item.uri], icons[item.uri], presentation, coverRevision, depth == 0, focused,
+        caseModifier, onClick = { if (depth == 0) launchGame(item) else moveBy(step) },
+        onDetails = { openGame(item, info[item.uri]) }, haptics = haptics)
+    }
 
-      if (!compact) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Arrow(-1)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-          CarouselPosition(game.uri in unavailable, page, feed.size)
-        }
-        Arrow(1)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+      Arrow(-1)
+      Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        CarouselPosition(game.uri in unavailable, page, feed.size)
+      }
+      Arrow(1)
+      TextButton(onClick = { openGame(game, info[game.uri]) }) {
+        Text(stringResource(R.string.game_details_title))
       }
     }
   }
@@ -212,6 +187,7 @@ private fun CarouselPosition(offline: Boolean, page: Int, total: Int) {
 private fun CarouselCase(
   game: Game, disc: DiscInfo?, icon: ImageBitmap?, presentation: LibraryPresentation, revision: Int,
   selected: Boolean, focused: Boolean, modifier: Modifier, onClick: () -> Unit, onDetails: () -> Unit,
+  haptics: Boolean,
 ) {
   val highlight = if (selected) Modifier.border(if (focused) 2.dp else 1.dp, MaterialTheme.colorScheme.primary,
     RoundedCornerShape(5.dp)) else Modifier
@@ -220,14 +196,14 @@ private fun CarouselCase(
       .semantics {
         contentDescription = game.title
         this.selected = selected
-      }.combinedClickable(onClick = onClick, onLongClick = onDetails))
+      }.combinedClickable(onClick = onClick, onLongClick = onDetails, hapticFeedbackEnabled = haptics))
 }
 
 private data class ShelfCase(val depth: Int, val left: Dp, val width: Dp)
 
 @Composable
 private fun CarouselShelf(
-  gameCount: Int, perspective: Boolean, pageAnchor: Int, stepDirection: Int,
+  gameCount: Int, perspective: Boolean, coverSize: Int, pageAnchor: Int, stepDirection: Int,
   modifier: Modifier, bufferBefore: Int, bufferAfter: Int,
   motionOffset: () -> Float, onDragStart: () -> Unit, onDrag: (Float) -> Unit, onMove: (Int) -> Unit,
   case: @Composable (Int, Modifier) -> Unit,
@@ -236,8 +212,8 @@ private fun CarouselShelf(
   val startDrag by rememberUpdatedState(onDragStart)
   val drag by rememberUpdatedState(onDrag)
   BoxWithConstraints(modifier.clipToBounds()) {
-    val layouts = remember(gameCount, perspective, maxWidth, maxHeight) {
-      shelfLayout(gameCount, perspective, maxWidth, maxHeight)
+    val layouts = remember(gameCount, perspective, coverSize, maxWidth, maxHeight) {
+      shelfLayout(gameCount, perspective, coverSize, maxWidth, maxHeight)
     }
     val frontWidth = layouts.first { it.depth == 0 }.width
     val first = layouts.first().depth
@@ -306,26 +282,27 @@ private fun CarouselShelf(
   }
 }
 
-private fun shelfLayout(gameCount: Int, perspective: Boolean, width: Dp, height: Dp): List<ShelfCase> {
-  val frontLimit = minOf((height - 8.dp).coerceAtLeast(0.dp) * (2f / 3), 280.dp)
-  val capacity = if (perspective) when {
-    width >= frontLimit * 7 -> 17
-    width >= frontLimit * 5.6f -> 13
-    else -> 11
-  } else when {
-    width >= 600.dp -> 11
-    width >= 400.dp -> 9
-    else -> 7
+private fun shelfLayout(gameCount: Int, perspective: Boolean, coverSize: Int, width: Dp, height: Dp): List<ShelfCase> {
+  val inset = if (perspective) width * .067f else 0.dp
+  val available = width - inset
+  val frontLimit = minOf((height - 8.dp).coerceAtLeast(0.dp) * (2f / 3f), available)
+  // Fit the number of cases to the width of a full-height cover. Perspective
+  // cases taper towards one side, whereas the centered shelf needs whole pairs.
+  val coverWidths = available / frontLimit.coerceAtLeast(1.dp)
+  val capacity = if (perspective) (coverWidths * 2.2f).roundToInt().coerceIn(3, 17)
+    else 1 + 2 * (coverWidths - .75f).roundToInt().coerceIn(1, 5)
+  val sizeAdjustment = when (coverSize) {
+    0 -> 2
+    2 -> -2
+    else -> 0
   }
-  val visible = minOf(gameCount, capacity)
+  val visible = minOf(gameCount, (capacity + sizeAdjustment).coerceIn(3, 17))
   val before = if (perspective) 0 else (visible - 1) / 2
   val after = when {
     perspective -> visible - 1
     visible == 2 -> 1
     else -> before
   }
-  val inset = if (perspective) width * .067f else 0.dp
-  val available = width - inset
   val scales = FloatArray(after + 1)
   val starts = FloatArray(after + 1)
   val clipLast = if (perspective) visible >= 11 else before >= 3
@@ -346,7 +323,7 @@ private fun shelfLayout(gameCount: Int, perspective: Boolean, width: Dp, height:
 
   val defaultScale = if (perspective) .29f else .53f
   var span = measure(defaultScale)
-  if (clipLast && frontLimit > 0.dp && frontLimit * span < available) {
+  if (after > 0 && frontLimit > 0.dp && frontLimit * span < available) {
     var lower = defaultScale
     var upper = .85f
     repeat(12) {

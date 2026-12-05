@@ -316,6 +316,20 @@ static void test_overflow(void)
     HT_CHECK(hle_ff_vs_glsl(&vk, small, sizeof(small)) == 0);
 }
 
+static void test_signed_blend_copy(void)
+{
+    HleFfPsKey k = { .sblend = 2, .sblend_copy = 17 };
+    HT_CHECK(hle_ff_ps_glsl(&k, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "texelFetch(sampler2D(uTex2D[17], uSmp[0]), ivec2(gl_FragCoord.xy), 0)") != NULL);
+    HT_CHECK(strstr(buf, "clamp(dv - sv, ivec4(-128), ivec4(127))") != NULL);
+    HT_CHECK(strstr(buf, "subpassInput") == NULL);
+    dump("signed_blend_copy", "frag");
+    k.sblend_copy = 0;
+    HT_CHECK(hle_ff_ps_glsl(&k, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "blendDst = subpassLoad(uFb)") != NULL);
+    HT_CHECK(strstr(buf, "texelFetch") == NULL);
+}
+
 int main(void)
 {
     HT_RUN(test_ui_quad);
@@ -325,6 +339,7 @@ int main(void)
     HT_RUN(test_lighting);
     HT_RUN(test_blend);
     HT_RUN(test_blend_modes);
+    HT_RUN(test_signed_blend_copy);
     HT_RUN(test_texgen);
     HT_RUN(test_fog);
     HT_RUN(test_points);

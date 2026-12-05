@@ -515,7 +515,7 @@ size_t hle_ff_ps_glsl(const HleFfPsKey *k, char *buf, size_t cap)
         put(&b, HLE_WBUF_IN_GLSL);
     }
     put(&b, "layout(location = 0) out vec4 oColor;\n" HLE_NVPROJ_GLSL);
-    if (k->sblend || (k->fbfetch & ~HLE_FB_ZEQ)) {
+    if ((k->sblend && !k->sblend_copy) || (k->fbfetch & ~HLE_FB_ZEQ)) {
         put(&b, "layout(input_attachment_index = 0, set = 2, binding = 0) "
                 "uniform subpassInput uFb;\n");
     }
@@ -601,11 +601,12 @@ size_t hle_ff_ps_glsl(const HleFfPsKey *k, char *buf, size_t cap)
     }
     put(&b, "  oColor = %s;\n", k->out_bgra ? "cur.bgra" : "cur");
     if (k->sblend) {
-        put(&b, "  { ivec4 sv = ivec4(floor(clamp(%s, 0.0, 1.0) * 255.0 + 0.5));\n"
-        "    ivec4 dv = ivec4(floor(clamp(subpassLoad(uFb), 0.0, 1.0) * 255.0 + 0.5));\n"
-        "    sv -= 256 * (sv >> 7); dv -= 256 * (dv >> 7);\n"
-        "    ivec4 r = clamp(dv %s sv, ivec4(-128), ivec4(127));\n"
-        "    oColor = vec4(r & 255) / 255.0; }\n", "oColor", k->sblend == 1 ? "+" : "-");
+        if (k->sblend_copy) {
+            put(&b, HLE_SIGNED_BLEND_COPY_GLSL, k->sblend_copy);
+        } else {
+            put(&b, "  vec4 blendDst = subpassLoad(uFb);\n");
+        }
+        put(&b, HLE_SIGNED_BLEND_GLSL, k->sblend == 1 ? "+" : "-");
     }
     put(&b, "%s}\n", k->wbuf ? HLE_WBUF_STORE_GLSL : "");
     return b.overflow ? 0 : b.len;
