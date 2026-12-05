@@ -101,8 +101,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private val temperatures by lazy { HudTemperatureMonitor(applicationContext) }
   private val fpsHandler = Handler(Looper.getMainLooper())
   private val loupe = GameLoupe { enabled, x, y -> nativeSetLoupe(enabled, x, y) }
-  private val experience by lazy { GameExperience(this, gameKey(), ::captureFrame, ::runHotkey, ::setLoupeHeld) }
+  private val experience by lazy { GameExperience(this, gameKey(), ::captureFrame, ::runHotkey, ::heldHotkey) }
   private var videoReplay: GameVideoReplay? = null
+  private var fastForwardOwner: Int? = null
+  private var xboxNetworkEnabled = false
   private var rewind: GameRewind? = null
   private val stateLock = Any()
   private var exitSaving = false
@@ -592,7 +594,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       else -> "started"
     }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
-    if (networkBoot == null && AppPrefs(this).networkMode == AppPrefs.NET_OFF) {
+    xboxNetworkEnabled = AppPrefs(this).networkMode != AppPrefs.NET_OFF
+    if (networkBoot == null && !xboxNetworkEnabled) {
       rewind = GameRewind(this, fpsHandler, intent.getStringExtra(EXTRA_REWIND_SESSION),
         intent.getStringExtra(EXTRA_LOADSTATE), ::showMenuDialog, { done -> copyGameFrame(320, done) },
         canCapture = { !relaunching && !relaunchStarted && !exitSaving && !fatalShown &&
@@ -641,6 +644,37 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var nativePaused: Boolean? = null
   private var pausePending = false
 
+  private fun heldHotkey(action: com.rfandango.haku_x.data.HotkeyAction, deviceId: Int, held: Boolean) {
+    when (action) {
+      com.rfandango.haku_x.data.HotkeyAction.LOUPE -> setLoupeHeld(deviceId, held)
+      com.rfandango.haku_x.data.HotkeyAction.REWIND_FORWARD -> {
+        if (!held) {
+          if (fastForwardOwner == deviceId) stopFastForward()
+        } else if (rewind?.stepForward() != true && fastForwardOwner == null &&
+          hasWindowFocus() && replayPlaying() && !calibration.active && nativeGetFrameShown()) {
+          if (xboxNetworkEnabled) {
+            Toast.makeText(this, R.string.fast_forward_offline, Toast.LENGTH_SHORT).show()
+            return
+          }
+          fastForwardOwner = deviceId
+          nativeSetGameSpeed(experience.options[com.rfandango.haku_x.data.ExperienceSetting.FAST_FORWARD_SPEED])
+          syncVideoReplay()
+        }
+      }
+      else -> Unit
+    }
+  }
+
+  private fun stopFastForward() {
+    if (fastForwardOwner == null) return
+    fastForwardOwner = null
+    nativeSetGameSpeed(100)
+    syncVideoReplay()
+  }
+
+  internal fun handleTimelineShortcut(event: KeyEvent): Boolean =
+    Controllers.isGameController(event.device) && experience.onKey(event, rewindOnly = true) { }
+
   private fun setLoupeHeld(deviceId: Int, held: Boolean) {
     if (!held) {
       if (loupe.owner == deviceId) stopLoupe()
@@ -661,6 +695,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun syncPause() {
     val want = activityPaused || menuDialogs > 0 || editorBar != null
     if (want) {
+      stopFastForward()
       stopLoupe()
       if (nativePaused != true) resetProfileInput()
       if (touchLightGun) {
@@ -685,7 +720,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun replayPlaying() = nativePaused != true && !calibration.trial && !fatalShown && !relaunchStarted
 
   private fun syncVideoReplay() {
-    videoReplay?.setPlaying(replayPlaying())
+    videoReplay?.setPlaying(replayPlaying() && fastForwardOwner == null)
   }
 
   private fun toggleVideoReplay() {
@@ -908,6 +943,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) hideSystemBars() else {
+      stopFastForward()
       stopLoupe()
       resetProfileInput()
     }
@@ -943,6 +979,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onDestroy() {
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
+    stopFastForward()
     stopLoupe()
     rewind?.close(keepHistory = relaunchStarted)
     rewind = null
@@ -1951,7 +1988,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       com.rfandango.haku_x.data.HotkeyAction.MENU -> showMenu()
       com.rfandango.haku_x.data.HotkeyAction.SCREENSHOT -> experience.screenshot()
       com.rfandango.haku_x.data.HotkeyAction.SAVE_VIDEO_REPLAY -> saveVideoReplay()
-      com.rfandango.haku_x.data.HotkeyAction.LOUPE -> Unit // handled on both key edges
+      com.rfandango.haku_x.data.HotkeyAction.LOUPE,
+      com.rfandango.haku_x.data.HotkeyAction.REWIND_FORWARD -> Unit // handled on both key edges
+      com.rfandango.haku_x.data.HotkeyAction.REWIND_BACK -> {
+        rewind?.show(back = true) ?: Toast.makeText(this, R.string.rewind_offline_only, Toast.LENGTH_SHORT).show()
+      }
       com.rfandango.haku_x.data.HotkeyAction.QUICK_SAVE -> if (nativeStatesAvailable()) saveStates.save(SaveStateStore.QUICK_SLOT)
       com.rfandango.haku_x.data.HotkeyAction.QUICK_LOAD -> if (nativeStatesAvailable()) {
         if (saveStates.state(SaveStateStore.QUICK_SLOT).isFile) saveStates.load(SaveStateStore.QUICK_SLOT)
@@ -2157,6 +2198,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onInputDeviceAdded(deviceId: Int) = onControllersChanged()
   override fun onInputDeviceRemoved(deviceId: Int) {
     if (loupe.owner == deviceId) stopLoupe()
+    if (fastForwardOwner == deviceId) stopFastForward()
     experience.forgetKeys(deviceId)
     onControllersChanged()
   }
@@ -2406,6 +2448,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** The emulation paused (onPause) or resumed (onResume). */
     @JvmStatic
     external fun nativeSetPaused(paused: Boolean)
+
+    @JvmStatic private external fun nativeSetGameSpeed(percent: Int)
 
     @JvmStatic external fun nativeSetOutputVolume(volume: Int, muted: Boolean)
     @JvmStatic external fun nativeSetFraming(values: IntArray)

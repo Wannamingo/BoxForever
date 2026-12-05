@@ -17,4 +17,11 @@
   <string name="rewind_no_space">No hay espacio suficiente para los puntos de rebobinado.</string>
   <string name="rewind_offline_only">El rebobinado está disponible en juegos locales con la red de Xbox desactivada.</string>
   <string name="rewind_preparing">Preparando el rebobinado…</string>
+  <string name="rewind_back_key">Rebobinar</string>
+  <string name="rewind_forward_key">Avanzar en el historial</string>
+  <string name="fast_forward_speed">Velocidad de avance rápido</string>
+  <string name="fast_forward_150">1,5× (150%)</string>
+  <string name="fast_forward_200">2× (200%)</string>
+  <string name="fast_forward_hint">Durante el juego, mantén pulsado el botón de avance para acelerar. En la línea de tiempo, avanza un punto. Asígnalo en los atajos del mando.</string>
+  <string name="fast_forward_offline">El avance rápido está disponible con la red de Xbox desactivada.</string>
 </resources>

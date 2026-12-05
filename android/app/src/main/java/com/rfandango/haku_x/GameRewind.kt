@@ -43,6 +43,7 @@ internal class GameRewind(
   private var unavailable: Int? = null
   private var closed = false
   private var working = false
+  private var moveTimeline: ((Int) -> Unit)? = null
   var saving = false
     private set
 
@@ -158,14 +159,18 @@ internal class GameRewind(
     setPlaying(false)
   }
 
-  fun show() {
+  fun show(back: Boolean = false) {
     if (closed) return
+    moveTimeline?.let {
+      if (back) it(-1)
+      return
+    }
     if (working) {
       Toast.makeText(activity, R.string.rewind_wait, Toast.LENGTH_SHORT).show()
       return
     }
     if (enabled || points.isNotEmpty()) {
-      timeline()
+      timeline(back)
       return
     }
     showDialog(AlertDialog.Builder(activity).setTitle(R.string.rewind_title)
@@ -189,7 +194,13 @@ internal class GameRewind(
     }
   }
 
-  private fun timeline() {
+  fun stepForward(): Boolean {
+    val move = moveTimeline ?: return false
+    move(1)
+    return true
+  }
+
+  private fun timeline(back: Boolean) {
     val list = points.filter { it.state.isFile }
     val now = position()
     val density = activity.resources.displayMetrics.density
@@ -203,7 +214,7 @@ internal class GameRewind(
     val image = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     val slider = SeekBar(activity).apply {
       max = list.size
-      progress = max
+      progress = if (back) (max - 1).coerceAtLeast(0) else max
       keyProgressIncrement = 1
       isFocusableInTouchMode = true
     }
@@ -241,11 +252,28 @@ internal class GameRewind(
     if (list.isNotEmpty()) builder.setPositiveButton(R.string.rewind_resume_here) { _, _ ->
       list.getOrNull(slider.progress)?.let(::resumeAt)
     }
-    dialog = showDialog(builder)
-    dialog.window?.decorView?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+    val opened = showDialog(builder)
+    dialog = opened
+    moveTimeline = { delta -> slider.progress = (slider.progress + delta).coerceIn(0, slider.max) }
+    opened.setOnKeyListener { _, key, event ->
+      if (activity.handleTimelineShortcut(event)) return@setOnKeyListener true
+      when (key) {
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            val resume = opened.getButton(AlertDialog.BUTTON_POSITIVE)
+            if (key == KeyEvent.KEYCODE_BUTTON_A && resume?.isEnabled == true) resume.performClick()
+            else opened.dismiss()
+          }
+          true
+        }
+        else -> false
+      }
+    }
+    opened.window?.decorView?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
       override fun onViewAttachedToWindow(view: View) = Unit
       override fun onViewDetachedFromWindow(view: View) {
         dismissed = true
+        moveTimeline = null
         image.setImageDrawable(null)
         preview?.recycle()
         live?.recycle()

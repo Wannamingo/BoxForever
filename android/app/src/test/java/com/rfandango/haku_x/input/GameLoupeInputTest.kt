@@ -17,9 +17,9 @@ class GameLoupeInputTest {
     for (firstRelease in listOf(HotkeyGate.MODIFIER, 107)) {
       val gate = HotkeyGate()
       assertTrue(gate.event(HotkeyGate.MODIFIER, true, false, bindings).consume)
-      assertEquals(HotkeyGate.Result(true, loupeHeld = true), gate.event(107, true, false, bindings))
+      assertEquals(HotkeyGate.Result(true, held = mapOf(HotkeyAction.LOUPE to true)), gate.event(107, true, false, bindings))
       assertEquals(HotkeyGate.Result(true), gate.event(107, true, true, bindings))
-      assertEquals(HotkeyGate.Result(true, loupeHeld = false), gate.event(firstRelease, false, false, bindings))
+      assertEquals(HotkeyGate.Result(true, held = mapOf(HotkeyAction.LOUPE to false)), gate.event(firstRelease, false, false, bindings))
       val secondRelease = if (firstRelease == 107) HotkeyGate.MODIFIER else 107
       if (secondRelease == 107) assertTrue(gate.event(107, true, true, bindings).consume)
       assertEquals(HotkeyGate.Result(true), gate.event(secondRelease, false, false, bindings))

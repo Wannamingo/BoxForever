@@ -183,8 +183,8 @@ internal object SettingsBackupFormat {
         json.optJSONObject("global")?.let(::options)
         json.optJSONObject("games")?.let { games -> games.namesSet().forEach { options(games.getJSONObject(it)) } }
         json.optJSONObject("hotkeys")?.let { keys -> keys.namesSet().forEach {
-          require(HotkeyAction.entries.any { action -> action.name == it })
-          require(integer(keys.get(it), 0, 1000) in ExperienceStore.HOTKEY_KEYS + 0)
+          val action = HotkeyAction.valueOf(it)
+          require(ExperienceStore.validHotkey(action, integer(keys.get(it), -1000, 1000)))
         } }
         fun slangId(value: Any) {
           require(value is String && (value == SlangPresets.BUILTIN || SlangPresets.validId(value)))

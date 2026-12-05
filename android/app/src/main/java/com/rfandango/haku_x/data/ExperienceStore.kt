@@ -133,11 +133,11 @@ class ExperienceStore(context: Context) {
       }) 0 else LOUPE_KEY
     return HotkeyAction.entries.associateWith { action ->
       val default = if (action == HotkeyAction.LOUPE) defaultLoupe else 0
-      data.optInt(action.name, default).takeIf { it in HOTKEY_KEYS } ?: 0
+      data.optInt(action.name, default).takeIf { validHotkey(action, it) } ?: 0
     }
   }
   fun bind(action: HotkeyAction, code: Int) = update { json ->
-    require(code == 0 || code in HOTKEY_KEYS)
+    require(validHotkey(action, code))
     val data = json.optJSONObject("hotkeys") ?: JSONObject().also { json.put("hotkeys", it) }
     for ((other, bound) in bindings(data)) {
       if (other == action || code == 0 || bound != code) continue
@@ -179,5 +179,9 @@ class ExperienceStore(context: Context) {
     // Start, shoulders, face buttons and stick clicks. Modifier itself is never assignable.
     private const val LOUPE_KEY = 107 // KEYCODE_BUTTON_THUMBR
     val HOTKEY_KEYS = setOf(108, 102, 103, 96, 97, 99, 100, 106, 107)
+    // Standalone A and B remain available for confirming and closing the timeline.
+    val REWIND_DIRECT_KEYS = setOf(102, 103, 99, 100, 106, 107)
+    fun validHotkey(action: HotkeyAction, code: Int) = code == 0 || code in HOTKEY_KEYS ||
+      (action.rewind && -code in REWIND_DIRECT_KEYS)
   }
 }

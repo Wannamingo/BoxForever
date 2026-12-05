@@ -36,6 +36,7 @@ internal fun experienceLabel(field: ExperienceSetting): Int = when (field) {
   ExperienceSetting.POST_CURVATURE, ExperienceSetting.VHS_COLOR_BLEED, ExperienceSetting.VHS_LINE_JITTER,
   ExperienceSetting.VHS_TAPE_NOISE -> PostShaders.title(field)
   ExperienceSetting.MOVIE_ASPECT -> R.string.renderer_movie_aspect
+  ExperienceSetting.FAST_FORWARD_SPEED -> R.string.fast_forward_speed
   ExperienceSetting.HUD_REFERENCE_FPS -> R.string.hud_reference_title
   ExperienceSetting.VOLUME -> R.string.exp_volume
   ExperienceSetting.MUTE -> R.string.exp_mute
@@ -61,6 +62,7 @@ internal fun experienceCategory(field: ExperienceSetting) = when (field) {
   ExperienceSetting.DYNAMIC_MAX,ExperienceSetting.DYNAMIC_TARGET -> SettingsCategory.GRAPHICS
   ExperienceSetting.VOLUME, ExperienceSetting.MUTE, ExperienceSetting.AUDIO_BUFFER, ExperienceSetting.HRTF -> SettingsCategory.AUDIO
   ExperienceSetting.AUTO_SAVE, ExperienceSetting.OFFER_RESUME -> SettingsCategory.GAMES
+  ExperienceSetting.FAST_FORWARD_SPEED -> SettingsCategory.CONTROLS
   else -> SettingsCategory.DISPLAY
 }
 
@@ -74,6 +76,8 @@ internal val ExperienceIndex = ExperienceSetting.entries.filter { it != Experien
     R.string.ux_loupe_search_path),
   SettingsEntry(R.string.replay_save, SettingsCategory.CONTROLS, "video replay clip shortcut клип видеоповтор сочетание",
     R.string.ux_loupe_search_path),
+  SettingsEntry(R.string.rewind_back_key, SettingsCategory.CONTROLS, "rewind back shortcut перемотка назад кнопка"),
+  SettingsEntry(R.string.rewind_forward_key, SettingsCategory.CONTROLS, "rewind forward turbo shortcut перемотка вперед вперёд кнопка ускорение"),
   replayCommandEntry)
 
 @Composable
@@ -92,6 +96,7 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
   }
   if (!autoOnly && category == SettingsCategory.DISPLAY) PostShaderSettingsSection(gameKey)
   val fields = ExperienceSetting.entries.filter { it != ExperienceSetting.OFFER_RESUME &&
+    it != ExperienceSetting.FAST_FORWARD_SPEED &&
     it !in PostShaders.allFields && experienceCategory(it) == category &&
     (if (autoOnly) it == ExperienceSetting.AUTO_PERFORMANCE else it != ExperienceSetting.AUTO_PERFORMANCE) }
   if (fields.isNotEmpty()) SettingsGroup(true) {
@@ -157,7 +162,20 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
     }
     if(autoOnly) CalibrationSection(gameKey)
   }
-  if (!autoOnly && category == SettingsCategory.CONTROLS && gameKey == null) HotkeysSection(store)
+  if (!autoOnly && category == SettingsCategory.CONTROLS) {
+    val speed = ExperienceSetting.FAST_FORWARD_SPEED
+    SettingsGroup(true) {
+      val current = stringResource(fastForwardRateLabel(effective[speed]))
+      val change = { choosing = speed }
+      val focus = remember { FocusRequester() }
+      SettingsTarget(R.string.fast_forward_speed, focus) {
+        ListItem(headlineContent = { Text(stringResource(R.string.fast_forward_speed)) },
+          supportingContent = { Text(current) }, modifier = Modifier.settingsActionFocus(focus, change).clickable(onClick = change))
+      }
+      Hint(stringResource(R.string.fast_forward_hint))
+    }
+    if (gameKey == null) HotkeysSection(store)
+  }
   if (!autoOnly && (category == SettingsCategory.APP || (gameKey != null && category == SettingsCategory.GRAPHICS))) {
     SettingsGroup(true) { SettingsProfilesSection(gameKey) { revision++ } }
   }
@@ -170,6 +188,7 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
     else if(field==ExperienceSetting.POST_SHADER) PostShaders.modes
     else if(field==ExperienceSetting.MOVIE_ASPECT) listOf(0,1,2,3)
     else if(field==ExperienceSetting.HUD_REFERENCE_FPS) EmulationSpeed.referenceRates
+    else if(field==ExperienceSetting.FAST_FORWARD_SPEED) listOf(150, 200)
     else if(field==ExperienceSetting.ANISOTROPY) capabilities?.anisotropyChoices?:listOf(0)
     else if (field == ExperienceSetting.AUDIO_BUFFER) listOf(0, 1, 2) else {
       @Suppress("DEPRECATION") val display = context.getSystemService(android.view.WindowManager::class.java).defaultDisplay
@@ -183,6 +202,7 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
           else if(field==ExperienceSetting.DYNAMIC_MIN||field==ExperienceSetting.DYNAMIC_MAX) scaleLabel(RenderScale.dynamicScale(it))
           else if(field==ExperienceSetting.POST_SHADER) stringResource(PostShaders.label(it))
           else if(field==ExperienceSetting.MOVIE_ASPECT) stringResource(movieLabel(it))
+          else if(field==ExperienceSetting.FAST_FORWARD_SPEED) stringResource(fastForwardRateLabel(it))
           else if(field==ExperienceSetting.HUD_REFERENCE_FPS) (if(it==0) stringResource(R.string.hud_reference_none) else "$it FPS")
           else if(field==ExperienceSetting.ANISOTROPY) (if(it==0) stringResource(R.string.renderer_original) else "${it}×")
           else if (field == ExperienceSetting.AUDIO_BUFFER) stringResource(bufferLabel(it))
@@ -228,11 +248,15 @@ private fun bufferLabel(value: Int) = when (value) {
 private fun movieLabel(value:Int)=when(value) {
   1->R.string.renderer_movie_43;2->R.string.renderer_movie_169;3->R.string.renderer_movie_auto;else->R.string.renderer_movie_original
 }
+private fun fastForwardRateLabel(value: Int) = if (value == 200) R.string.fast_forward_200 else R.string.fast_forward_150
+
 internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
   HotkeyAction.MENU -> R.string.exp_key_menu
   HotkeyAction.SCREENSHOT -> R.string.exp_key_screenshot
   HotkeyAction.SAVE_VIDEO_REPLAY -> R.string.replay_save
   HotkeyAction.LOUPE -> R.string.exp_key_loupe
+  HotkeyAction.REWIND_BACK -> R.string.rewind_back_key
+  HotkeyAction.REWIND_FORWARD -> R.string.rewind_forward_key
   HotkeyAction.QUICK_SAVE -> R.string.exp_key_save
   HotkeyAction.QUICK_LOAD -> R.string.exp_key_load
   HotkeyAction.SAVE_MENU -> R.string.overlay_menu_save_state
@@ -241,12 +265,13 @@ internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
 }
 
 private fun shortcutLabel(code: Int): String {
-  val button = when (code) {
+  val key = kotlin.math.abs(code)
+  val button = when (key) {
     KeyEvent.KEYCODE_BUTTON_THUMBL -> "L3"
     KeyEvent.KEYCODE_BUTTON_THUMBR -> "R3"
-    else -> KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_BUTTON_")
+    else -> KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_BUTTON_")
   }
-  return "Select + $button"
+  return if (code < 0) button else "Select + $button"
 }
 
 @Composable private fun HotkeysSection(store: ExperienceStore) {
@@ -271,7 +296,9 @@ private fun shortcutLabel(code: Int): String {
   }
   editing?.let { action -> ChoiceDialog(title = stringResource(hotkeyLabel(action)),
     options = listOf(0 to stringResource(R.string.exp_unassigned)) + ExperienceStore.HOTKEY_KEYS.map {
-      it to shortcutLabel(it) }, current = bindings[action] ?: 0,
+      it to shortcutLabel(it) } + if (action.rewind) ExperienceStore.REWIND_DIRECT_KEYS.map {
+        -it to shortcutLabel(-it)
+      } else emptyList(), current = bindings[action] ?: 0,
     onPick = { code -> runCatching { store.bind(action, code) }.onSuccess { bindings = store.hotkeys(); editing = null }
       .onFailure { Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show() } },
     onDismiss = { editing = null }) }

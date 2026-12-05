@@ -11,6 +11,7 @@
  * stream again (reopen_thread).
  */
 #include "native/dev/apu/apu_int.h"
+#include "native/kernel/kernel.h"
 
 #include <aaudio/AAudio.h>
 #include <time.h>
@@ -142,6 +143,27 @@ static int pop(uint8_t *out, int bytes)
     return n;
 }
 
+/* Consume guest samples at the selected speed, at the device's usual rate.
+ * The phase carries a half sample across callbacks at 150%. */
+static int pop_fast(uint8_t *out, int bytes, unsigned rate)
+{
+    static unsigned phase;
+    const uint64_t tail = g_out.tail;
+    const uint64_t available = (apu_ld_acq(&g_out.head) - tail) / OUT_FRAME_BYTES;
+    const unsigned frames = (unsigned)(bytes / OUT_FRAME_BYTES);
+    unsigned n = 0;
+    while (n < frames && (phase + (n + 1) * rate) / 100 <= available) {
+        const uint64_t sample = (phase + n * rate) / 100;
+        const uint32_t at = (uint32_t)((tail + sample * OUT_FRAME_BYTES) % g_out.cap);
+        memcpy(out + n * OUT_FRAME_BYTES, g_out.buf + at, OUT_FRAME_BYTES);
+        n++;
+    }
+    const unsigned advance = phase + n * rate;
+    phase = advance % 100;
+    apu_st_rel(&g_out.tail, tail + (advance / 100) * OUT_FRAME_BYTES);
+    return (int)(n * OUT_FRAME_BYTES);
+}
+
 void apu_out_stats(uint32_t *callbacks, uint32_t *short_callbacks)
 {
     *callbacks = apu_xchg(&g_out.callbacks, 0);
@@ -159,7 +181,8 @@ static int fill(uint8_t *stream, int bytes)
         memset(stream, 0, (size_t)bytes);
         return -1;
     }
-    const int n = pop(stream, bytes);
+    const unsigned speed = nc_ke_speed();
+    const int n = speed == 100 ? pop(stream, bytes) : pop_fast(stream, bytes, speed);
     apu_inc(&g_out.callbacks);
     if (n < bytes) {
         apu_inc(&g_out.short_callbacks);

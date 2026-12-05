@@ -495,6 +495,9 @@ void nc_ke_time_leave(void);
 void nc_ke_time_stale(void);
 /* The guest's CPU, pausing and resuming (nc_kernel_pause_point): the guest's
  * time stands still between the two; _end returns how long that was (ns). */
+void nc_ke_request_speed(unsigned percent);
+unsigned nc_ke_speed(void);
+void nc_ke_apply_speed(void);
 void nc_ke_pause_begin(void);
 uint64_t nc_ke_pause_end(void);
 /* The guest's CPU held by the host on its own thread (hle_host_guest_hold):

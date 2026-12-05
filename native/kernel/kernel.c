@@ -1532,6 +1532,7 @@ uint64_t nc_kernel_pause_cycles(void)
 
 void nc_kernel_pause_point(NcKernel *k, NcFrame *f, bool idle)
 {
+    nc_ke_apply_speed();
     if (!nc_paused()) {
         return;
     }
@@ -1557,6 +1558,7 @@ void nc_kernel_pause_point(NcKernel *k, NcFrame *f, bool idle)
         nc_cpu_cycle_offset_add(k->cpu, c1 - c0);
     }
     const uint64_t ns = nc_ke_pause_end();
+    nc_ke_apply_speed();
     nc_log("hakuX-native", "resumed after %.1f s: the guest's time leaves it out", ns / 1e9);
 }
 

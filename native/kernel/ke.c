@@ -86,7 +86,26 @@ static uint32_t g_tseq;
 /* Host-only diagnostic generation: never serialized into a guest savestate. */
 static uint32_t g_clock_epoch;
 static bool g_tstill;
-static uint64_t g_tstill_raw, g_off;
+static uint64_t g_tstill_raw, g_off, g_rate_anchor;
+static unsigned g_rate = 100, g_want_rate = 100;
+
+unsigned nc_ke_speed(void)
+{
+    return __atomic_load_n(&g_rate, __ATOMIC_RELAXED);
+}
+
+void nc_ke_request_speed(unsigned percent)
+{
+    if (percent == 100 || percent == 150 || percent == 200) {
+        __atomic_store_n(&g_want_rate, percent, __ATOMIC_RELAXED);
+    }
+}
+
+/* The anchor is at or before every host instant this mapping evaluates. */
+static uint64_t clock_guest(uint64_t host, uint64_t off, uint64_t anchor, unsigned rate)
+{
+    return host - off + (rate == 100 ? 0 : (host - anchor) * (rate - 100) / 100);
+}
 
 static uint64_t raw_ns(void)
 {
@@ -99,7 +118,8 @@ static uint64_t raw_ns(void)
  * still (or will), from when (host ns), the time left out so far. The
  * host's time read inside, so that a reader late across a whole hold
  * doesn't take the time from before it for now. */
-static bool time_read(uint64_t *still_raw, uint64_t *off, uint64_t *raw)
+static bool time_read(uint64_t *still_raw, uint64_t *off, uint64_t *raw,
+                      uint64_t *anchor, unsigned *rate, uint32_t *epoch)
 {
     for (;;) {
         const uint32_t s = __atomic_load_n(&g_tseq, __ATOMIC_ACQUIRE);
@@ -109,6 +129,9 @@ static bool time_read(uint64_t *still_raw, uint64_t *off, uint64_t *raw)
         const bool p = __atomic_load_n(&g_tstill, __ATOMIC_RELAXED);
         *still_raw = __atomic_load_n(&g_tstill_raw, __ATOMIC_RELAXED);
         *off = __atomic_load_n(&g_off, __ATOMIC_RELAXED);
+        *anchor = __atomic_load_n(&g_rate_anchor, __ATOMIC_RELAXED);
+        *rate = nc_ke_speed();
+        if (epoch) *epoch = __atomic_load_n(&g_clock_epoch, __ATOMIC_RELAXED);
         *raw = raw_ns();
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (__atomic_load_n(&g_tseq, __ATOMIC_RELAXED) == s) {
@@ -119,29 +142,37 @@ static bool time_read(uint64_t *still_raw, uint64_t *off, uint64_t *raw)
 
 static uint64_t guest_now(void)
 {
-    uint64_t sr, off, raw;
-    const bool p = time_read(&sr, &off, &raw);
-    return (p && raw > sr ? sr : raw) - off;
+    uint64_t sr, off, raw, anchor;
+    unsigned rate;
+    const bool still = time_read(&sr, &off, &raw, &anchor, &rate, NULL);
+    return clock_guest(still && raw > sr ? sr : raw, off, anchor, rate);
 }
 
 void nc_ke_clock_snapshot(uint64_t *host_ns, uint64_t *guest_ns, uint32_t *epoch)
 {
-    for (;;) {
-        const uint32_t seq = __atomic_load_n(&g_tseq, __ATOMIC_ACQUIRE);
-        if (seq & 1) continue;
-        const bool still = __atomic_load_n(&g_tstill, __ATOMIC_RELAXED);
-        const uint64_t sr = __atomic_load_n(&g_tstill_raw, __ATOMIC_RELAXED);
-        const uint64_t off = __atomic_load_n(&g_off, __ATOMIC_RELAXED);
-        const uint32_t generation = __atomic_load_n(&g_clock_epoch, __ATOMIC_RELAXED);
-        const uint64_t host = raw_ns();
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        if (__atomic_load_n(&g_tseq, __ATOMIC_RELAXED) == seq) {
-            *host_ns = host;
-            *guest_ns = (still && host > sr ? sr : host) - off;
-            *epoch = generation;
-            return;
-        }
-    }
+    uint64_t sr, off, raw, anchor;
+    unsigned rate;
+    const bool still = time_read(&sr, &off, &raw, &anchor, &rate, epoch);
+    *host_ns = raw;
+    *guest_ns = clock_guest(still && raw > sr ? sr : raw, off, anchor, rate);
+}
+
+/* Only the guest CPU changes the mapping, preserving the time at the switch. */
+void nc_ke_apply_speed(void)
+{
+    const unsigned rate = __atomic_load_n(&g_want_rate, __ATOMIC_RELAXED);
+    const unsigned old = nc_ke_speed();
+    if (rate == old) return;
+    const uint64_t raw = raw_ns();
+    const uint64_t at = g_tstill && raw > g_tstill_raw ? g_tstill_raw : raw;
+    const uint64_t guest = clock_guest(at, g_off, g_rate_anchor, old);
+    __atomic_fetch_add(&g_tseq, 1, __ATOMIC_ACQ_REL);
+    __atomic_store_n(&g_off, at - guest, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_rate_anchor, at, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_rate, rate, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&g_clock_epoch, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&g_tseq, 1, __ATOMIC_RELEASE);
+    nc_log("BoxForever-Speed", "guest clock %u%%", rate);
 }
 
 /* The time to stand still keep ns from now (still), or to go on: the time
@@ -156,7 +187,10 @@ static uint64_t time_write(bool still, uint64_t keep, bool new_epoch)
         __atomic_store_n(&g_tstill_raw, raw + keep, __ATOMIC_RELAXED);
     } else {
         out = raw > g_tstill_raw ? raw - g_tstill_raw : 0;
-        __atomic_store_n(&g_off, g_off + out, __ATOMIC_RELAXED);
+        const uint64_t at = raw - out;
+        const uint64_t guest = clock_guest(at, g_off, g_rate_anchor, nc_ke_speed());
+        __atomic_store_n(&g_off, raw - guest, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_rate_anchor, raw, __ATOMIC_RELAXED);
     }
     __atomic_store_n(&g_tstill, still, __ATOMIC_RELAXED);
     __atomic_fetch_add(&g_tseq, 1, __ATOMIC_RELEASE);
@@ -231,6 +265,7 @@ void nc_ke_state_set(uint64_t boot_ns, uint64_t time_offset, uint64_t guest_ns)
     __atomic_fetch_add(&g_tseq, 1, __ATOMIC_ACQ_REL);
     __atomic_fetch_add(&g_clock_epoch, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&g_off, raw - guest_ns, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_rate_anchor, raw, __ATOMIC_RELAXED);
     __atomic_store_n(&g_tstill_raw, raw, __ATOMIC_RELAXED);
     __atomic_store_n(&g_tstill, false, __ATOMIC_RELAXED);
     __atomic_fetch_add(&g_tseq, 1, __ATOMIC_RELEASE);
@@ -239,15 +274,21 @@ void nc_ke_state_set(uint64_t boot_ns, uint64_t time_offset, uint64_t guest_ns)
 
 uint64_t nc_ke_host_ns(uint64_t guest_ns)
 {
-    uint64_t sr, off, raw;
-    if (!time_read(&sr, &off, &raw) || guest_ns + off <= sr) {
-        return guest_ns + off;          /* going on, or due before it stands still */
+    uint64_t sr, off, raw, anchor;
+    unsigned rate;
+    const bool still = time_read(&sr, &off, &raw, &anchor, &rate, NULL);
+    const uint64_t at = still ? sr : raw;
+    const uint64_t guest = clock_guest(at, off, anchor, rate);
+    if (guest_ns <= guest) {
+        const uint64_t delta = guest - guest_ns;
+        const uint64_t ago = delta / rate * 100 + (delta % rate) * 100 / rate;
+        return ago > at ? 0 : at - ago;
     }
-    /* due after it stands still: when it comes if the time goes on at once
-     * (a deadline from the time going on, past by then, had a thread spin
-     * through a hold), a millisecond at least while it stands */
-    const uint64_t at = raw > sr ? raw : sr, d = guest_ns + off - sr;
-    return at + (raw > sr && d < 1000000u ? 1000000u : d);
+    const uint64_t delta = guest_ns - guest;
+    uint64_t wait = delta / rate * 100 + ((delta % rate) * 100 + rate - 1) / rate;
+    if (still && raw > sr && wait < 1000000u) wait = 1000000u;
+    const uint64_t base = still && raw > sr ? raw : at;
+    return wait > UINT64_MAX - base ? UINT64_MAX : base + wait;
 }
 
 uint64_t nc_ke_now_ns(void)

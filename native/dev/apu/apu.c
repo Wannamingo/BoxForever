@@ -22,6 +22,7 @@
  * interrupt line 5, its frame thread, and its settings. */
 
 #include "native/dev/apu/apu_int.h"
+#include "native/kernel/kernel.h"
 #include "native/core/mmio.h"
 #include "native/core/vm.h"
 #include "native/dev/dev.h"
@@ -358,6 +359,8 @@ static void sleep_until(MCPXAPUState *d, int64_t deadline_us)
 
 static void throttle(MCPXAPUState *d)
 {
+    const unsigned speed = nc_ke_speed();
+    const int64_t gp_us = GP_FRAME_US * 100 / speed;
     /* GP frames one at a time, as the hardware runs them. The GP DSP takes
      * DirectSound's commands once per frame while the CPU spins waiting;
      * rendered in bursts (a whole output callback, ~43 ms, then a sleep) or
@@ -367,7 +370,7 @@ static void throttle(MCPXAPUState *d)
         if (d->pace_gp && d->monitor.fifo_capacity_bytes > 0) {
             int64_t t0 = apu_host_us();
             sleep_until(d, d->next_frame_time_us);
-            d->next_frame_time_us += GP_FRAME_US;
+            d->next_frame_time_us += gp_us;
             d->sleep_acc_us += apu_host_us() - t0;
         }
         return;
@@ -399,7 +402,7 @@ static void throttle(MCPXAPUState *d)
             d->next_frame_time_us = now_us;
         }
         sleep_until(d, d->next_frame_time_us);
-        d->next_frame_time_us += EP_FRAME_US - 7 * GP_FRAME_US;
+        d->next_frame_time_us += EP_FRAME_US * 100 / speed - 7 * gp_us;
         d->pace_gp = true;
 
         /* Nudge frame timing based on queue level to avoid drifting

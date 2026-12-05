@@ -14,7 +14,7 @@ import java.util.Locale
 
 /** Running-game conveniences, kept separate from emulation/pause ownership. */
 class GameExperience(private val activity: NativeCoreActivity, private val gameKey: String, private val capture: ((Bitmap?) -> Unit) -> Unit,
-  private val action: (HotkeyAction) -> Unit, private val loupe: (deviceId: Int, held: Boolean) -> Unit) {
+  private val action: (HotkeyAction) -> Unit, private val hold: (HotkeyAction, deviceId: Int, held: Boolean) -> Unit) {
   var options = ExperienceOptions(); private set
   private var sessionVolume: Int? = null
   val volume get() = sessionVolume ?: options[ExperienceSetting.VOLUME]
@@ -59,19 +59,20 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
   }
 
   /** Only real gamepads reach this; every prefix is delayed separately per device. */
-  fun onKey(event: KeyEvent, forward: (KeyEvent) -> Unit): Boolean {
-    if (bindings.values.none { it != 0 }) return false
+  fun onKey(event: KeyEvent, rewindOnly: Boolean = false, forward: (KeyEvent) -> Unit): Boolean {
+    val active = if (rewindOnly) bindings.filterKeys { it.rewind } else bindings
+    if (active.values.none { it != 0 }) return false
     if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
     val session = keys.getOrPut(event.deviceId) { Keys() }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
       session.modifier = KeyEvent(event); session.forwarded = false
     }
-    val result = session.gate.event(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount != 0, bindings)
+    val result = session.gate.event(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount != 0, active)
     if (result.flushModifier) { session.modifier?.let(forward); session.forwarded = true }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_UP) {
       session.modifier = null; session.forwarded = false
     }
-    result.loupeHeld?.let { if (!it || !event.isCanceled) loupe(event.deviceId, it) }
+    for ((action, held) in result.held) if (!held || !event.isCanceled) hold(action, event.deviceId, held)
     if (!event.isCanceled) result.action?.let(action)
     return result.consume
   }

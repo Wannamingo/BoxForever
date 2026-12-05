@@ -12,6 +12,7 @@ enum class ExperienceSetting(val key: String, val default: Int, val minimum: Int
   CROP_TOP("crop_top", 0, 0, 15), CROP_BOTTOM("crop_bottom", 0, 0, 15),
   ZOOM("zoom", 100, 100, 200), SHIFT_X("shift_x", 0, -20, 20), SHIFT_Y("shift_y", 0, -20, 20),
   MOVIE_ASPECT("movie_aspect",0,0,3),
+  FAST_FORWARD_SPEED("fast_forward_speed", 150, 150, 200),
   HUD_REFERENCE_FPS("hud_reference_fps", 0, 0, 120),
   POST_SHADER("post_shader", 0, 0, 5),
   POST_MASK("post_mask", -1, -1, 5),
@@ -30,7 +31,8 @@ enum class ExperienceSetting(val key: String, val default: Int, val minimum: Int
 
   fun sanitize(value: Int) = if((this==ANISOTROPY && value !in listOf(0,2,4,8,16)) ||
     (this==DYNAMIC_TARGET && value !in listOf(30,60,90,120)) ||
-    (this==HUD_REFERENCE_FPS && value !in EmulationSpeed.referenceRates)) default else value.coerceIn(minimum, maximum)
+    (this==HUD_REFERENCE_FPS && value !in EmulationSpeed.referenceRates) ||
+    (this == FAST_FORWARD_SPEED && value != 150 && value != 200)) default else value.coerceIn(minimum, maximum)
   fun accepts(value:Int)=value in minimum..maximum && sanitize(value)==value
 }
 
@@ -85,28 +87,34 @@ object StickTransform {
   }
 }
 
-enum class HotkeyAction { MENU, SCREENSHOT, QUICK_SAVE, QUICK_LOAD, SAVE_MENU, LOAD_MENU, MOVIE_ASPECT, SAVE_VIDEO_REPLAY, LOUPE }
+enum class HotkeyAction {
+  MENU, SCREENSHOT, QUICK_SAVE, QUICK_LOAD, SAVE_MENU, LOAD_MENU, MOVIE_ASPECT, SAVE_VIDEO_REPLAY, LOUPE,
+  REWIND_BACK, REWIND_FORWARD;
+
+  val rewind get() = this == REWIND_BACK || this == REWIND_FORWARD
+  val held get() = this == LOUPE || this == REWIND_FORWARD
+}
 
 /** Select is deferred until we know whether the press is a shortcut or Xbox Back. */
 class HotkeyGate {
   data class Result(val consume: Boolean, val action: HotkeyAction? = null,
-    val flushModifier: Boolean = false, val loupeHeld: Boolean? = null)
+    val flushModifier: Boolean = false, val held: Map<HotkeyAction, Boolean> = emptyMap())
+  private data class Held(val action: HotkeyAction, val chord: Boolean)
   private var modifierDown = false
   private var modifierForwarded = false
   private var used = false
-  private var loupeKey: Int? = null
   private val consumed = mutableSetOf<Int>()
   private val actions = mutableMapOf<Int, HotkeyAction>()
+  private val held = mutableMapOf<Int, Held>()
 
   fun event(code: Int, down: Boolean, repeat: Boolean, bindings: Map<HotkeyAction, Int>): Result {
     if (code in consumed) {
-      if (down) return Result(true)
+      if (down && repeat) return Result(true)
       consumed.remove(code)
-      if (loupeKey == code) {
-        loupeKey = null
-        return Result(true, loupeHeld = false)
-      }
-      return Result(true, actions.remove(code))
+      val old = held.remove(code)
+      val action = actions.remove(code)
+      if (!down) return Result(true, action, held = old?.let { mapOf(it.action to false) }.orEmpty())
+      // A fresh down can follow a release delivered to a different window.
     }
     if (code == MODIFIER) {
       if (down) {
@@ -116,22 +124,25 @@ class HotkeyGate {
       val flush = modifierDown && !used && !modifierForwarded
       val consume = !modifierForwarded && !flush
       modifierDown = false
-      val stopLoupe = loupeKey != null
-      loupeKey = null
-      return Result(consume, flushModifier = flush, loupeHeld = if (stopLoupe) false else null)
+      val released = held.values.filter(Held::chord).associate { it.action to false }
+      held.entries.removeAll { it.value.chord }
+      return Result(consume, flushModifier = flush, held = released)
     }
-    if (modifierDown && down) {
-      val action = bindings.entries.firstOrNull { it.value == code && code != 0 }?.key
-      if (action != null && !modifierForwarded && (action != HotkeyAction.LOUPE || !repeat)) {
-        consumed += code; used = true
-        if (action == HotkeyAction.LOUPE) {
-          loupeKey = code
-          return Result(true, loupeHeld = true)
+    if (down) {
+      val chord = if (modifierDown && !modifierForwarded)
+        bindings.entries.firstOrNull { it.value == code && code != 0 }?.key else null
+      val action = chord ?: bindings.entries.firstOrNull { it.value == -code && code != 0 }?.key
+      if (action != null && (!action.held || !repeat)) {
+        consumed += code
+        if (modifierDown && !modifierForwarded) used = true
+        if (action.held) {
+          held[code] = Held(action, chord != null)
+          return Result(true, held = mapOf(action to true))
         }
         if (!repeat) actions[code] = action
         return Result(true)
       }
-      if (!modifierForwarded && !used) {
+      if (modifierDown && !modifierForwarded && !used) {
         modifierForwarded = true
         return Result(false, flushModifier = true)
       }
@@ -139,6 +150,6 @@ class HotkeyGate {
     return Result(false)
   }
 
-  fun clear() { modifierDown = false; modifierForwarded = false; used = false; loupeKey = null; consumed.clear(); actions.clear() }
+  fun clear() { modifierDown = false; modifierForwarded = false; used = false; held.clear(); consumed.clear(); actions.clear() }
   companion object { const val MODIFIER = 109 /* KEYCODE_BUTTON_SELECT */ }
 }

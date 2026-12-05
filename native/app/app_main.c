@@ -297,6 +297,12 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
     hle_disp_report_pause(on != JNI_FALSE);
 }
 
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetGameSpeed(
+    JNIEnv *env, jclass cls, jint percent)
+{
+    nc_ke_request_speed((unsigned)percent);
+}
+
 EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetProblemStats(
     JNIEnv *env, jclass cls)
 {

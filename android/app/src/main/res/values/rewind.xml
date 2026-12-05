@@ -17,4 +17,11 @@
   <string name="rewind_no_space">There is not enough space for rewind checkpoints.</string>
   <string name="rewind_offline_only">Game rewind is available for local games with Xbox networking off.</string>
   <string name="rewind_preparing">Preparing rewind…</string>
+  <string name="rewind_back_key">Rewind backward</string>
+  <string name="rewind_forward_key">Rewind forward</string>
+  <string name="fast_forward_speed">Fast-forward speed</string>
+  <string name="fast_forward_150">1.5× (150%)</string>
+  <string name="fast_forward_200">2× (200%)</string>
+  <string name="fast_forward_hint">Hold Rewind forward during play to speed up. In the timeline, it moves one point forward. Bind it under Controller shortcuts.</string>
+  <string name="fast_forward_offline">Fast-forward is available with Xbox networking off.</string>
 </resources>

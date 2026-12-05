@@ -17,4 +17,11 @@
   <string name="rewind_no_space">Espaço insuficiente para os pontos de gravação.</string>
   <string name="rewind_offline_only">O recurso está disponível em jogos locais com a rede do Xbox desligada.</string>
   <string name="rewind_preparing">Preparando o recurso…</string>
+  <string name="rewind_back_key">Voltar na gravação</string>
+  <string name="rewind_forward_key">Avançar na gravação</string>
+  <string name="fast_forward_speed">Velocidade do avanço rápido</string>
+  <string name="fast_forward_150">1,5× (150%)</string>
+  <string name="fast_forward_200">2× (200%)</string>
+  <string name="fast_forward_hint">Durante o jogo, segure o botão de avanço para acelerar. Na linha do tempo, ele avança um ponto. Atribua-o nos atalhos do controle.</string>
+  <string name="fast_forward_offline">O avanço rápido está disponível com a rede do Xbox desligada.</string>
 </resources>

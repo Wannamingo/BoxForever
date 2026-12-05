@@ -66,4 +66,26 @@ class ExperienceOptionsTest {
     assertEquals(HotkeyAction.SCREENSHOT, gate.event(100, false, false, bindings).action)
     assertNull(gate.event(100, false, false, bindings).action)
   }
+  @Test fun rewindHoldStopsOnEitherChordKeyAndDirectDoesNotNeedSelect() {
+    val forward = HotkeyAction.REWIND_FORWARD
+    for (release in listOf(HotkeyGate.MODIFIER, 103)) {
+      val gate = HotkeyGate()
+      val bindings = mapOf(forward to 103)
+      gate.event(HotkeyGate.MODIFIER, true, false, bindings)
+      assertEquals(mapOf(forward to true), gate.event(103, true, false, bindings).held)
+      assertTrue(gate.event(103, true, true, bindings).held.isEmpty())
+      assertEquals(mapOf(forward to false), gate.event(release, false, false, bindings).held)
+    }
+    val gate = HotkeyGate()
+    val direct = mapOf(forward to -103, HotkeyAction.REWIND_BACK to -102)
+    assertEquals(mapOf(forward to true), gate.event(103, true, false, direct).held)
+    gate.event(HotkeyGate.MODIFIER, true, false, direct)
+    assertTrue(gate.event(HotkeyGate.MODIFIER, false, false, direct).held.isEmpty())
+    assertEquals(mapOf(forward to false), gate.event(103, false, false, direct).held)
+    gate.event(102, true, false, direct)
+    assertEquals(HotkeyAction.REWIND_BACK, gate.event(102, false, false, direct).action)
+    assertTrue(ExperienceStore.validHotkey(forward, -103))
+    assertFalse(ExperienceStore.validHotkey(HotkeyAction.MENU, -103))
+    assertFalse(ExperienceSetting.FAST_FORWARD_SPEED.accepts(175))
+  }
 }

@@ -32,6 +32,7 @@
 #include "hw/xbox/hle/pb/pbmode.h"
 #include "native/core/irq.h"
 #include "native/core/mmio.h"
+#include "native/kernel/kernel.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -285,7 +286,7 @@ static void update_irq(void)
 
 /* ---- PTIMER's alarm ---- */
 
-uint64_t nc_ke_host_ns(uint64_t guest_ns);  /* native/kernel/ke.c */
+
 
 /* The alarm interrupt comes when the time's low word reaches ALARM_0: D3D
  * times its vblank work with it in the modes whose vblank it doesn't take
@@ -425,7 +426,7 @@ plain:
         const uint64_t now = now_ns();
         return nc_nv2a_raster_line(__atomic_load_n(&g_av_mode, __ATOMIC_RELAXED),
                                    now >= last ? now - last : 0,
-                                   __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED));
+                                   hle_host_vblank_period_ns());
     }
     default:
         break;
@@ -679,6 +680,8 @@ void nc_dev_nv2a_display_pickup(uint64_t ns)
 static uint64_t next_vblank(uint64_t prev)
 {
     const uint64_t frame = __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED);
+    const unsigned rate = nc_ke_speed();
+    if (rate != 100) return prev + frame * 100 / rate;
     const uint64_t vs = __atomic_load_n(&g_disp_vsync_ns, __ATOMIC_ACQUIRE);
     const uint64_t pd = __atomic_load_n(&g_disp_period_ns, __ATOMIC_RELAXED);
     if (!vs || !pd || now_ns() - vs > VSYNC_STALE) {
@@ -727,7 +730,7 @@ static bool uncapped(void)
  * there. Returns when the vblank is due: next, or earlier. */
 static uint64_t wait_vblank(uint64_t next, uint64_t last)
 {
-    if (g_pbmode && uncapped()) {
+    if (g_pbmode && nc_ke_speed() == 100 && uncapped()) {
         for (uint64_t t = now_ns(); t < next; t = now_ns()) {
             if (t - last >= EARLY_GAP_NS && hle_pb_flip_waiting() &&
                 !(ld(NV_PCRTC_INTR_0) & PCRTC_VBLANK)) {
@@ -831,7 +834,7 @@ uint64_t hle_host_vblank_count(void)
 
 int64_t hle_host_vblank_period_ns(void)
 {
-    return (int64_t)__atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED);
+    return (int64_t)(__atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED) * 100 / nc_ke_speed());
 }
 
 uint32_t hle_host_gpu_reg(uint32_t off)
