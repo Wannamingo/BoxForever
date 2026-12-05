@@ -26,6 +26,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -39,6 +40,8 @@ import android.widget.ImageView
 import android.widget.RelativeLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.documentfile.provider.DocumentFile
 import com.rfandango.haku_x.data.AppPrefs
@@ -625,9 +628,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       onLoupeStick = loupe::stick,
     ).also { it.reassign() }
     (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, null)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { onBack() }
-    }
+    registerGameBackCallback()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -1473,7 +1474,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     gunButtons?.visibility = if (shown) View.VISIBLE else View.GONE
     onScreenController?.visibility = if (calibration.trial) View.GONE else View.VISIBLE
     onScreenController?.minimal = !shown
-    onScreenController?.jewelHidden = !shown
+    onScreenController?.jewelHidden = !shown && hasGamepad()
   }
 
   private fun toggleControls() {
@@ -2137,28 +2138,53 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     updateControllerVisibility()
   }
 
-  /* Back opens the menu instead of leaving the game; while editing, it cancels the edit. */
-  private fun onBack() {
+  private fun registerGameBackCallback() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      onBackInvokedDispatcher.registerOnBackInvokedCallback(
+        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+        object : OnBackAnimationCallback {
+          private var fromButton = false
+
+          override fun onBackStarted(backEvent: BackEvent) {
+            fromButton = backEvent.touchX.isNaN() ||
+              (backEvent.swipeEdge != BackEvent.EDGE_LEFT && backEvent.swipeEdge != BackEvent.EDGE_RIGHT)
+          }
+
+          override fun onBackCancelled() {
+            fromButton = false
+          }
+
+          override fun onBackInvoked() {
+            val openPauseMenu = fromButton
+            fromButton = false
+            onBack(openPauseMenu)
+          }
+        },
+      )
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+        onBack(openPauseMenu = false)
+      }
+    }
+  }
+
+  /* Back still cancels controller editing or calibration. Only an explicit button pauses gameplay. */
+  private fun onBack(openPauseMenu: Boolean) {
     if (calibration.trial) { calibration.cancel();return }
     if (editorBar != null) {
       onScreenController?.reloadLayout()
       closeEditor()
-    } else {
+    } else if (openPauseMenu) {
       showMenu()
     }
   }
 
-  @Deprecated("Android 12 and older; newer ones call the OnBackInvokedCallback.")
-  override fun onBackPressed() = onBack()
+  @Deprecated("Legacy system navigation does not distinguish an edge swipe from a button.")
+  override fun onBackPressed() = onBack(openPauseMenu = false)
 
   /*
-   * The system's back (the navigation button, the back swipe, a keyboard's
-   * key, a handheld's Back key: the RP5's is its built-in controller's) arrives
-   * as KEYCODE_BACK before any callback: SDL took it, and its native side's
-   * manualBackButton called Activity.onBackPressed past ours, closing the game.
-   * It opens the menu here first. A controller's back key its mapping binds
-   * stays the game's (the Xbox Back button of a controller whose select sends
-   * it: Controllers.defaults).
+   * Legacy Android can inject KEYCODE_BACK for navigation gestures. Keep real
+   * keys ahead of SDL, including handheld Back keys and Xbox Back bindings.
    */
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if(calibration.trial) {
@@ -2169,7 +2195,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       experience.onKey(event) { router?.onKey(it) }) return true
     if (event.keyCode == KeyEvent.KEYCODE_BACK && router?.bindsKey(event) != true) {
       if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-        onBack()
+        val virtualNavigation = event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD &&
+          (event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0
+        onBack(openPauseMenu = !virtualNavigation)
       }
       return true
     }

@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import androidx.annotation.RequiresApi
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingBindings
@@ -105,6 +106,8 @@ class OnScreenController @JvmOverloads constructor(
   private var dpadBits = 0
   private var menuPointer = -1
   private var menuPressed = false
+  private val menuDown = PointF()
+  private val menuTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
   private var lookPointer = -1
   private var aimPointer = -1
   private val swipeLook = SwipeLook { x, y -> listener?.onStickMoved(Stick.RIGHT, x, y) }
@@ -437,7 +440,15 @@ class OnScreenController @JvmOverloads constructor(
       MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
         down(event.getX(index), event.getY(index), pointer, event.eventTime)
       MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-        move(event.getX(i), event.getY(i), event.getPointerId(i), event.eventTime)
+        val id = event.getPointerId(i)
+        if (id == menuPointer) {
+          for (history in 0 until event.historySize) {
+            trackMenuPress(event.getHistoricalX(i, history), event.getHistoricalY(i, history))
+          }
+          trackMenuPress(event.getX(i), event.getY(i))
+        } else {
+          move(event.getX(i), event.getY(i), id, event.eventTime)
+        }
       }
       MotionEvent.ACTION_POINTER_UP -> up(pointer, event.getX(index), event.getY(index))
       MotionEvent.ACTION_UP -> {
@@ -476,6 +487,7 @@ class OnScreenController @JvmOverloads constructor(
     when (id.kind) {
       ControlKind.MENU -> if (menuPointer == -1) {
         menuPointer = pointer
+        menuDown.set(x, y)
         menuPressed = true
       }
       ControlKind.STICK -> {
@@ -502,11 +514,6 @@ class OnScreenController @JvmOverloads constructor(
     val l = layout ?: return
     if (pointer == lookPointer) {
       moveLook(pointer, x, y, time)
-      return
-    }
-    if (pointer == menuPointer) {
-      val s = l[ControlId.MENU]
-      menuPressed = hypot(x - s.cx, y - s.cy) <= s.radius * ControlPainter.reach(ControlKind.MENU)
       return
     }
     for (i in 0..1) {
@@ -541,15 +548,19 @@ class OnScreenController @JvmOverloads constructor(
     }
   }
 
+  private fun trackMenuPress(x: Float, y: Float) {
+    menuPressed = menuPressed && hypot(x - menuDown.x, y - menuDown.y) <= menuTouchSlop
+  }
+
   private fun up(pointer: Int, x: Float, y: Float) {
     if (pointer == lookPointer) lookPointer = -1
     if (pointer == aimPointer) releaseLook()
     if (pointer == menuPointer) {
-      if (menuPressed) {
-        onMenuButtonTapped?.invoke()
-      }
+      trackMenuPress(x, y)
+      val tapped = menuPressed && hit(x, y) == ControlId.MENU
       menuPressed = false
       menuPointer = -1
+      if (tapped) onMenuButtonTapped?.invoke()
     }
     for (i in 0..1) {
       if (stickPointer[i] == pointer) {
