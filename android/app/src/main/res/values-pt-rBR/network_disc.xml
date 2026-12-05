@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="library_filter_network">Pasta de rede</string>
+  <string name="network_folder_no_games">As pastas de rede conectadas não têm jogos XISO compatíveis.</string>
+  <string name="network_folders_unavailable">As pastas de rede conectadas estão indisponíveis.</string>
+  <string name="network_host_address">Endereço do BoxForever Host</string>
+  <string name="network_host_hint">Entre no Tailscale com a mesma conta nos dois dispositivos e cole o endereço exibido no BoxForever Host no seu PC.</string>
+  <string name="network_host_login_rejected">Acesso negado. Conecte-se ao Tailscale com a mesma conta usada no PC anfitrião.</string>
+  <string name="network_host_unreachable">Não foi possível conectar ao BoxForever Host. Verifique o Tailscale, o endereço e se o PC está compartilhando a pasta.</string>
   <string name="network_folder_add">Adicionar pasta de rede</string>
   <string name="network_folder_list">Pastas de rede</string>
   <string name="network_folder_address">Endereço SMB</string>

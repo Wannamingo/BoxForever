@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="library_filter_network">Carpeta de red</string>
+  <string name="network_folder_no_games">Las carpetas de red conectadas no contienen juegos XISO compatibles.</string>
+  <string name="network_folders_unavailable">Las carpetas de red conectadas no están disponibles.</string>
+  <string name="network_host_address">Dirección de BoxForever Host</string>
+  <string name="network_host_hint">Inicia sesión en Tailscale con la misma cuenta en ambos dispositivos y pega la dirección que aparece en BoxForever Host en tu PC.</string>
+  <string name="network_host_login_rejected">Acceso denegado. Conéctate a Tailscale con la misma cuenta que usas en el PC anfitrión.</string>
+  <string name="network_host_unreachable">No se pudo conectar con BoxForever Host. Comprueba Tailscale, la dirección y que el PC esté compartiendo la carpeta.</string>
   <string name="network_folder_add">Añadir carpeta de red</string>
   <string name="network_folder_list">Carpetas de red</string>
   <string name="network_folder_address">Dirección SMB</string>

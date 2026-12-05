@@ -1,9 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-  <string name="network_host_address">Адрес BoxForever Host</string>
-  <string name="network_host_hint">Войдите в Tailscale под одной учётной записью на обоих устройствах и вставьте адрес из BoxForever Host на ПК.</string>
-  <string name="network_host_login_rejected">Доступ закрыт. Войдите в Tailscale под той же учётной записью, что и на ПК.</string>
-  <string name="network_host_unreachable">Не удалось связаться с BoxForever Host. Проверьте Tailscale, адрес и открыт ли на ПК доступ к папке.</string>
   <string name="game_format_folder">Папка</string>
   <string name="game_prepare_title">Подготовка игры</string>
   <string name="game_prepare_index">Чтение файлов игры…</string>

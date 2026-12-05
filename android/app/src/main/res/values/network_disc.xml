@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="library_filter_network">Net folder</string>
+  <string name="network_folder_no_games">The connected network folders have no supported XISO games.</string>
+  <string name="network_folders_unavailable">The connected network folders are unavailable.</string>
+  <string name="network_host_address">BoxForever Host address</string>
+  <string name="network_host_hint">Sign in to Tailscale with the same account on both devices, then paste the address from BoxForever Host on your PC.</string>
+  <string name="network_host_login_rejected">Access denied. Connect to Tailscale with the same account as the host PC.</string>
+  <string name="network_host_unreachable">Could not reach BoxForever Host. Check Tailscale, the address and whether the PC is sharing the folder.</string>
   <string name="network_folder_add">Add network folder</string>
   <string name="network_folder_list">Network folders</string>
   <string name="network_folder_address">SMB address</string>

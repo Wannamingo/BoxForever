@@ -120,6 +120,8 @@ import com.rfandango.haku_x.ui.common.fractionOf
 import com.rfandango.haku_x.ui.common.rememberFocusOnShow
 import com.rfandango.haku_x.ui.update.UpdateDialog
 
+private enum class LibraryFilter { ALL, RECENT, FAVORITES, COLLECTION, NETWORK }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -133,7 +135,6 @@ fun LibraryScreen(
   vm: LibraryViewModel = viewModel(),
 ) {
   val state by vm.state.collectAsStateWithLifecycle()
-  val visibleGames = remember(state.games, state.info, state.query, state.unavailableGames) { state.visibleGames }
   val context = LocalContext.current
   val presentation = remember { LibraryPresentation(context) }
   var libraryView by remember { mutableStateOf(presentation.view) }
@@ -142,12 +143,24 @@ fun LibraryScreen(
   var coverSize by remember { mutableIntStateOf(presentation.coverSize) }
   var carouselCoverSize by remember { mutableIntStateOf(presentation.carouselCoverSize) }
   var compactBar by remember { mutableStateOf(presentation.compactLibraryBar) }
-  var recentOnly by rememberSaveable { mutableStateOf(false) }
-  var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+  var filter by rememberSaveable {
+    mutableStateOf(if (!state.hasLocalFolders && state.networkFolders.isNotEmpty()) LibraryFilter.NETWORK else LibraryFilter.ALL)
+  }
   var selectedCollection by rememberSaveable { mutableStateOf<String?>(null) }
   var showCollections by rememberSaveable { mutableStateOf(false) }
   val organization by vm.organization.state.collectAsStateWithLifecycle()
   val collection = organization.collections.firstOrNull { it.id == selectedCollection }
+  val activeFilter = if (filter == LibraryFilter.COLLECTION && collection == null) LibraryFilter.ALL else filter
+  val recentOnly = activeFilter == LibraryFilter.RECENT
+  val favoritesOnly = activeFilter == LibraryFilter.FAVORITES
+  val network = when (activeFilter) {
+    LibraryFilter.ALL -> false
+    LibraryFilter.NETWORK -> true
+    else -> null
+  }
+  val visibleGames = remember(state.games, state.info, state.query, state.unavailableGames, network) {
+    state.visibleGames(network)
+  }
   var recentUris by remember { mutableStateOf(presentation.recent) }
   val displayedGames = remember(recentOnly, favoritesOnly, collection, organization.favorites, recentUris, visibleGames, state.info) {
     if (recentOnly) {
@@ -166,14 +179,14 @@ fun LibraryScreen(
   val gridState = rememberLazyGridState()
   var returnTo by rememberSaveable { mutableStateOf<String?>(null) }
   val returningGame = remember { returnTo }
-  fun selectFilter(recent: Boolean = false, favorites: Boolean = false, group: String? = null) {
-    if (recentOnly != recent || favoritesOnly != favorites || selectedCollection != group) gridState.requestScrollToItem(0)
-    recentOnly = recent
-    favoritesOnly = favorites
+  fun selectFilter(next: LibraryFilter, group: String? = null) {
+    if (filter != next || selectedCollection != group) gridState.requestScrollToItem(0)
+    filter = next
     selectedCollection = group
   }
   if (showCollections) LibraryCollectionsDialog(vm.organization, onDismiss = { showCollections = false }, onPick = {
-    selectFilter(group = it); showCollections = false
+    selectFilter(LibraryFilter.COLLECTION, it)
+    showCollections = false
   })
   var libraryMenu by remember { mutableStateOf(false) }
   var addNetwork by remember { mutableStateOf(false) }
@@ -271,17 +284,20 @@ fun LibraryScreen(
               onClick = { libraryMenu = false; updateDialog = true })
             HorizontalDivider()
             DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_filter_all)) },
-              leadingIcon = { RadioButton(!recentOnly && !favoritesOnly && collection == null, onClick = null) },
-              onClick = { selectFilter(); libraryMenu = false })
+              leadingIcon = { RadioButton(activeFilter == LibraryFilter.ALL, onClick = null) },
+              onClick = { selectFilter(LibraryFilter.ALL); libraryMenu = false })
             DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_filter_recent)) },
               leadingIcon = { RadioButton(recentOnly, onClick = null) },
-              onClick = { selectFilter(recent = true); libraryMenu = false })
+              onClick = { selectFilter(LibraryFilter.RECENT); libraryMenu = false })
             DropdownMenuItem(text = { Text(stringResource(R.string.library_favorites)) },
               leadingIcon = { RadioButton(favoritesOnly, onClick = null) },
-              onClick = { selectFilter(favorites = true); libraryMenu = false })
+              onClick = { selectFilter(LibraryFilter.FAVORITES); libraryMenu = false })
             DropdownMenuItem(text = { Text(collection?.name ?: stringResource(R.string.library_collections)) },
               leadingIcon = { RadioButton(collection != null, onClick = null) },
               onClick = { showCollections = true; libraryMenu = false })
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_filter_network)) },
+              leadingIcon = { RadioButton(activeFilter == LibraryFilter.NETWORK, onClick = null) },
+              onClick = { selectFilter(LibraryFilter.NETWORK); libraryMenu = false })
           }
           HorizontalDivider()
           for (view in LibraryView.entries) {
@@ -374,16 +390,18 @@ fun LibraryScreen(
           .padding(start = 16.dp, end = 16.dp, top = if (shortLandscape) 0.dp else 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        FilterChip(selected = !recentOnly && !favoritesOnly && collection == null, onClick = { selectFilter() },
+        FilterChip(selected = activeFilter == LibraryFilter.ALL, onClick = { selectFilter(LibraryFilter.ALL) },
           label = { Text(stringResource(R.string.ui_library_filter_all)) })
-        FilterChip(selected = recentOnly, onClick = { selectFilter(recent = true) },
+        FilterChip(selected = recentOnly, onClick = { selectFilter(LibraryFilter.RECENT) },
           label = { Text(stringResource(R.string.ui_library_filter_recent)) })
-        FilterChip(selected = favoritesOnly, onClick = { selectFilter(favorites = true) },
+        FilterChip(selected = favoritesOnly, onClick = { selectFilter(LibraryFilter.FAVORITES) },
           label = { Text(stringResource(R.string.library_favorites)) })
         FilterChip(selected = collection != null, onClick = { showCollections = true }, label = {
           Text(collection?.name ?: stringResource(R.string.library_collections), maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 180.dp))
         })
+        FilterChip(selected = activeFilter == LibraryFilter.NETWORK, onClick = { selectFilter(LibraryFilter.NETWORK) },
+          label = { Text(stringResource(R.string.library_filter_network)) })
       }
       if (state.loading) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -411,13 +429,22 @@ fun LibraryScreen(
             gridState, state.query, recentOnly, returningGame, carouselCoverSize, presentation.libraryHaptics,
           )
           state.loading -> Unit
-          !state.folderReady -> Message(stringResource(R.string.library_no_folder)) {
+          activeFilter == LibraryFilter.NETWORK && state.networkFolders.isEmpty() ->
+            Message(stringResource(R.string.network_folder_empty)) {
+              TextButton(onClick = { addNetwork = true }) { Text(stringResource(R.string.network_folder_add)) }
+            }
+          activeFilter == LibraryFilter.NETWORK && state.networkFolders.all { it in state.unavailableFolders } ->
+            Message(stringResource(R.string.network_folders_unavailable)) {
+              TextButton(onClick = vm::refresh) { Text(stringResource(R.string.library_refresh)) }
+            }
+          activeFilter == LibraryFilter.ALL && !state.localFolderReady -> Message(stringResource(R.string.library_no_folder)) {
             TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_games_folder_title)) }
           }
           recentOnly -> Message(stringResource(if (state.query.isBlank()) R.string.ui_library_recent_empty
             else R.string.ui_library_no_matches))
           (favoritesOnly || collection != null) && state.query.isBlank() -> Message(stringResource(R.string.library_group_empty))
           state.query.isNotBlank() -> Message(stringResource(R.string.ui_library_no_matches))
+          activeFilter == LibraryFilter.NETWORK -> Message(stringResource(R.string.network_folder_no_games))
           else -> Message(stringResource(R.string.library_empty_games))
         }
       }
@@ -427,6 +454,7 @@ fun LibraryScreen(
   state.conversion?.let { ConversionDialog(it, vm) }
   if (addNetwork) NetworkFolderDialog(onClose = { addNetwork = false }, onSaved = {
     addNetwork = false
+    selectFilter(LibraryFilter.NETWORK)
     vm.refresh()
   })
   if (manageNetwork) NetworkFolderList(onClose = { manageNetwork = false }, onChanged = vm::refresh)

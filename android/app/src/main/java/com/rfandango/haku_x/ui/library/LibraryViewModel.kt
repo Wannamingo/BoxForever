@@ -46,7 +46,9 @@ data class DashboardInstall(
 )
 
 data class LibraryState(
-  val folderReady: Boolean = false,
+  val hasLocalFolders: Boolean = false,
+  val localFolderReady: Boolean = false,
+  val networkFolders: Set<Uri> = emptySet(),
   /** Folder enumeration and disc metadata are refreshed in the background. */
   val loading: Boolean = false,
   /** While loading: the discs not read before (0 while the folder is listed), and how many are read. */
@@ -68,11 +70,12 @@ data class LibraryState(
   /** The dashboard's install from its zip: under way (done of total), or its outcome. */
   val dashboardInstall: DashboardInstall? = null,
 ) {
-  val visibleGames: List<Game>
-    get() {
-      val shown = distinctTitles(onePerDisc())
-      return if (query.isBlank()) shown else shown.filter { it.title.contains(query.trim(), ignoreCase = true) }
-    }
+  /** null includes both sources for recent games, favorites and collections. */
+  internal fun visibleGames(network: Boolean? = null): List<Game> {
+    val candidates = if (network == null) games else games.filter { NetworkFolders.isNetwork(it.uri) == network }
+    val shown = distinctTitles(onePerDisc(candidates))
+    return if (query.isBlank()) shown else shown.filter { it.title.contains(query.trim(), ignoreCase = true) }
+  }
 
   /**
    * One card per disc (its title ID and certificate version: one title's
@@ -80,8 +83,8 @@ data class LibraryState(
    * dump of the same disc, and among several, the first by file name. Images
    * not read yet (or without an ID) all show.
    */
-  private fun onePerDisc(): List<Game> {
-    val chosen = games
+  private fun onePerDisc(candidates: List<Game>): List<Game> {
+    val chosen = candidates
       .filter { (info[it.uri]?.titleId ?: 0L) != 0L }
       .groupBy { Triple(info.getValue(it.uri).release, it.kind, it.folder.takeIf(NetworkFolders::isNetwork)) }
       .values
@@ -90,7 +93,7 @@ data class LibraryState(
         val xisos = accessible.filter { !info.getValue(it.uri).isFullDump }
         xisos.ifEmpty { accessible }.minBy { it.relativePath.substringAfterLast('/').lowercase(Locale.ROOT) }.uri
       }
-    return games.filter { (info[it.uri]?.titleId ?: 0L) == 0L || it.uri in chosen }
+    return candidates.filter { (info[it.uri]?.titleId ?: 0L) == 0L || it.uri in chosen }
   }
 
   /**
@@ -187,10 +190,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
   fun refresh() {
     val folders = folders()
+    val networkFolders = folders.filterTo(HashSet(), NetworkFolders::isNetwork)
     scannedFolders = folders
     val previous = scanJob
     previous?.cancel()
-    _state.update { it.copy(loading = true, toRead = 0, read = 0) }
+    _state.update { it.copy(loading = true, toRead = 0, read = 0,
+      hasLocalFolders = folders.any { it !in networkFolders }, networkFolders = networkFolders) }
     scanJob = viewModelScope.launch {
       // An older SAF query may still be returning. Wait before writing the same catalog/cache.
       previous?.join()
@@ -217,7 +222,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val icons = HashMap(previous.icons.filterKeys(games::containsKey))
     val offline = previous.unavailableGames.filterTo(HashSet(), games::containsKey)
     val unavailable = HashSet(previous.unavailableFolders.intersect(folders.toSet()))
-    var ready = previous.folderReady
+    var localReady = previous.localFolderReady
 
     fun publish() {
       context.ensureActive()
@@ -226,7 +231,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
       val covers = icons.toMap()
       val unavailableGames = offline.toSet()
       val unavailableFolders = unavailable.toSet()
-      _state.update { it.copy(games = titles, info = discInfo, icons = covers, folderReady = ready,
+      _state.update { it.copy(games = titles, info = discInfo, icons = covers, localFolderReady = localReady,
         unavailableGames = unavailableGames, unavailableFolders = unavailableFolders) }
     }
 
@@ -242,7 +247,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
       context.ensureActive()
       NetworkFolders.isNetwork(folder) || runCatching { Storage.isFolderReady(app, folder) }.getOrDefault(false)
     }
-    ready = readable.isNotEmpty()
+    localReady = readable.any { !NetworkFolders.isNetwork(it) }
     unavailable.clear()
     unavailable.addAll(folders - readable.toSet())
     offline.clear()
@@ -266,7 +271,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
       publish()
     }
     unavailable.addAll(found.incompleteFolders)
-    ready = readable.any { it !in unavailable }
+    localReady = readable.any { !NetworkFolders.isNetwork(it) && it !in unavailable }
     val seen = found.games.mapTo(HashSet()) { it.uri }
     games.entries.removeAll { (uri, game) -> uri !in seen && game.folder !in unavailable }
     games.values.filter {
@@ -290,7 +295,6 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         checkedSources.add(game.folder) && !NetworkDisc.available(app, game.folder)) {
         unavailable.add(game.folder)
         games.values.filter { it.folder == game.folder }.forEach { offline.add(it.uri) }
-        ready = readable.any { it !in unavailable }
       }
       publish()
       _state.update { it.copy(read = index + 1) }
