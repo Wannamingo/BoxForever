@@ -79,9 +79,9 @@ class PadRouter(
       if (p !in assignment.values) send(p, PadOut())
     }
     for ((id, p) in assignment) {
-      val st = states[id] ?: continue
-      val d = InputDevice.getDevice(id) ?: continue
-      publish(id, p, st, profile(d))
+      val st = states[id]
+      val d = InputDevice.getDevice(id)
+      if (st == null || d == null) send(p, PadOut()) else publish(id, p, st, profile(d))
     }
   }
 
@@ -91,7 +91,21 @@ class PadRouter(
   fun bindsKey(e: KeyEvent): Boolean {
     val d = e.device ?: return false
     if (!Controllers.isGameController(d)) return false
-    return profile(d).bind.values.any { l -> l.any { it is Binding.Key && it.code == e.keyCode } }
+    return profile(d).bindsKey(e.keyCode)
+  }
+
+  fun bindsMacroKey(e: KeyEvent): Boolean {
+    val d = e.device ?: return false
+    return Controllers.isGameController(d) && Binding.Key(e.keyCode) in profile(d).macros
+  }
+
+  fun releaseMacros() {
+    for ((id, player) in assignment) {
+      val device = InputDevice.getDevice(id) ?: continue
+      val state = states[id] ?: continue
+      val p = profile(device)
+      if (state.releaseMacros(p)) publish(id, player, state, p)
+    }
   }
 
   /** A controller's key: true when it is the controller's (the activity passes it on otherwise). */
@@ -99,7 +113,7 @@ class PadRouter(
     val d = e.device ?: return false
     if (!Controllers.isGameController(d)) return false
     val p = profile(d)
-    val bound = p.bind.values.any { l -> l.any { it is Binding.Key && it.code == e.keyCode } }
+    val bound = p.bindsKey(e.keyCode)
     if (!bound && !KeyEvent.isGamepadButton(e.keyCode) && e.keyCode !in DPAD_KEYS) return false
     if (!bound && e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) return false     /* the menu's (the activity) */
     val st = states.getOrPut(d.id) { PadState() }

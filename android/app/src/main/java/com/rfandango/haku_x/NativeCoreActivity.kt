@@ -699,7 +699,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (want) {
       stopFastForward()
       stopLoupe()
-      if (nativePaused != true) onScreenController?.resetAllInputs()
+      if (nativePaused != true) {
+        onScreenController?.resetAllInputs()
+        router?.releaseMacros()
+      }
       if (touchLightGun) {
         gunPointer = -1
         nativeLightGun(GUN_CLEAR, 0f, 0f)
@@ -949,6 +952,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       stopFastForward()
       stopLoupe()
       onScreenController?.resetAllInputs()
+      router?.releaseMacros()
     }
     syncGyroscope()
   }
@@ -2188,6 +2192,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       if(event.action==KeyEvent.ACTION_UP && event.keyCode in listOf(KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_BUTTON_B)) calibration.cancel()
       return true
     }
+    val padRouter = router
+    if (editorBar == null && menuDialogs == 0 && padRouter?.bindsMacroKey(event) == true &&
+      padRouter.onKey(event)) return true
     if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
       experience.onKey(event) { router?.onKey(it) }) return true
     if (event.keyCode == KeyEvent.KEYCODE_BACK && router?.bindsKey(event) != true) {

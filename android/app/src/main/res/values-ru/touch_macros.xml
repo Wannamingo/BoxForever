@@ -4,4 +4,9 @@
   <string name="touch_macro_edit">Изменить макрос</string>
   <string name="touch_macro_delete">Удалить</string>
   <string name="touch_macro_choose">Выберите 2–4 кнопки Xbox</string>
+  <string name="controller_macros">Макросы геймпада</string>
+  <string name="controller_macro_summary">Удерживайте одну физическую кнопку, чтобы нажать несколько кнопок Xbox одновременно.</string>
+  <string name="controller_macro_bind">Назначить физическую кнопку</string>
+  <string name="controller_macro_in_use">%1$s (используется макросом)</string>
+  <string name="controller_macro_conflict">%1$s уже назначена другому макросу. Нажмите другую кнопку.</string>
 </resources>

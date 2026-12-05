@@ -4,4 +4,9 @@
   <string name="touch_macro_edit">Editar macro</string>
   <string name="touch_macro_delete">Excluir</string>
   <string name="touch_macro_choose">Escolha de 2 a 4 botões do Xbox</string>
+  <string name="controller_macros">Macros do controle</string>
+  <string name="controller_macro_summary">Segure um botão físico para pressionar vários botões do Xbox ao mesmo tempo.</string>
+  <string name="controller_macro_bind">Atribuir botão físico</string>
+  <string name="controller_macro_in_use">%1$s (atribuído a uma macro)</string>
+  <string name="controller_macro_conflict">%1$s já está atribuído a outra macro. Pressione outro botão.</string>
 </resources>

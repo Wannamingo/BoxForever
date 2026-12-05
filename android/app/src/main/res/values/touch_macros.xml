@@ -4,4 +4,9 @@
   <string name="touch_macro_edit">Edit macro</string>
   <string name="touch_macro_delete">Delete</string>
   <string name="touch_macro_choose">Choose 2–4 Xbox buttons</string>
+  <string name="controller_macros">Gamepad macros</string>
+  <string name="controller_macro_summary">Hold one physical button to press the assigned Xbox buttons together.</string>
+  <string name="controller_macro_bind">Assign physical button</string>
+  <string name="controller_macro_in_use">%1$s (used by a macro)</string>
+  <string name="controller_macro_conflict">%1$s is already assigned to another macro. Press a different button.</string>
 </resources>

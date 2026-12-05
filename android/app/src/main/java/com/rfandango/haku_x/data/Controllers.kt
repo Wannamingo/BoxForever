@@ -60,7 +60,11 @@ data class PadProfile(
   val rumbleMode: RumbleMode = RumbleMode.AUTO,
   val rangeL: Float = 1f, val rangeR: Float = 1f,
   val squareSticks: Boolean = true,
+  val macros: Map<Binding, Set<XInput>> = emptyMap(),
 ) {
+  fun bindsKey(code: Int): Boolean = Binding.Key(code) in macros ||
+    bind.values.any { bindings -> bindings.any { it is Binding.Key && it.code == code } }
+
   fun toJson(): JSONObject = JSONObject().apply {
     put("deadzoneL", deadzoneL.toDouble())
     put("deadzoneR", deadzoneR.toDouble())
@@ -73,6 +77,9 @@ data class PadProfile(
     put("squareSticks", squareSticks)
     put("bind", JSONObject().apply {
       for ((input, list) in bind) put(input.name, JSONArray(list.map { it.encode() }))
+    })
+    if (macros.isNotEmpty()) put("macros", JSONObject().apply {
+      for ((source, outputs) in macros) put(source.encode(), PadMacros.encode(outputs))
     })
   }
 
@@ -98,6 +105,10 @@ data class PadProfile(
         val arr = b.optJSONArray(input.name) ?: continue
         bind[input] = (0 until arr.length()).mapNotNull { Binding.decode(arr.optString(it)) }
       }
+      val macros = o.optJSONObject("macros")?.let { values ->
+        values.keys().asSequence().take(PadMacros.MAX_BINDINGS)
+          .mapNotNull { PadMacros.decode(it, values.optJSONArray(it)) }.toMap()
+      }.orEmpty()
       return PadProfile(
         bind,
         o.optDouble("deadzoneL", 0.0).toFloat(),
@@ -111,6 +122,7 @@ data class PadProfile(
         o.optDouble("rangeL", 1.0).toFloat().coerceIn(.5f, 1.5f),
         o.optDouble("rangeR", 1.0).toFloat().coerceIn(.5f, 1.5f),
         o.optBoolean("squareSticks", true),
+        macros,
       )
     }
   }
@@ -182,6 +194,18 @@ class PadState {
     for (a in axes.indices) axes[a] = e.getAxisValue(a)
   }
 
+  fun releaseMacros(profile: PadProfile): Boolean {
+    var changed = false
+    for (binding in profile.macros.keys) when (binding) {
+      is Binding.Key -> if (keys.remove(binding.code)) changed = true
+      is Binding.Axis -> if (binding.axis in axes.indices && axes[binding.axis] * binding.dir > 0f) {
+        axes[binding.axis] = 0f
+        changed = true
+      }
+    }
+    return changed
+  }
+
   private fun value(b: Binding): Float = when (b) {
     is Binding.Key -> if (b.code in keys) 1f else 0f
     is Binding.Axis -> if (b.axis in axes.indices) axes[b.axis] * b.dir else 0f
@@ -200,6 +224,12 @@ class PadState {
       }
       return if (blocked) 0f else value(binding)
     }
+    fun normalValue(binding: Binding): Float {
+      val value = inputValue(binding)
+      if (p.macros.isEmpty() || value == 0f) return value
+      val source = if (binding is Binding.Axis && value < 0f) binding.copy(dir = -binding.dir) else binding
+      return if (source in p.macros) 0f else value
+    }
     out.buttons = 0
     out.analog.fill(0)
     val sticks = FloatArray(4)
@@ -208,21 +238,30 @@ class PadState {
       if (input.stick) {
         var v = 0f
         for (b in list) {
-          val x = inputValue(b)
+          val x = normalValue(b)
           if (kotlin.math.abs(x) > kotlin.math.abs(v)) v = x
         }
         sticks[when (input) { XInput.LS_X -> 0; XInput.LS_Y -> 1; XInput.RS_X -> 2; else -> 3 }] = v
         continue
       }
       var v = 0f
-      for (b in list) v = maxOf(v, inputValue(b))
+      for (b in list) v = maxOf(v, normalValue(b))
       val bit = PadOut.DIGITAL[input]
       if (bit != null) {
-        if (v >= p.threshold) out.buttons = out.buttons or bit
+        if (v > 0f && v >= p.threshold) out.buttons = out.buttons or bit
       } else {
         val i = PadOut.ANALOG.indexOf(input)
         /* a key fully pressed; an axis bound to a face button, its pressure */
         out.analog[i] = maxOf(out.analog[i], (v.coerceIn(0f, 1f) * 255f).toInt())
+      }
+    }
+    for ((source, outputs) in p.macros) {
+      val strength = inputValue(source)
+      if (!(strength > 0f && strength >= p.threshold)) continue
+      for (input in outputs) {
+        val bit = PadOut.DIGITAL[input]
+        if (bit != null) out.buttons = out.buttons or bit
+        else PadOut.ANALOG.indexOf(input).takeIf { it >= 0 }?.let { out.analog[it] = 255 }
       }
     }
     val l = StickTransform.pair(sticks[0], sticks[1], p.deadzoneL, p.sensitivityL, p.rangeL,

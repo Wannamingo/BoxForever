@@ -239,6 +239,11 @@ internal object SettingsBackupFormat {
                 null -> error("Invalid binding")
               }
             } }
+            if (p.has("macros")) {
+              val macros = p.getJSONObject("macros")
+              require(macros.length() <= PadMacros.MAX_BINDINGS)
+              for (source in macros.namesSet()) require(PadMacros.decode(source, macros.optJSONArray(source)) != null)
+            }
           }
         }
       }

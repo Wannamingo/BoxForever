@@ -1,10 +1,11 @@
 package com.rfandango.haku_x.overlay
 
 import com.rfandango.haku_x.OnScreenController.Button
+import com.rfandango.haku_x.data.MAX_MACRO_BUTTONS
 import org.json.JSONArray
 
 internal object TouchMacros {
-  const val MAX_BUTTONS = 4
+  const val MAX_BUTTONS = MAX_MACRO_BUTTONS
   val slots = ControlId.entries.filter { it.kind == ControlKind.MACRO }
   val buttons = listOf(
     Button.A, Button.B, Button.X, Button.Y, Button.LEFT_TRIGGER, Button.RIGHT_TRIGGER,

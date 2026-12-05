@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.Binding
 import com.rfandango.haku_x.data.Controllers
+import com.rfandango.haku_x.data.MAX_MACRO_BUTTONS
+import com.rfandango.haku_x.data.PadMacros
 import com.rfandango.haku_x.data.PadOut
 import com.rfandango.haku_x.data.PadProfile
 import com.rfandango.haku_x.data.PadState
@@ -58,6 +61,7 @@ import com.rfandango.haku_x.data.XInput
 import com.rfandango.haku_x.data.RumbleMode
 import com.rfandango.haku_x.input.InputCapture
 import com.rfandango.haku_x.ui.common.ActionItem
+import com.rfandango.haku_x.ui.common.CheckItem
 import com.rfandango.haku_x.ui.common.ChoiceDialog
 import com.rfandango.haku_x.ui.common.EmptyText
 import com.rfandango.haku_x.ui.common.Section
@@ -87,9 +91,9 @@ private val INPUT_NAMES = mapOf(
  * pushes right or up). Of two axes moving together (a trigger reported as
  * LTRIGGER and BRAKE), the first in axis order.
  */
-private fun captured(e: android.view.InputEvent, input: XInput, rest: FloatArray): Binding? {
+private fun captured(e: android.view.InputEvent, allowKey: Boolean, rest: FloatArray): Binding? {
   if (e is KeyEvent) {
-    if (input.stick || e.action != KeyEvent.ACTION_DOWN || e.repeatCount != 0) return null
+    if (!allowKey || e.action != KeyEvent.ACTION_DOWN || e.repeatCount != 0) return null
     return Binding.Key(e.keyCode)
   }
   if (e !is MotionEvent || e.actionMasked != MotionEvent.ACTION_MOVE) return null
@@ -105,6 +109,13 @@ private fun captured(e: android.view.InputEvent, input: XInput, rest: FloatArray
   if (best < 0 || kotlin.math.abs(delta) < 0.6f) return null
   return Binding.Axis(best, if (delta < 0) -1 else 1)
 }
+
+private sealed interface MappingCapture {
+  data class Input(val input: XInput) : MappingCapture
+  data class Macro(val previous: Binding?, val outputs: Set<XInput>) : MappingCapture
+}
+
+private data class MacroDraft(val source: Binding? = null, val outputs: Set<XInput> = emptySet())
 
 /** What the controller's Duke is doing, as one line. */
 private fun describe(o: PadOut): String {
@@ -132,7 +143,10 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
   var config by remember { mutableStateOf(Controllers.load(context)) }
   var unit by remember { mutableStateOf(device != null && config.hasUnitProfile(device)) }
   var profile by remember { mutableStateOf(device?.let { config.profileFor(it) } ?: Controllers.defaults(null)) }
-  var capturing by remember { mutableStateOf<XInput?>(null) }
+  var capturing by remember { mutableStateOf<MappingCapture?>(null) }
+  var macroDraft by remember { mutableStateOf<MacroDraft?>(null) }
+  var captureConflict by remember { mutableStateOf<Binding?>(null) }
+  var capturedKey by remember { mutableStateOf<Int?>(null) }
   var rest by remember { mutableStateOf(FloatArray(0)) }
   var live by remember { mutableStateOf("") }
   var testing by remember { mutableStateOf(false) }
@@ -140,6 +154,13 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
   var choosingRumble by remember { mutableStateOf(false) }
   var lastInput by remember { mutableLongStateOf(0L) }
   val pad = remember { PadState() }
+
+  fun startCapture(target: MappingCapture) {
+    rest = pad.axes.copyOf()
+    testing = false
+    captureConflict = null
+    capturing = target
+  }
 
   fun store(p: PadProfile, ownUnit: Boolean = unit) {
     val d = device ?: return
@@ -173,11 +194,30 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
           is KeyEvent -> pad.onKey(e)
           is MotionEvent -> pad.onMotion(e)
         }
-        val input = capturing
+        val target = capturing
         when {
-          input != null -> {
-            captured(e, input, rest)?.let { b ->
-              store(profile.copy(bind = profile.bind + (input to listOf(b))))
+          e is KeyEvent && e.keyCode == capturedKey -> {
+            if (e.action == KeyEvent.ACTION_UP) capturedKey = null
+            true
+          }
+          target != null -> {
+            val input = (target as? MappingCapture.Input)?.input
+            captured(e, input?.stick != true, rest)?.let { binding ->
+              when (target) {
+                is MappingCapture.Input -> store(profile.copy(bind = profile.bind + (target.input to listOf(binding))))
+                is MappingCapture.Macro -> {
+                  if (!PadMacros.validSource(binding)) return@let
+                  if (binding != target.previous && binding in profile.macros) {
+                    captureConflict = binding
+                    return@let
+                  }
+                  val updated = profile.macros.toMutableMap()
+                  target.previous?.let(updated::remove)
+                  updated[binding] = target.outputs
+                  store(profile.copy(macros = updated))
+                }
+              }
+              capturedKey = (binding as? Binding.Key)?.code
               capturing = null
             }
             true      /* while capturing, the controller's input is the capture's */
@@ -233,6 +273,21 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
           },
         )
         if (testing) StickPreview(stickPreview)
+        Section(stringResource(R.string.controller_macros))
+        ActionItem(
+          title = stringResource(R.string.touch_macro_add),
+          summary = stringResource(R.string.controller_macro_summary),
+          icon = null,
+          enabled = profile.macros.size < PadMacros.MAX_BINDINGS,
+        ) { macroDraft = MacroDraft() }
+        for ((source, outputs) in profile.macros) {
+          val combination = PadMacros.buttons.filter(outputs::contains).map {
+            stringResource(INPUT_NAMES.getValue(it))
+          }.joinToString("+")
+          ActionItem(combination, Controllers.label(source), icon = null) {
+            macroDraft = MacroDraft(source, outputs)
+          }
+        }
         SwitchItem(stringResource(R.string.stick_square), stringResource(R.string.stick_square_desc),
           profile.squareSticks) { store(profile.copy(squareSticks = it)) }
         LabeledSlider(stringResource(R.string.stick_range_l), profile.rangeL, .5f..1.5f) {
@@ -262,12 +317,14 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
           ListItem(
             headlineContent = { Text(stringResource(INPUT_NAMES.getValue(input))) },
             supportingContent = {
-              Text(binds.joinToString(" / ") { Controllers.label(it) }.ifEmpty { stringResource(R.string.controllers_unbound) })
+              val labels = binds.map { binding ->
+                val label = Controllers.label(binding)
+                if (binding in profile.macros) stringResource(R.string.controller_macro_in_use, label) else label
+              }
+              Text(labels.joinToString(" / ").ifEmpty { stringResource(R.string.controllers_unbound) })
             },
             modifier = Modifier.clickable {
-              rest = pad.axes.copyOf()
-              testing = false
-              capturing = input
+              startCapture(MappingCapture.Input(input))
             },
           )
         }
@@ -323,7 +380,27 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
      * window of its own, which the controller's events go to (B closes it as
      * Back) instead of the activity's capture.
      */
-    capturing?.let { input ->
+    macroDraft?.let { draft ->
+      ControllerMacroDialog(
+        draft = draft,
+        onChangeBinding = { outputs ->
+          macroDraft = null
+          startCapture(MappingCapture.Macro(draft.source, outputs))
+        },
+        onSave = { source, outputs ->
+          store(profile.copy(macros = profile.macros + (source to outputs)))
+          macroDraft = null
+        },
+        onDelete = { source ->
+          store(profile.copy(macros = profile.macros - source))
+          macroDraft = null
+        },
+        onDismiss = { macroDraft = null },
+      )
+    }
+
+    capturing?.let { target ->
+      val input = (target as? MappingCapture.Input)?.input
       Box(
         Modifier.fillMaxSize()
           .background(Color.Black.copy(alpha = 0.32f))
@@ -337,27 +414,81 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
           Column(Modifier.padding(24.dp)) {
-            Text(stringResource(INPUT_NAMES.getValue(input)), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(input?.let(INPUT_NAMES::getValue) ?: R.string.controller_macro_bind),
+              style = MaterialTheme.typography.headlineSmall)
             Text(
               stringResource(
-                if (input.stick) R.string.controllers_capture_stick else R.string.controllers_capture,
+                if (input?.stick == true) R.string.controllers_capture_stick else R.string.controllers_capture,
                 device?.name ?: "",
               ),
               style = MaterialTheme.typography.bodyMedium,
               modifier = Modifier.padding(top = 16.dp, bottom = 24.dp),
             )
+            captureConflict?.let {
+              Text(stringResource(R.string.controller_macro_conflict, Controllers.label(it)),
+                color = MaterialTheme.colorScheme.error)
+            }
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               TextButton(onClick = { capturing = null }) { Text(stringResource(android.R.string.cancel)) }
-              TextButton(onClick = {
-                store(profile.copy(bind = profile.bind - input))
-                capturing = null
-              }) { Text(stringResource(R.string.controllers_clear)) }
+              if (input != null) {
+                TextButton(onClick = {
+                  store(profile.copy(bind = profile.bind - input))
+                  capturing = null
+                }) { Text(stringResource(R.string.controllers_clear)) }
+              }
             }
           }
         }
       }
     }
   }
+}
+
+@Composable
+private fun ControllerMacroDialog(
+  draft: MacroDraft,
+  onChangeBinding: (Set<XInput>) -> Unit,
+  onSave: (Binding, Set<XInput>) -> Unit,
+  onDelete: (Binding) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var outputs by remember(draft) { mutableStateOf(draft.outputs) }
+  val valid = PadMacros.valid(outputs)
+  val source = draft.source
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(if (source == null) R.string.touch_macro_add else R.string.touch_macro_edit)) },
+    text = {
+      Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Text(stringResource(R.string.touch_macro_choose))
+        if (source != null) {
+          TextButton(enabled = valid, onClick = { onChangeBinding(outputs) }) {
+            Text(stringResource(R.string.controller_macro_bind))
+          }
+        }
+        for (input in PadMacros.buttons) {
+          CheckItem(stringResource(INPUT_NAMES.getValue(input)), null, input in outputs) { checked ->
+            if (!checked) outputs -= input else if (outputs.size < MAX_MACRO_BUTTONS) outputs += input
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(enabled = valid, onClick = {
+        if (source == null) onChangeBinding(outputs) else onSave(source, outputs)
+      }) {
+        Text(stringResource(if (source == null) R.string.controller_macro_bind else R.string.overlay_editor_save))
+      }
+    },
+    dismissButton = {
+      Row {
+        if (source != null) {
+          TextButton(onClick = { onDelete(source) }) { Text(stringResource(R.string.touch_macro_delete)) }
+        }
+        TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+      }
+    },
+  )
 }
 
 /** A slider with its value; a controller's left and right move it by 0.01 (Material's takes no keys). */

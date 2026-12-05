@@ -90,6 +90,21 @@ class SettingsBackupFormatTest {
     assertFalse(LibraryPresentation.ASK_ON_LAUNCH in restored.preferences.getValue("library_ui"))
   }
 
+  @Test fun physicalMacrosSurviveBackupAndRejectStickOutputs() {
+    val root = root()
+    val profile = root.getJSONObject("files").getJSONObject("controllers.json")
+      .getJSONObject("profiles").getJSONObject("m:controller")
+    val macros = JSONObject("""{"k103":["X","Y"]}""")
+    profile.put("macros", macros)
+    val backup = SettingsBackupFormat.decode(root.toString())
+    val restored = SettingsBackupFormat.decode(SettingsBackupFormat.encode(backup))
+    val json = JSONObject(restored.documents.getValue("controllers.json")!!)
+    val pad = PadProfile.fromJson(json.getJSONObject("profiles").getJSONObject("m:controller"))
+    assertEquals(setOf(XInput.X, XInput.Y), pad.macros[Binding.Key(103)])
+    macros.put("k103", JSONArray(listOf("X", "LS_X")))
+    rejects(root)
+  }
+
   @Test fun devicePathsPermissionsAndSetupFlagsCannotBeImported() {
     for (key in listOf("setup_complete", "gamesFolders", "dvdUri", "hddPath", "driver_path")) {
       val root = root(); root.getJSONObject("preferences").getJSONObject("x1box_prefs").put(key, "content://untrusted")
