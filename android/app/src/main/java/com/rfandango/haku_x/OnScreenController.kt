@@ -17,9 +17,9 @@ import android.view.ViewConfiguration
 import androidx.annotation.RequiresApi
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingBindings
-import com.rfandango.haku_x.data.RacingButtonState
 import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.input.SwipeLook
+import com.rfandango.haku_x.input.TouchButtonState
 import com.rfandango.haku_x.overlay.ControlId
 import com.rfandango.haku_x.overlay.ControlKind
 import com.rfandango.haku_x.overlay.ControlPainter
@@ -28,6 +28,7 @@ import com.rfandango.haku_x.overlay.ControlSpec
 import com.rfandango.haku_x.overlay.OverlayLayout
 import com.rfandango.haku_x.overlay.OverlayStore
 import com.rfandango.haku_x.overlay.OverlayEditSession
+import com.rfandango.haku_x.overlay.TouchMacros
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
@@ -66,11 +67,8 @@ class OnScreenController @JvmOverloads constructor(
   enum class Stick { LEFT, RIGHT }
 
   interface ControllerListener {
-    fun onButtonPressed(button: Button)
-    fun onButtonReleased(button: Button)
+    fun onButtonsChanged(pressed: Set<Button>)
     fun onStickMoved(stick: Stick, x: Float, y: Float)
-    fun onStickPressed(stick: Stick)
-    fun onStickReleased(stick: Stick)
   }
 
   /** The jewel was tapped. */
@@ -91,7 +89,7 @@ class OnScreenController @JvmOverloads constructor(
   private var listener: ControllerListener? = null
   private var racingBindings = RacingBindings.DEFAULT
   private var burnoutRacingLabels = false
-  private val racingButtons = RacingButtonState(::sendButton)
+  private val touchButtons = TouchButtonState { listener?.onButtonsChanged(it) }
   private val painter = ControlPainter()
   private val racingPainter by lazy { RacingControlPainter(context) }
   private var layout: OverlayLayout? = null
@@ -179,7 +177,7 @@ class OnScreenController @JvmOverloads constructor(
     if (current == null || oldw == 0 || oldh == 0) {
       layout = OverlayStore.load(context, w.toFloat(), h.toFloat(), profile)
     } else {
-      if (profile != TouchControlProfile.CLASSIC) releaseAll()
+      releaseAll()
       // Keep (unsaved) edits through a size change: everything scales with the view.
       val sx = w.toFloat() / oldw
       val sy = h.toFloat() / oldh
@@ -369,6 +367,7 @@ class OnScreenController @JvmOverloads constructor(
     editPaint.color = Color.WHITE
     editPaint.setShadowLayer(3f * density, 0f, 1f * density, Color.BLACK)
     val name = when {
+      s.id.kind == ControlKind.MACRO -> TouchMacros.label(s.macroButtons)
       s.id == ControlId.VISIBILITY -> context.getString(R.string.overlay_control_visibility)
       racing && s.id == ControlId.LEFT_STICK ->
         context.getString(if (racingSteering == RacingSteering.ARROWS) R.string.game_racing_arrows else R.string.game_racing_wheel)
@@ -465,8 +464,11 @@ class OnScreenController @JvmOverloads constructor(
     var bestScore = Float.MAX_VALUE
     for (s in l.controls.values) {
       if (off(s)) continue
-      val score = if (racing) RacingControlPainter.hitScore(s, x, y, racingSteering)
-        else hypot(x - s.cx, y - s.cy) / (s.radius * ControlPainter.reach(s.id.kind))
+      val score = when {
+        s.id.kind == ControlKind.MACRO -> max(abs(x - s.cx) / 1.65f, abs(y - s.cy) / .83f) / s.radius
+        racing -> RacingControlPainter.hitScore(s, x, y, racingSteering)
+        else -> hypot(x - s.cx, y - s.cy) / (s.radius * ControlPainter.reach(s.id.kind))
+      }
       if (score <= 1f && score < bestScore) {
         best = s.id
         bestScore = score
@@ -531,7 +533,7 @@ class OnScreenController @JvmOverloads constructor(
       if (lookPointer == -1 && stickPointer[1] == -1) moveLook(pointer, x, y, time)
       return // Keep firing until this finger lifts, even after it leaves the button.
     }
-    if (racing && id.kind == ControlKind.TRIGGER) return
+    if (id.kind == ControlKind.MACRO || (racing && id.kind == ControlKind.TRIGGER)) return
     val s = l[id]
     if (hypot(x - s.cx, y - s.cy) <= s.radius * ControlPainter.reach(id.kind)) {
       return
@@ -542,7 +544,7 @@ class OnScreenController @JvmOverloads constructor(
     val next = hit(x, y) ?: return
     if ((shooterActive && next == ControlId.RIGHT_TRIGGER) || (racing && next.kind == ControlKind.TRIGGER)) return
     if (next.kind != ControlKind.STICK && next.kind != ControlKind.DPAD && next.kind != ControlKind.MENU &&
-      next.kind != ControlKind.QUICK_STATE && next.kind != ControlKind.VISIBILITY && next !in held
+      next.kind != ControlKind.QUICK_STATE && next.kind != ControlKind.VISIBILITY && next.kind != ControlKind.MACRO && next !in held
     ) {
       press(next, pointer)
     }
@@ -582,6 +584,9 @@ class OnScreenController @JvmOverloads constructor(
   }
 
   private fun releaseAll() {
+    held.clear()
+    dpadBits = 0
+    touchButtons.clear()
     lookPointer = -1
     releaseLook()
     menuPressed = false
@@ -590,8 +595,6 @@ class OnScreenController @JvmOverloads constructor(
       if (stickPointer[i] != -1) releaseStick(i)
     }
     dpadPointer = -1
-    setDpad(0)
-    held.keys.toList().forEach(::release)
   }
 
   private fun beginLook(pointer: Int, x: Float, y: Float, time: Long) {
@@ -671,23 +674,16 @@ class OnScreenController @JvmOverloads constructor(
 
   private fun press(id: ControlId, pointer: Int) {
     held[id] = pointer
-    buttonOf(id)?.let { setButton(it, true) }
+    val pressed = if (id.kind == ControlKind.MACRO) layout?.get(id)?.macroButtons.orEmpty()
+      else buttonOf(id)?.let { setOf(mapped(it)) }.orEmpty()
+    touchButtons.replace(id, pressed)
   }
 
   private fun release(id: ControlId) {
-    if (held.remove(id) != null) {
-      buttonOf(id)?.let { setButton(it, false) }
-    }
+    if (held.remove(id) != null) touchButtons.replace(id, emptySet())
   }
 
-  private fun setButton(button: Button, down: Boolean) {
-    if (racing) racingButtons.replace(button, down, racingBindings)
-    else sendButton(button, down)
-  }
-
-  private fun sendButton(button: Button, down: Boolean) {
-    if (down) listener?.onButtonPressed(button) else listener?.onButtonReleased(button)
-  }
+  private fun mapped(button: Button) = if (racing) racingBindings[button] else button
 
   private fun moveStick(i: Int, x: Float, y: Float) {
     val s = layout?.get(if (i == 0) ControlId.LEFT_STICK else ControlId.RIGHT_STICK) ?: return
@@ -747,14 +743,11 @@ class OnScreenController @JvmOverloads constructor(
   }
 
   private fun setDpad(bits: Int) {
-    val changed = bits xor dpadBits
-    if (changed == 0) return
-    if (racing) {
-      val directions = DPAD_BUTTONS.mapNotNullTo(mutableSetOf()) { (bit, button) -> button.takeIf { bits and bit != 0 } }
-      racingButtons.replaceDpad(directions, racingBindings)
-    } else for ((bit, button) in DPAD_BUTTONS) {
-      if (changed and bit != 0) sendButton(button, bits and bit != 0)
+    if (bits == dpadBits) return
+    val directions = DPAD_BUTTONS.mapNotNullTo(mutableSetOf()) { (bit, button) ->
+      if (bits and bit != 0) mapped(button) else null
     }
+    touchButtons.replace(ControlId.DPAD, directions)
     dpadBits = bits
   }
 
@@ -878,10 +871,41 @@ class OnScreenController @JvmOverloads constructor(
   /** The control being edited, or null. */
   fun selectedControl(): ControlId? = selected
 
+  internal fun macroButtons(id: ControlId): Set<Button> = layout?.controls?.get(id)?.macroButtons.orEmpty()
+
+  internal fun canAddMacro(): Boolean {
+    val controls = layout?.controls ?: return false
+    return TouchMacros.slots.any { it !in controls }
+  }
+
+  internal fun editMacro(slot: ControlId?, buttons: Set<Button>): Boolean {
+    val controls = layout?.controls ?: return false
+    if (!editing || !TouchMacros.valid(buttons)) return false
+    val id = slot ?: TouchMacros.slots.firstOrNull { it !in controls } ?: return false
+    if (id.kind != ControlKind.MACRO || (slot != null && id !in controls)) return false
+    controls.getOrPut(id) { defaultSpec(id) }.macroButtons = buttons.toSet()
+    select(id)
+    onLayoutChanged?.invoke()
+    invalidate()
+    return true
+  }
+
+  internal fun deleteSelectedMacro() {
+    val id = selected?.takeIf { it.kind == ControlKind.MACRO } ?: return
+    if (!editing) return
+    layout?.controls?.remove(id)
+    looks.remove(id)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) nodes.remove(id)?.discardDisplayList()
+    select(null)
+    onLayoutChanged?.invoke()
+    invalidate()
+  }
+
   /** Also reaches a hidden control or one covered by the editor panel. Null is the legacy all-controls scope. */
   fun selectNextControl() {
     val at = selected?.ordinal ?: -1
-    select(ControlId.entries.getOrNull(at + 1))
+    val controls = layout?.controls ?: return
+    select(ControlId.entries.firstOrNull { it.ordinal > at && it in controls })
     invalidate()
   }
 
@@ -889,18 +913,17 @@ class OnScreenController @JvmOverloads constructor(
 
   fun setScalePercent(percent: Int) {
     val l = layout ?: return
-    val d = defaults ?: return
     val targets = selected?.let { listOf(l[it]) } ?: l.controls.values
-    for (s in targets) setRadius(s, d[s.id].radius * percent / 100f)
+    for (s in targets) setRadius(s, defaultSpec(s.id).radius * percent / 100f)
     invalidate()
   }
 
   /** Retain legal legacy sizes outside the usual 40..160% slider span. */
   fun scaleBounds(): IntRange {
-    val d = defaults ?: return 40..160
-    val ids = selected?.let { listOf(it) } ?: ControlId.entries
-    val low = ids.maxOf { ceil(OverlayStore.minRadius(height.toFloat()) / d[it].radius * 100).toInt() }
-    val high = ids.minOf { floor(OverlayStore.maxRadius(height.toFloat()) / d[it].radius * 100).toInt() }
+    val l = layout ?: return 40..160
+    val radii = (selected?.let { setOf(it) } ?: l.controls.keys).map { defaultSpec(it).radius }
+    val low = radii.maxOf { ceil(OverlayStore.minRadius(height.toFloat()) / it * 100).toInt() }
+    val high = radii.minOf { floor(OverlayStore.maxRadius(height.toFloat()) / it * 100).toInt() }
     val current = scalePercent() ?: 100
     return minOf(maxOf(40, low), current)..maxOf(minOf(160, high), current)
   }
@@ -917,7 +940,7 @@ class OnScreenController @JvmOverloads constructor(
   fun resetSelectedAppearance() {
     val id = selected ?: return
     val s = layout?.get(id) ?: return
-    val d = defaults?.get(id) ?: return
+    val d = defaultSpec(id)
     s.radius = d.radius
     s.opacity = d.opacity
     onLayoutChanged?.invoke()
@@ -930,14 +953,16 @@ class OnScreenController @JvmOverloads constructor(
    */
   fun scalePercent(): Int? {
     val l = layout ?: return null
-    val d = defaults ?: return null
-    fun percent(id: ControlId) = (l[id].radius / d[id].radius * 100f).roundToInt()
+    fun percent(id: ControlId) = (l[id].radius / defaultSpec(id).radius * 100f).roundToInt()
     val id = selected
     if (id != null) {
       return percent(id)
     }
     return l.controls.keys.map(::percent).distinct().singleOrNull()
   }
+
+  private fun defaultSpec(id: ControlId): ControlSpec = if (id.kind == ControlKind.MACRO)
+    OverlayStore.macroDefault(id, width.toFloat(), height.toFloat(), profile) else checkNotNull(defaults)[id]
 
   fun isSelectedVisible(): Boolean = selected?.let { layout?.get(it)?.visible } ?: true
 

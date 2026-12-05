@@ -4,6 +4,8 @@ import com.rfandango.haku_x.GpuDriverHelper
 import com.rfandango.haku_x.ReplayBuffer
 import com.rfandango.haku_x.overlay.ControlId
 import com.rfandango.haku_x.overlay.OverlayStore
+import com.rfandango.haku_x.overlay.ControlKind
+import com.rfandango.haku_x.overlay.TouchMacros
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -166,15 +168,16 @@ internal object SettingsBackupFormat {
     tree(json)
     when (name) {
       OverlayStore.CLASSIC_FILE, OverlayStore.SHOOTER_FILE, OverlayStore.RACING_FILE -> {
-        integer(json.get("version"), 1, 2)
+        val version = integer(json.get("version"), 1, 3)
         val controls = json.getJSONObject("controls")
         require(controls.length() <= ControlId.entries.size)
         for (key in controls.namesSet()) {
-          require(ControlId.entries.any { it.name == key })
+          val id = ControlId.entries.firstOrNull { it.name == key } ?: throw IllegalArgumentException("Unknown overlay control")
           val c = controls.getJSONObject(key)
           number(c.get("x"), 0.0, 1.0); number(c.get("y"), 0.0, 1.0)
           number(c.get("r"), .025 - 1e-7, .35 + 1e-7)
           number(c.get("o"), 0.0, 1.0); require(c.get("v") is Boolean)
+          if (id.kind == ControlKind.MACRO) require(version == 3 && TouchMacros.decode(c.optJSONArray("buttons")) != null)
         }
       }
       "experience-settings.json" -> {

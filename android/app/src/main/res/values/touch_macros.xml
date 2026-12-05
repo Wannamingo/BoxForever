@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="touch_macro_add">Add macro</string>
+  <string name="touch_macro_edit">Edit macro</string>
+  <string name="touch_macro_delete">Delete</string>
+  <string name="touch_macro_choose">Choose 2–4 Xbox buttons</string>
+</resources>

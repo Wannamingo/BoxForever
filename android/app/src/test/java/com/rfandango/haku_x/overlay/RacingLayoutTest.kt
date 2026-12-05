@@ -2,7 +2,7 @@ package com.rfandango.haku_x.overlay
 
 import com.rfandango.haku_x.OnScreenController.Button
 import com.rfandango.haku_x.data.RacingBindings
-import com.rfandango.haku_x.data.RacingButtonState
+import com.rfandango.haku_x.input.TouchButtonState
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.input.GameGyroscope
@@ -40,14 +40,14 @@ class RacingLayoutTest {
   @Test fun aSharedButtonRemainsHeldAcrossPedalAndDpadReleases() {
     val bindings = RacingBindings.DEFAULT.withButton(Button.RIGHT_TRIGGER, Button.A)
       .withButton(Button.DPAD_UP, Button.A).withButton(Button.DPAD_RIGHT, Button.A)
-    val events = mutableListOf<Pair<Button, Boolean>>()
-    val state = RacingButtonState { button, down -> events.add(button to down) }
-    state.replace(Button.RIGHT_TRIGGER, true, bindings)
-    state.replaceDpad(setOf(Button.DPAD_UP), bindings)
-    state.replace(Button.RIGHT_TRIGGER, false, bindings)
-    state.replaceDpad(setOf(Button.DPAD_RIGHT), bindings)
-    state.replaceDpad(emptySet(), bindings)
-    assertEquals(listOf(Button.A to true, Button.A to false), events)
+    val reports = mutableListOf<Set<Button>>()
+    val state = TouchButtonState(reports::add)
+    state.replace(ControlId.RIGHT_TRIGGER, setOf(bindings[Button.RIGHT_TRIGGER]))
+    state.replace(ControlId.DPAD, setOf(bindings[Button.DPAD_UP]))
+    state.replace(ControlId.RIGHT_TRIGGER, emptySet())
+    state.replace(ControlId.DPAD, setOf(bindings[Button.DPAD_RIGHT]))
+    state.replace(ControlId.DPAD, emptySet())
+    assertEquals(listOf(setOf(Button.A), emptySet<Button>()), reports)
   }
 
   @Test fun wheelAndPedalsStayOnTheirSidesAndThePedalsDoNotOverlap() {

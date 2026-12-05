@@ -41,32 +41,3 @@ internal data class RacingBindings private constructor(private val overrides: Ma
     fun fromStored(value: String?): RacingBindings = value?.let(::parse) ?: DEFAULT
   }
 }
-
-/** A mapped Xbox button stays down until all its on-screen sources are released. */
-internal class RacingButtonState(private val send: (Button, Boolean) -> Unit) {
-  private val held = mutableSetOf<Button>()
-  private val active = mutableSetOf<Button>()
-
-  fun replace(source: Button, down: Boolean, bindings: RacingBindings) {
-    if (down) held.add(source) else held.remove(source)
-    update(bindings)
-  }
-
-  fun replaceDpad(directions: Set<Button>, bindings: RacingBindings) {
-    held.removeAll(DPAD)
-    held.addAll(directions)
-    update(bindings)
-  }
-
-  private fun update(bindings: RacingBindings) {
-    val next = held.mapTo(mutableSetOf(), bindings::get)
-    for (button in active) if (button !in next) send(button, false)
-    for (button in next) if (button !in active) send(button, true)
-    active.clear()
-    active.addAll(next)
-  }
-
-  companion object {
-    private val DPAD = setOf(Button.DPAD_UP, Button.DPAD_DOWN, Button.DPAD_LEFT, Button.DPAD_RIGHT)
-  }
-}

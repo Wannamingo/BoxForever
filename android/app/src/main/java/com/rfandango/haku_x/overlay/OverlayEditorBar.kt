@@ -1,6 +1,8 @@
 package com.rfandango.haku_x.overlay
 
+import android.app.AlertDialog
 import android.content.Context
+import android.content.DialogInterface
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -15,10 +17,11 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.rfandango.haku_x.OnScreenController
+import com.rfandango.haku_x.OnScreenController.Button
 import com.rfandango.haku_x.R
 import kotlin.math.roundToInt
 
-/** NFSU-style edit workflow; the Xbox control painter and saved layout format stay intact. */
+/** Tools for the touch layout draft. */
 class OverlayEditorBar(context: Context, private val controller: OnScreenController,
   private val onFinished: () -> Unit) : FrameLayout(context) {
   private val density = resources.displayMetrics.density
@@ -28,6 +31,9 @@ class OverlayEditorBar(context: Context, private val controller: OnScreenControl
   private val selection = action(R.string.overlay_editor_all) { controller.selectNextControl() }
   private val resetOne = action(R.string.overlay_editor_reset_one) { controller.resetSelectedAppearance() }
   private val visibility = action(R.string.overlay_editor_hide) { controller.toggleSelectedVisible() }
+  private val addMacro = action(R.string.touch_macro_add) { chooseMacro(null) }
+  private val editMacro = action(R.string.touch_macro_edit) { controller.selectedControl()?.let(::chooseMacro) }
+  private val deleteMacro = action(R.string.touch_macro_delete) { controller.deleteSelectedMacro() }
   private val sizeTitle = label()
   private val opacityTitle = label()
   private val sizeSlider = SeekBar(context)
@@ -65,6 +71,11 @@ class OverlayEditorBar(context: Context, private val controller: OnScreenControl
     bar.addView(opacityTitle)
     opacitySlider.max = 100
     slider(opacitySlider) { controller.setOpacityPercent(it) }
+    row().apply {
+      addView(addMacro, weighted())
+      addView(editMacro, weighted())
+      addView(deleteMacro, weighted())
+    }
     row().apply {
       addView(action(R.string.overlay_editor_reset) { controller.resetLayout() }, weighted())
       addView(action(R.string.overlay_editor_cancel) { controller.reloadLayout(); onFinished() }, weighted())
@@ -120,7 +131,38 @@ class OverlayEditorBar(context: Context, private val controller: OnScreenControl
     visibility.isEnabled = selected != null && selected != ControlId.MENU
     visibility.alpha = if (visibility.isEnabled) 1f else .35f
     visibility.setText(if (controller.isSelectedVisible()) R.string.overlay_editor_hide else R.string.overlay_editor_show)
+    addMacro.isEnabled = controller.canAddMacro()
+    addMacro.alpha = if (addMacro.isEnabled) 1f else .35f
+    val selectedMacro = selected?.kind == ControlKind.MACRO
+    editMacro.visibility = if (selectedMacro) VISIBLE else GONE
+    deleteMacro.visibility = if (selectedMacro) VISIBLE else GONE
     refreshing = false
+  }
+
+  private fun chooseMacro(slot: ControlId?) {
+    val choices = TouchMacros.buttons
+    val pressed = slot?.let(controller::macroButtons).orEmpty().toMutableSet()
+    val dialog = AlertDialog.Builder(context)
+      .setTitle(R.string.touch_macro_choose)
+      .setMultiChoiceItems(choices.map(::buttonTitle).toTypedArray(),
+        BooleanArray(choices.size) { choices[it] in pressed }) { box, index, checked ->
+        val picker = box as AlertDialog
+        val button = choices[index]
+        if (!checked) pressed.remove(button)
+        else if (pressed.size < TouchMacros.MAX_BUTTONS) pressed.add(button)
+        else picker.listView.setItemChecked(index, false)
+        picker.getButton(DialogInterface.BUTTON_POSITIVE).isEnabled = TouchMacros.valid(pressed)
+      }
+      .setNegativeButton(android.R.string.cancel, null)
+      .setPositiveButton(android.R.string.ok) { _, _ -> controller.editMacro(slot, pressed) }
+      .show()
+    dialog.getButton(DialogInterface.BUTTON_POSITIVE).isEnabled = TouchMacros.valid(pressed)
+  }
+
+  private fun buttonTitle(button: Button): String = when (button) {
+    Button.WHITE -> context.getString(R.string.overlay_control_white)
+    Button.BLACK -> context.getString(R.string.overlay_control_black)
+    else -> TouchMacros.label(setOf(button))
   }
 
   private fun controlTitle(id: ControlId): String = when (id) {
@@ -137,7 +179,7 @@ class OverlayEditorBar(context: Context, private val controller: OnScreenControl
     ControlId.VISIBILITY -> context.getString(R.string.overlay_control_visibility)
     ControlId.WHITE -> context.getString(R.string.overlay_control_white)
     ControlId.BLACK -> context.getString(R.string.overlay_control_black)
-    else -> id.label
+    else -> if (id.kind == ControlKind.MACRO) TouchMacros.label(controller.macroButtons(id)) else id.label
   }
 
   private fun slider(view: SeekBar, change: (Int) -> Unit) {

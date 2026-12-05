@@ -50,6 +50,7 @@ class ControlPainter {
       ControlKind.FACE -> face(c, s, pressed)
       ControlKind.GEM -> gem(c, s, pressed)
       ControlKind.PILL, ControlKind.QUICK_STATE -> pill(c, s, pressed)
+      ControlKind.MACRO -> pill(c, s, pressed, TouchMacros.label(s.macroButtons))
       ControlKind.STICK -> stick(c, s, kx, ky)
       ControlKind.DPAD -> dpad(c, s, dpad)
       ControlKind.TRIGGER -> trigger(c, s, pressed)
@@ -147,7 +148,7 @@ class ControlPainter {
   }
 
   /* Back and start: small black ovals with their name on them. */
-  private fun pill(c: Canvas, s: ControlSpec, pressed: Boolean) {
+  private fun pill(c: Canvas, s: ControlSpec, pressed: Boolean, label: String = s.id.label) {
     val r = s.radius
     val hw = r * 1.5f
     val hh = r * 0.68f
@@ -158,7 +159,7 @@ class ControlPainter {
     c.drawRoundRect(rect, hh + r * 0.15f, hh + r * 0.15f, p)
     p.style = Paint.Style.STROKE
     p.strokeWidth = maxOf(2f, r * 0.04f)
-    p.color = Color.argb(80, 255, 255, 255)
+    p.color = if (s.id.kind == ControlKind.MACRO) Color.argb(210, 170, 226, 130) else Color.argb(80, 255, 255, 255)
     c.drawRoundRect(rect, hh + r * 0.15f, hh + r * 0.15f, p)
 
     rect.set(s.cx - hw, s.cy - hh, s.cx + hw, s.cy + hh)
@@ -179,7 +180,12 @@ class ControlPainter {
     text.textSize = r * 0.5f
     text.letterSpacing = 0.08f
     text.color = if (pressed) Color.argb(200, 170, 170, 170) else Color.argb(230, 225, 225, 225)
-    c.drawText(s.id.label, s.cx, s.cy + text.textSize * 0.36f, text)
+    if (s.id.kind == ControlKind.MACRO) {
+      val maxWidth = hw * 1.8f
+      val measured = text.measureText(label)
+      if (measured > maxWidth) text.textSize *= maxWidth / measured
+    }
+    c.drawText(label, s.cx, s.cy + text.textSize * 0.36f, text)
     text.letterSpacing = 0f
   }
 
@@ -407,7 +413,7 @@ class ControlPainter {
     fun reach(kind: ControlKind): Float = when (kind) {
       ControlKind.FACE -> 1.15f
       ControlKind.GEM -> 1.25f
-      ControlKind.PILL, ControlKind.QUICK_STATE -> 1.6f
+      ControlKind.PILL, ControlKind.QUICK_STATE, ControlKind.MACRO -> 1.6f
       ControlKind.STICK -> 1.05f
       ControlKind.DPAD -> 1.1f
       ControlKind.TRIGGER -> 1.3f

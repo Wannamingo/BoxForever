@@ -2,12 +2,13 @@ package com.rfandango.haku_x.overlay
 
 import android.content.Context
 import android.util.AtomicFile
+import com.rfandango.haku_x.OnScreenController.Button
 import com.rfandango.haku_x.data.TouchControlProfile
 import org.json.JSONObject
 import java.io.File
 
 /** How a control is drawn and how it takes touches. */
-enum class ControlKind { FACE, GEM, PILL, STICK, DPAD, TRIGGER, CLICK, MENU, QUICK_STATE, VISIBILITY }
+enum class ControlKind { FACE, GEM, PILL, STICK, DPAD, TRIGGER, CLICK, MENU, QUICK_STATE, VISIBILITY, MACRO }
 
 /** The on-screen controller's controls, laid out like the original Xbox controller (the "Duke"). */
 enum class ControlId(val kind: ControlKind, val label: String, val title: String) {
@@ -30,6 +31,12 @@ enum class ControlId(val kind: ControlKind, val label: String, val title: String
   QUICK_SAVE(ControlKind.QUICK_STATE, "QS", "Quick save"),
   QUICK_LOAD(ControlKind.QUICK_STATE, "QL", "Quick load"),
   VISIBILITY(ControlKind.VISIBILITY, "", "Show/hide controls"),
+  MACRO_1(ControlKind.MACRO, "", ""),
+  MACRO_2(ControlKind.MACRO, "", ""),
+  MACRO_3(ControlKind.MACRO, "", ""),
+  MACRO_4(ControlKind.MACRO, "", ""),
+  MACRO_5(ControlKind.MACRO, "", ""),
+  MACRO_6(ControlKind.MACRO, "", ""),
 }
 
 /**
@@ -43,8 +50,9 @@ class ControlSpec(
   var radius: Float,
   var visible: Boolean = true,
   var opacity: Float = OverlayStore.DEFAULT_OPACITY,
+  var macroButtons: Set<Button> = emptySet(),
 ) {
-  fun copy() = ControlSpec(id, cx, cy, radius, visible, opacity)
+  fun copy() = ControlSpec(id, cx, cy, radius, visible, opacity, macroButtons.toSet())
 }
 
 /** All controls. */
@@ -73,34 +81,42 @@ object OverlayStore {
   }
 
   fun load(context: Context, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): OverlayLayout {
-    val layout = defaults(w, h, profile)
     val name = fileName(profile)
     val file = AtomicFile(File(context.filesDir, name))
     if (!file.baseFile.isFile && !File(context.filesDir, "$name.bak").isFile) {
-      return layout
-    }
-    try {
-      val root = JSONObject(file.openRead().bufferedReader().use { it.readText() })
-      val controls = root.optJSONObject("controls") ?: return layout
-      for (id in ControlId.entries) {
-        val c = controls.optJSONObject(id.name) ?: continue
-        val spec = layout[id]
-        spec.cx = (c.optDouble("x", (spec.cx / w).toDouble()).toFloat() * w).coerceIn(0f, w)
-        spec.cy = (c.optDouble("y", (spec.cy / h).toDouble()).toFloat() * h).coerceIn(0f, h)
-        spec.radius = (c.optDouble("r", (spec.radius / h).toDouble()).toFloat() * h).coerceIn(minRadius(h), maxRadius(h))
-        spec.visible = id == ControlId.MENU || c.optBoolean("v", spec.visible)
-        spec.opacity = c.optDouble("o", DEFAULT_OPACITY.toDouble()).toFloat().coerceIn(MIN_OPACITY, 1f)
-      }
-    } catch (_: Exception) {
       return defaults(w, h, profile)
+    }
+    return try {
+      val root = JSONObject(file.openRead().bufferedReader().use { it.readText() })
+      decode(root, w, h, profile)
+    } catch (_: Exception) {
+      defaults(w, h, profile)
+    }
+  }
+
+  internal fun decode(root: JSONObject, w: Float, h: Float, profile: TouchControlProfile): OverlayLayout {
+    val layout = defaults(w, h, profile)
+    val controls = root.optJSONObject("controls") ?: return layout
+    for (id in ControlId.entries) {
+      val c = controls.optJSONObject(id.name) ?: continue
+      val spec = if (id.kind == ControlKind.MACRO) {
+        val buttons = TouchMacros.decode(c.optJSONArray("buttons")) ?: continue
+        if (root.optInt("version") != 3) continue
+        macroDefault(id, w, h, profile).also { it.macroButtons = buttons; layout.controls[id] = it }
+      } else layout[id]
+      spec.cx = (c.optDouble("x", (spec.cx / w).toDouble()).toFloat() * w).coerceIn(0f, w)
+      spec.cy = (c.optDouble("y", (spec.cy / h).toDouble()).toFloat() * h).coerceIn(0f, h)
+      spec.radius = (c.optDouble("r", (spec.radius / h).toDouble()).toFloat() * h).coerceIn(minRadius(h), maxRadius(h))
+      spec.visible = id == ControlId.MENU || c.optBoolean("v", spec.visible)
+      val defaultOpacity = if (id.kind == ControlKind.MACRO) spec.opacity else DEFAULT_OPACITY
+      spec.opacity = c.optDouble("o", defaultOpacity.toDouble()).toFloat().coerceIn(MIN_OPACITY, 1f)
     }
     return layout
   }
 
-  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): Boolean {
-    if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return false
-    if (layout.controls.values.any { !it.cx.isFinite() || !it.cy.isFinite() || !it.radius.isFinite() || !it.opacity.isFinite() }) return false
+  internal fun encode(layout: OverlayLayout, w: Float, h: Float): JSONObject {
     val controls = JSONObject()
+    var hasMacros = false
     for ((id, spec) in layout.controls) {
       controls.put(id.name, JSONObject().apply {
         put("x", (spec.cx / w).toDouble())
@@ -108,16 +124,26 @@ object OverlayStore {
         put("r", (spec.radius / h).toDouble())
         put("v", spec.visible)
         put("o", spec.opacity.toDouble())
+        if (id.kind == ControlKind.MACRO) {
+          require(TouchMacros.valid(spec.macroButtons))
+          put("buttons", TouchMacros.encode(spec.macroButtons))
+          hasMacros = true
+        }
       })
     }
-    val root = JSONObject().apply {
-      put("version", 2)
+    return JSONObject().apply {
+      put("version", if (hasMacros) 3 else 2)
       put("controls", controls)
     }
+  }
+
+  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): Boolean {
+    if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return false
+    if (layout.controls.values.any { !it.cx.isFinite() || !it.cy.isFinite() || !it.radius.isFinite() || !it.opacity.isFinite() }) return false
     val file = AtomicFile(File(context.filesDir, fileName(profile)))
     var stream: java.io.FileOutputStream? = null
     return try {
-      val bytes = root.toString().toByteArray(Charsets.UTF_8)
+      val bytes = encode(layout, w, h).toString().toByteArray(Charsets.UTF_8)
       stream = file.startWrite()
       stream.write(bytes)
       file.finishWrite(stream)
@@ -134,6 +160,9 @@ object OverlayStore {
   }
 
   const val MIN_OPACITY = 0f
+  internal fun macroDefault(id: ControlId, w: Float, h: Float, profile: TouchControlProfile) =
+    TouchMacros.defaultSpec(id, w, h, if (profile == TouchControlProfile.RACING) .85f else DEFAULT_OPACITY)
+
   fun minRadius(h: Float) = h * 0.025f
   fun maxRadius(h: Float) = h * 0.35f
 

@@ -699,7 +699,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (want) {
       stopFastForward()
       stopLoupe()
-      if (nativePaused != true) resetProfileInput()
+      if (nativePaused != true) onScreenController?.resetAllInputs()
       if (touchLightGun) {
         gunPointer = -1
         nativeLightGun(GUN_CLEAR, 0f, 0f)
@@ -948,7 +948,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (hasFocus) hideSystemBars() else {
       stopFastForward()
       stopLoupe()
-      resetProfileInput()
+      onScreenController?.resetAllInputs()
     }
     syncGyroscope()
   }
@@ -1375,9 +1375,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var racingBindings = RacingBindings.DEFAULT
   private var sessionHud: Boolean? = null
 
-  private fun resetProfileInput() {
-    if (touchControlProfile != TouchControlProfile.CLASSIC) onScreenController?.resetAllInputs()
-  }
   private var gunButtons: View? = null
   private var gunPointer = -1
   private val gunLocation = IntArray(2)
@@ -2246,13 +2243,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private class OverlayBridge : OnScreenController.ControllerListener {
     private var buttons = 0
     private var analog = 0
-    private var lt = 0f
-    private var rt = 0f
     private var lx = 0f
     private var ly = 0f
     private var rx = 0f
     private var ry = 0f
-    private val stickButtons = mutableSetOf<OverlayButton>()
+    private var held = emptySet<OverlayButton>()
     private var gyroMode = GyroscopeMode.OFF
     private var gx = 0f
     private var gy = 0f
@@ -2265,53 +2260,37 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       send()
     }
 
-    override fun onButtonPressed(button: OnScreenController.Button) = set(button, true)
-    override fun onButtonReleased(button: OnScreenController.Button) = set(button, false)
+    override fun onButtonsChanged(pressed: Set<OverlayButton>) {
+      held = pressed
+      buttons = 0
+      analog = 0
+      for (button in pressed) {
+        buttons = buttons or when (button) {
+          OverlayButton.DPAD_UP -> PAD_UP
+          OverlayButton.DPAD_DOWN -> PAD_DOWN
+          OverlayButton.DPAD_LEFT -> PAD_LEFT
+          OverlayButton.DPAD_RIGHT -> PAD_RIGHT
+          OverlayButton.START -> PAD_START
+          OverlayButton.BACK -> PAD_BACK
+          OverlayButton.LEFT_STICK_BUTTON -> PAD_LTHUMB
+          OverlayButton.RIGHT_STICK_BUTTON -> PAD_RTHUMB
+          else -> 0
+        }
+        analog = analog or when (button) {
+          OverlayButton.A -> 1 shl 0
+          OverlayButton.B -> 1 shl 1
+          OverlayButton.X -> 1 shl 2
+          OverlayButton.Y -> 1 shl 3
+          OverlayButton.BLACK -> 1 shl 4
+          OverlayButton.WHITE -> 1 shl 5
+          else -> 0
+        }
+      }
+      send()
+    }
 
     override fun onStickMoved(stick: OnScreenController.Stick, x: Float, y: Float) {
       if (stick == OnScreenController.Stick.LEFT) { lx = x; ly = y } else { rx = x; ry = y }
-      send()
-    }
-
-    override fun onStickPressed(stick: OnScreenController.Stick) =
-      bit(if (stick == OnScreenController.Stick.LEFT) PAD_LTHUMB else PAD_RTHUMB, true)
-
-    override fun onStickReleased(stick: OnScreenController.Stick) =
-      bit(if (stick == OnScreenController.Stick.LEFT) PAD_LTHUMB else PAD_RTHUMB, false)
-
-    private fun set(button: OnScreenController.Button, down: Boolean) {
-      when (button) {
-        OnScreenController.Button.A -> analogBit(0, down)
-        OnScreenController.Button.B -> analogBit(1, down)
-        OnScreenController.Button.X -> analogBit(2, down)
-        OnScreenController.Button.Y -> analogBit(3, down)
-        OnScreenController.Button.BLACK -> analogBit(4, down)
-        OnScreenController.Button.WHITE -> analogBit(5, down)
-        OnScreenController.Button.LEFT_TRIGGER -> { lt = if (down) 1f else 0f; send() }
-        OnScreenController.Button.RIGHT_TRIGGER -> { rt = if (down) 1f else 0f; send() }
-        OnScreenController.Button.DPAD_UP -> bit(PAD_UP, down)
-        OnScreenController.Button.DPAD_DOWN -> bit(PAD_DOWN, down)
-        OnScreenController.Button.DPAD_LEFT -> bit(PAD_LEFT, down)
-        OnScreenController.Button.DPAD_RIGHT -> bit(PAD_RIGHT, down)
-        OnScreenController.Button.START -> bit(PAD_START, down)
-        OnScreenController.Button.BACK -> bit(PAD_BACK, down)
-        OnScreenController.Button.LEFT_STICK_BUTTON -> bit(PAD_LTHUMB, down)
-        OnScreenController.Button.RIGHT_STICK_BUTTON -> bit(PAD_RTHUMB, down)
-        OverlayButton.LEFT_STICK_UP, OverlayButton.LEFT_STICK_DOWN,
-        OverlayButton.RIGHT_STICK_UP, OverlayButton.RIGHT_STICK_DOWN -> {
-          if (down) stickButtons.add(button) else stickButtons.remove(button)
-          send()
-        }
-      }
-    }
-
-    private fun analogBit(i: Int, down: Boolean) {
-      analog = if (down) analog or (1 shl i) else analog and (1 shl i).inv()
-      send()
-    }
-
-    private fun bit(mask: Int, down: Boolean) {
-      buttons = if (down) buttons or mask else buttons and mask.inv()
       send()
     }
 
@@ -2320,13 +2299,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       val aim = gyroMode == GyroscopeMode.AIMING && rx == 0f && ry == 0f
       nativeSetOverlayPad(buttons, analog, if (steer) gx else lx,
         vertical(OverlayButton.LEFT_STICK_UP, OverlayButton.LEFT_STICK_DOWN, ly),
-        if (aim) gx else rx, vertical(OverlayButton.RIGHT_STICK_UP, OverlayButton.RIGHT_STICK_DOWN, if (aim) gy else ry), lt, rt)
+        if (aim) gx else rx, vertical(OverlayButton.RIGHT_STICK_UP, OverlayButton.RIGHT_STICK_DOWN, if (aim) gy else ry),
+        if (OverlayButton.LEFT_TRIGGER in held) 1f else 0f, if (OverlayButton.RIGHT_TRIGGER in held) 1f else 0f)
     }
 
     private fun vertical(up: OverlayButton, down: OverlayButton, axis: Float): Float = when {
-      up in stickButtons && down in stickButtons -> 0f
-      up in stickButtons -> -1f
-      down in stickButtons -> 1f
+      up in held && down in held -> 0f
+      up in held -> -1f
+      down in held -> 1f
       else -> axis
     }
   }

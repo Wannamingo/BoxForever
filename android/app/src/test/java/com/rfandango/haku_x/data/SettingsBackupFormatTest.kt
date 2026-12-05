@@ -1,6 +1,7 @@
 package com.rfandango.haku_x.data
 
 import com.rfandango.haku_x.overlay.OverlayStore
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -59,6 +60,22 @@ class SettingsBackupFormatTest {
   @Test fun missingPrivateFilesRepresentDefaultSettings() {
     val snapshot = sample().copy(documents = SettingsBackupFormat.files.associateWith { null }, performance = emptyMap())
     assertEquals(snapshot, SettingsBackupFormat.decode(SettingsBackupFormat.encode(snapshot)))
+  }
+
+  @Test fun touchMacrosSurviveBackupAndInvalidButtonListsAreRejected() {
+    val root = root()
+    val file = root.getJSONObject("files").getJSONObject(OverlayStore.SHOOTER_FILE)
+    val combo = JSONObject("""{"x":0.5,"y":0.6,"r":0.057,"v":true,"o":0.7,"buttons":["X","Y"]}""")
+    file.put("version", 3).getJSONObject("controls").put("MACRO_1", combo)
+    val decoded = SettingsBackupFormat.decode(root.toString())
+    val backup = SettingsBackupFormat.decode(SettingsBackupFormat.encode(decoded))
+    val restored = JSONObject(backup.documents.getValue(OverlayStore.SHOOTER_FILE)!!)
+    assertEquals("Y", restored.getJSONObject("controls").getJSONObject("MACRO_1").getJSONArray("buttons").getString(1))
+
+    for (buttons in listOf(listOf("X"), listOf("X", "X"), listOf("X", "UNKNOWN"), listOf("X", "RIGHT_STICK_UP"))) {
+      combo.put("buttons", JSONArray(buttons))
+      rejects(root)
+    }
   }
 
   @Test fun oldBackupWithoutOptionalFieldsStillOpens() {
