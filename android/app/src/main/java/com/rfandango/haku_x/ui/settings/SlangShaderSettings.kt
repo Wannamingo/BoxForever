@@ -31,12 +31,15 @@ internal fun SlangShaderSettings(gameKey: String?) {
   val scope = rememberCoroutineScope()
   var revision by remember { mutableIntStateOf(0) }
   var busy by remember { mutableStateOf(false) }
+  var deleting by remember { mutableStateOf(false) }
+  var cleanupFinished by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
   var parentOf by rememberSaveable { mutableStateOf<String?>(null) }
   var skipped by rememberSaveable { mutableIntStateOf(0) }
   var choosing by remember { mutableStateOf<List<SlangPresets.Preset>?>(null) }
   var choosingDeletion by remember { mutableStateOf(false) }
   var pendingDeletion by remember { mutableStateOf<SlangPresets.Preset?>(null) }
+  var confirmingCleanup by remember { mutableStateOf(false) }
   var installed by remember { mutableStateOf(emptyList<SlangPresets.Preset>()) }
   val selected = remember(gameKey, revision) { store.slangPreset(gameKey) }
   val own = remember(gameKey, revision) { store.ownSlangPreset(gameKey) }
@@ -63,6 +66,7 @@ internal fun SlangShaderSettings(gameKey: String?) {
     scope.launch {
       busy = true
       error = null
+      cleanupFinished = false
       try {
         val imported = withContext(Dispatchers.IO) {
           if (folder) library.importFolder(context, uri, inside)
@@ -87,6 +91,34 @@ internal fun SlangShaderSettings(gameKey: String?) {
       }
     }
   }
+  fun remove(preset: SlangPresets.Preset?) {
+    scope.launch {
+      busy = true
+      deleting = true
+      error = null
+      cleanupFinished = false
+      try {
+        withContext(Dispatchers.IO) {
+          if (preset == null) library.deleteAll(store::removeAllImportedSlangPresets)
+          else store.removeSlangPresets(library.deletePreset(preset.id))
+        }
+        if (preset == null) {
+          installed = emptyList()
+          parentOf = null
+          skipped = 0
+          cleanupFinished = true
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        error = context.getString(R.string.slang_delete_failed)
+      } finally {
+        revision++
+        deleting = false
+        busy = false
+      }
+    }
+  }
   val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importPreset(it, false) }
   val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { importPreset(it, true) }
   val pickParent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -107,7 +139,11 @@ internal fun SlangShaderSettings(gameKey: String?) {
   if (installed.isNotEmpty()) {
     TextButton(onClick = { choosingDeletion = true }, enabled = !busy) { Text(stringResource(R.string.slang_delete_pick)) }
   }
-  if (busy) Hint(stringResource(R.string.slang_importing))
+  TextButton(onClick = { confirmingCleanup = true }, enabled = !busy) {
+    Text(stringResource(R.string.slang_delete_all))
+  }
+  if (busy) Hint(stringResource(if (deleting) R.string.slang_deleting else R.string.slang_importing))
+  if (cleanupFinished) Hint(stringResource(R.string.slang_deleted_all))
   error?.let { Hint(it) }
   choosing?.let { presets ->
     val inherit = if (gameKey == null) emptyList() else listOf(null to stringResource(R.string.extra_picture_use_global_value))
@@ -129,20 +165,15 @@ internal fun SlangShaderSettings(gameKey: String?) {
       text = stringResource(R.string.slang_delete_confirm, preset.label), confirm = stringResource(R.string.common_delete),
       onDismiss = { pendingDeletion = null }, onConfirm = {
         pendingDeletion = null
-        scope.launch {
-          busy = true
-          error = null
-          try {
-            withContext(Dispatchers.IO) { store.removeSlangPresets(library.deletePreset(preset.id)) }
-          } catch (e: CancellationException) {
-            throw e
-          } catch (_: Exception) {
-            error = context.getString(R.string.extra_save_failed)
-          } finally {
-            revision++
-            busy = false
-          }
-        }
+        remove(preset)
+      })
+  }
+  if (confirmingCleanup) {
+    ConfirmDialog(title = stringResource(R.string.slang_delete_all),
+      text = stringResource(R.string.slang_delete_all_confirm), confirm = stringResource(R.string.common_delete),
+      onDismiss = { confirmingCleanup = false }, onConfirm = {
+        confirmingCleanup = false
+        remove(null)
       })
   }
 }

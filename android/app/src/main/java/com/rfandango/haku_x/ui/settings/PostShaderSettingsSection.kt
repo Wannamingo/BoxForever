@@ -2,8 +2,10 @@ package com.rfandango.haku_x.ui.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,6 +20,7 @@ import com.rfandango.haku_x.ui.common.ChoiceDialog
 import com.rfandango.haku_x.ui.common.Hint
 import com.rfandango.haku_x.ui.common.Section
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.PostShaderSettingsSection(gameKey: String?) {
   val context = LocalContext.current
@@ -51,25 +54,27 @@ internal fun ColumnScope.PostShaderSettingsSection(gameKey: String?) {
           stringResource(R.string.shader_from_preset) else null,
       ).joinToString(" · ").ifBlank { null }
       SettingsTarget(PostShaders.title(field)) {
-        if (field in listOf(ExperienceSetting.POST_SHADER, ExperienceSetting.POST_MASK, ExperienceSetting.POST_MASK_SIZE)) {
-          val actual = if (field == ExperienceSetting.POST_SHADER) raw else PostShaders.value(options, field)
-          val label = if (field == ExperienceSetting.POST_MASK) stringResource(PostShaders.maskLabel(actual))
-            else if (field == ExperienceSetting.POST_MASK_SIZE) stringResource(R.string.shader_pixels, actual)
-            else stringResource(PostShaders.label(actual))
-          ListItem(headlineContent = { Text(stringResource(PostShaders.title(field))) },
-            supportingContent = { Text(listOfNotNull(note, label).joinToString(" · ")) },
-            modifier = Modifier.clickable { choosing = field })
-        } else {
-          IntSettingSlider(stringResource(PostShaders.title(field)), PostShaders.value(options, field),
-            0..field.maximum, label = { context.getString(R.string.shader_percent, it) }, note = note,
-            onChange = { update(mapOf(field to it)) })
-        }
-        Row {
-          if (field != ExperienceSetting.POST_SHADER && raw != field.default) TextButton(onClick = {
-            update(mapOf(field to field.default))
-          }) { Text(stringResource(R.string.shader_from_preset)) }
-          if (gameKey != null && field in own) TextButton(onClick = { update(mapOf(field to null)) }) {
-            Text(stringResource(R.string.extra_picture_use_global_value))
+        Column {
+          if (field in listOf(ExperienceSetting.POST_SHADER, ExperienceSetting.POST_MASK, ExperienceSetting.POST_MASK_SIZE)) {
+            val actual = if (field == ExperienceSetting.POST_SHADER) raw else PostShaders.value(options, field)
+            val label = if (field == ExperienceSetting.POST_MASK) stringResource(PostShaders.maskLabel(actual))
+              else if (field == ExperienceSetting.POST_MASK_SIZE) stringResource(R.string.shader_pixels, actual)
+              else stringResource(PostShaders.label(actual))
+            ListItem(headlineContent = { Text(stringResource(PostShaders.title(field))) },
+              supportingContent = { Text(listOfNotNull(note, label).joinToString(" · ")) },
+              modifier = Modifier.clickable { choosing = field })
+          } else {
+            IntSettingSlider(stringResource(PostShaders.title(field)), PostShaders.value(options, field),
+              0..field.maximum, label = { context.getString(R.string.shader_percent, it) }, note = note,
+              onChange = { update(mapOf(field to it)) })
+          }
+          FlowRow {
+            if (field != ExperienceSetting.POST_SHADER && raw != field.default) TextButton(onClick = {
+              update(mapOf(field to field.default))
+            }) { Text(stringResource(R.string.shader_from_preset)) }
+            if (gameKey != null && field in own) TextButton(onClick = { update(mapOf(field to null)) }) {
+              Text(stringResource(R.string.extra_picture_use_global_value))
+            }
           }
         }
       }

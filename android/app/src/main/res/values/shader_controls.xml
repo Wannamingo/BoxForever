@@ -41,4 +41,9 @@
   <string name="shader_apply">Apply</string>
   <string name="shader_pixels">%1$d px</string>
   <string name="shader_percent">%1$d%%</string>
+  <string name="slang_delete_all">Delete all imported shaders</string>
+  <string name="slang_delete_all_confirm">This removes every imported Slang preset and its files from BoxForever and clears shader selections that use them. Built-in shaders and original files are kept.</string>
+  <string name="slang_deleting">Deleting imported shaders…</string>
+  <string name="slang_deleted_all">All imported shaders removed.</string>
+  <string name="slang_delete_failed">Could not finish deleting imported shaders. Try again.</string>
 </resources>

@@ -4,10 +4,16 @@ import android.content.Context
 import android.net.Uri
 import com.rfandango.haku_x.BundledDriverArchive
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
@@ -120,12 +126,36 @@ internal class SlangPresets(private val root: File) {
     removed
   }
 
+  /** Clear all owned import files, including unlisted packs and interrupted staging. */
+  fun deleteAll(clearSelections: () -> Unit) = withFileLock(IMPORT_LOCK_FILE, IMPORT_PROCESS_LOCK) {
+    locked {
+      clearSelections()
+      val deleteTree = object : SimpleFileVisitor<Path>() {
+        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+          Files.delete(file)
+          return FileVisitResult.CONTINUE
+        }
+
+        override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+          if (exc != null) throw exc
+          Files.delete(dir)
+          return FileVisitResult.CONTINUE
+        }
+      }
+      Files.newDirectoryStream(root.toPath()).use { entries ->
+        for (entry in entries) {
+          val name = entry.fileName.toString()
+          if (name != LIBRARY_LOCK_FILE && name != IMPORT_LOCK_FILE) Files.walkFileTree(entry, deleteTree)
+        }
+      }
+    }
+  }
+
   private fun install(
     parentOf: String? = null,
     materialize: ((PackCopy, String) -> Unit)? = null,
     unpack: (PackCopy) -> Unit,
-  ): ImportResult {
-    ensureLibrary()
+  ): ImportResult = withFileLock(IMPORT_LOCK_FILE, IMPORT_PROCESS_LOCK) {
     val id = UUID.randomUUID().toString()
     val staging = File(root, ".$id")
     val target = File(root, id)
@@ -152,7 +182,7 @@ internal class SlangPresets(private val root: File) {
       }
       val missingParent = parentOf?.takeIf { outside && it.isNotBlank() }
       if (usable.isEmpty() && missingParent == null) throw checkNotNull(firstError)
-      return locked {
+      locked {
         val existing = installedEntries().distinctBy(Entry::fingerprint).associateBy(Entry::fingerprint)
         val selected = usable.distinctBy(Entry::fingerprint).map { existing[it.fingerprint] ?: it }
         val additions = selected.filterNot(Entry::alreadyInstalled)
@@ -202,11 +232,14 @@ internal class SlangPresets(private val root: File) {
 
   private fun ensureLibrary() {
     check(root.isDirectory || root.mkdirs() || root.isDirectory) { "Cannot create the shader library" }
+    check(Files.isDirectory(root.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Invalid shader library directory" }
   }
 
-  private fun <T> locked(action: () -> T): T = synchronized(PROCESS_LOCK) {
+  private fun <T> locked(action: () -> T): T = withFileLock(LIBRARY_LOCK_FILE, PROCESS_LOCK, action)
+
+  private fun <T> withFileLock(name: String, monitor: Any, action: () -> T): T = synchronized(monitor) {
     ensureLibrary()
-    RandomAccessFile(File(root, ".lock"), "rw").use { handle ->
+    RandomAccessFile(File(root, name), "rw").use { handle ->
       handle.channel.lock().use { action() }
     }
   }
@@ -284,11 +317,14 @@ internal class SlangPresets(private val root: File) {
     const val BUILTIN = "builtin"
     private const val MANIFEST = ".boxforever-presets"
     private const val FINGERPRINTS = ".boxforever-fingerprints"
+    private const val LIBRARY_LOCK_FILE = ".lock"
+    private const val IMPORT_LOCK_FILE = ".import.lock"
     private const val MAX_PACK_BYTES = 192L * 1024 * 1024
     private const val MAX_ENTRY_BYTES = 32L * 1024 * 1024
     private val packId = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
     private val digestId = Regex("[0-9a-f]{64}")
     private val PROCESS_LOCK = Any()
+    private val IMPORT_PROCESS_LOCK = Any()
 
     fun validId(id: String): Boolean = '/' in id && packId.matches(id.substringBefore('/')) &&
       safePath(id.substringAfter('/')) && id.endsWith(".slangp", true)

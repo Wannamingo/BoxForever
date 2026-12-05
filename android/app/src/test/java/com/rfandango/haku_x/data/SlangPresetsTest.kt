@@ -46,7 +46,7 @@ class SlangPresetsTest {
     assertThrows(IllegalArgumentException::class.java) {
       store.importZip(zip("../outside.slangp" to "bad").inputStream())
     }
-    assertTrue(path.list().orEmpty().isEmpty())
+    assertEquals(setOf(".import.lock"), path.list().orEmpty().toSet())
   }
 
   @Test fun rejectsNestedIncludesOutsideThePackageAndIgnoresBrokenSiblings() {
@@ -71,6 +71,38 @@ class SlangPresetsTest {
     repeat(5) { assertEquals(preset, store.importZip(archive.inputStream()).presets.single()) }
     assertEquals(listOf(preset), SlangPresets(directory).installed())
     assertEquals(1, directory.listFiles()!!.count { it.isDirectory })
+  }
+
+  @Test fun deleteAllClearsInstalledAndUnlistedFilesAndAllowsReimport() {
+    val root = folder.newFolder()
+    val store = SlangPresets(root)
+    val source = folder.newFile("source.zip").apply {
+      writeBytes(zip("vhs.slangp" to "shaders = 1\nshader0 = pass.slang\n", "pass.slang" to "#version 450\n"))
+    }
+    val first = source.inputStream().use(store::importZip).presets.single()
+    val second = store.importZip(
+      zip("other.slangp" to "shaders = 1\nshader0 = extra.slang\n", "extra.slang" to "#version 450\n").inputStream()
+    ).presets.single()
+    for (name in listOf(".interrupted", ".old.removed")) {
+      root.resolve(name).apply { mkdir(); resolve("dependency.slang").writeText("leftover") }
+    }
+    val original = source.readBytes()
+    assertThrows(IllegalStateException::class.java) {
+      store.deleteAll { error("Could not clear selected presets") }
+    }
+    assertNotNull(store.find(first.id))
+    var cleared = false
+    store.deleteAll { cleared = true }
+    assertTrue(cleared)
+    assertTrue(store.installed().isEmpty())
+    assertNull(store.find(first.id))
+    assertNull(store.find(second.id))
+    assertEquals(setOf(".lock", ".import.lock"), root.list().orEmpty().toSet())
+    assertArrayEquals(original, source.readBytes())
+    store.deleteAll {}
+    val reimported = source.inputStream().use(store::importZip).presets.single()
+    assertNotEquals(first.id, reimported.id)
+    assertEquals(first.label, reimported.label)
   }
 
   @Test fun oldDuplicatesKeepTheirIdsAndCanBeDeletedWithoutRemovingSharedFiles() {

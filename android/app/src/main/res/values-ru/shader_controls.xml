@@ -41,4 +41,9 @@
   <string name="shader_apply">Применить</string>
   <string name="shader_pixels">%1$d пикс.</string>
   <string name="shader_percent">%1$d%%</string>
+  <string name="slang_delete_all">Удалить все импортированные шейдеры</string>
+  <string name="slang_delete_all_confirm">BoxForever удалит все импортированные пресеты Slang и их файлы и сбросит выбор этих пресетов для всех игр. Встроенные шейдеры и исходные файлы сохранятся.</string>
+  <string name="slang_deleting">Удаление импортированных шейдеров…</string>
+  <string name="slang_deleted_all">Все импортированные шейдеры удалены.</string>
+  <string name="slang_delete_failed">Не удалось завершить удаление импортированных шейдеров. Повторите попытку.</string>
 </resources>
