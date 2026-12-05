@@ -1,4 +1,8 @@
 <resources>
+  <string name="network_host_address">BoxForever Host address</string>
+  <string name="network_host_hint">Sign in to Tailscale with the same account on both devices, then paste the address from BoxForever Host on your PC.</string>
+  <string name="network_host_login_rejected">Access denied. Connect to Tailscale with the same account as the host PC.</string>
+  <string name="network_host_unreachable">Could not reach BoxForever Host. Check Tailscale, the address and whether the PC is sharing the folder.</string>
   <string name="game_format_folder">Folder</string>
   <string name="game_prepare_title">Preparing game</string>
   <string name="game_prepare_index">Reading game files…</string>

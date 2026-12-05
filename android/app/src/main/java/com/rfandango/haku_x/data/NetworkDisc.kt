@@ -42,11 +42,14 @@ internal object NetworkDisc {
   private const val SCAN_LIMIT = 25_000
   private const val CACHE_BYTES = 16 * 1024 * 1024
   private const val METADATA_CACHE_BYTES = 1024 * 1024
+  // The Host caps each HTTP Range response at 1 MiB, or four 256 KiB cache blocks.
+  private const val HOST_READ_AHEAD_BLOCKS = 4
 
   fun checkFolder(folder: NetworkFolder, user: String, password: String) {
     when (folder.kind) {
       NetworkFolderKind.SMB -> SmbTree(folder, NetworkLogin(user, password.toCharArray())).use { it.checkFolder() }
       NetworkFolderKind.HTTP -> HttpRangeImage(folder.address).close()
+      NetworkFolderKind.HOST -> BoxForeverHost.catalog(folder)
     }
   }
 
@@ -56,6 +59,7 @@ internal object NetworkDisc {
     when (folder.kind) {
       NetworkFolderKind.SMB -> SmbTree(folder, store.login(folder)).use { it.checkFolder() }
       NetworkFolderKind.HTTP -> HttpRangeImage(folder.address).close()
+      NetworkFolderKind.HOST -> BoxForeverHost.catalog(folder)
     }
     true
   }.getOrDefault(false)
@@ -65,6 +69,15 @@ internal object NetworkDisc {
     try {
       val store = NetworkFolders(context)
       val folder = store.find(root) ?: return false
+      if (folder.kind == NetworkFolderKind.HOST) {
+        val games = BoxForeverHost.catalog(folder).map { image ->
+          checkActive()
+          Game(GameScanner.fileTitle(image.name), folder.game(listOf(image.segment)), image.name, image.size, root,
+            modified = image.version.take(15).toLong(16))
+        }
+        onGames(games)
+        return true
+      }
       if (folder.kind == NetworkFolderKind.HTTP) {
         HttpRangeImage(folder.address).use { image ->
           val name = folder.address.path.substringAfterLast('/')
@@ -132,6 +145,7 @@ internal object NetworkDisc {
       val connect = {
         when (folder.kind) {
           NetworkFolderKind.HTTP -> HttpRangeImage(folder.address)
+          NetworkFolderKind.HOST -> BoxForeverHost.open(folder, path)
           NetworkFolderKind.SMB -> {
             val tree = try { SmbTree(folder, store.login(folder)) }
             catch (_: Exception) { throw IOException("SMB image unavailable") }
@@ -144,7 +158,8 @@ internal object NetworkDisc {
         }
       }
       val limit = if (fail == null) METADATA_CACHE_BYTES else CACHE_BYTES
-      val image = NetworkImage(connect, cacheBytes = limit)
+      val readAhead = if (fail != null && folder.kind == NetworkFolderKind.HOST) HOST_READ_AHEAD_BLOCKS else 0
+      val image = NetworkImage(connect, cacheBytes = limit, readAheadBlocks = readAhead)
       network = image
       if (expected != null && !expected.expects(image.version)) throw NetworkImageChanged()
       val thread = HandlerThread("boxforever-network-disc").apply { start() }

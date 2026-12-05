@@ -5,17 +5,18 @@ import java.io.IOException
 import java.net.Proxy
 import java.net.URI
 import java.util.concurrent.TimeUnit
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
 /** One XISO from a TLS Range server or an HTTP Range server on a private IPv4 address. */
-internal class HttpRangeImage(private val uri: URI) : NetworkImageStream {
+internal class HttpRangeImage(private val uri: URI) : ReadAheadImageStream {
   private val etag: String
   override val version: NetworkImageVersion
 
   init {
-    request(0, 0).use { probe ->
+    request(0, 0).execute().use { probe ->
       val total = checkedRange(probe, 0, 0)
       etag = probe.header("ETag")?.takeIf { it.length >= 2 && it.startsWith('"') && it.endsWith('"') }
         ?: throw NetworkImageProtocolError()
@@ -25,22 +26,29 @@ internal class HttpRangeImage(private val uri: URI) : NetworkImageStream {
   }
 
   override fun read(offset: Long, target: ByteArray) {
-    if (target.isEmpty()) return
+    if (target.isNotEmpty()) range(offset, target).read(target.size) {}
+  }
+
+  override fun range(offset: Long, target: ByteArray): NetworkImageRange {
+    require(target.isNotEmpty())
     val end = offset + target.size - 1
-    request(offset, end, etag).use { response ->
-      val total = checkedRange(response, offset, end, conditional = true)
-      if (total != version.size || response.header("ETag") != etag) {
-        throw NetworkImageChanged()
+    val call = request(offset, end, etag)
+    return object : NetworkImageRange {
+      override fun read(blockSize: Int, onBlock: (Int) -> Unit) = call.execute().use { response ->
+        val total = checkedRange(response, offset, end, conditional = true)
+        if (total != version.size || response.header("ETag") != etag) throw NetworkImageChanged()
+        readBody(response, target, blockSize, onBlock)
       }
-      readBody(response, target)
+
+      override fun cancel() = call.cancel()
     }
   }
 
-  private fun request(first: Long, last: Long, ifRange: String? = null): Response {
+  private fun request(first: Long, last: Long, ifRange: String? = null): Call {
     val request = Request.Builder().url(uri.toASCIIString()).header("Accept-Encoding", "identity")
       .header("Range", "bytes=$first-$last")
     ifRange?.let { request.header("If-Range", it) }
-    return CLIENT.newCall(request.build()).execute()
+    return CLIENT.newCall(request.build())
   }
 
   private fun checkedRange(response: Response, first: Long, last: Long, conditional: Boolean = false): Long {
@@ -64,16 +72,22 @@ internal class HttpRangeImage(private val uri: URI) : NetworkImageStream {
     return total
   }
 
-  private fun readBody(response: Response, target: ByteArray) {
+  private fun readBody(response: Response, target: ByteArray, blockSize: Int = target.size,
+    onBlock: (Int) -> Unit = {}) {
     val body = response.body ?: throw NetworkImageProtocolError()
     body.byteStream().use { input ->
       var read = 0
       while (read < target.size) {
-        val count = input.read(target, read, target.size - read)
-        if (count <= 0) throw EOFException("Incomplete range")
-        read += count
+        val end = read + minOf(blockSize, target.size - read)
+        while (read < end) {
+          val count = input.read(target, read, end - read)
+          if (count <= 0) throw EOFException("Incomplete range")
+          read += count
+        }
+        if (end < target.size) onBlock(end)
       }
       if (input.read() != -1) throw NetworkImageProtocolError()
+      onBlock(read)
     }
   }
 
@@ -81,7 +95,7 @@ internal class HttpRangeImage(private val uri: URI) : NetworkImageStream {
 
   companion object {
     private val CONTENT_RANGE = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")
-    private val CLIENT = OkHttpClient.Builder()
+    internal val CLIENT = OkHttpClient.Builder()
       .proxy(Proxy.NO_PROXY)
       .followRedirects(false)
       .followSslRedirects(false)

@@ -20,7 +20,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal enum class NetworkFolderKind { SMB, HTTP }
+internal enum class NetworkFolderKind { SMB, HTTP, HOST }
 
 internal data class NetworkFolder(val id: String, val kind: NetworkFolderKind, val address: URI) {
   val root: Uri get() = Uri.Builder().scheme(NetworkFolders.SCHEME).authority(id).build()
@@ -39,12 +39,20 @@ internal data class NetworkFolder(val id: String, val kind: NetworkFolderKind, v
         uri.port != -1 && uri.port !in 1..65535) return null
       // Check raw components too: an escaped slash cannot create a new directory boundary.
       val rawPath = uri.rawPath.trim('/')
+      if (kind == NetworkFolderKind.HOST) {
+        if (!uri.scheme.equals("https", true) || !uri.host.endsWith(".ts.net", true) ||
+          rawPath !in setOf("", "boxforever")) return null
+        val port = if (uri.port == 443) -1 else uri.port
+        val address = URI("https", null, uri.host.lowercase(Locale.ROOT), port, "/boxforever", null, null)
+        return NetworkFolder(NetworkFolders.digest(address.toASCIIString()).take(32), kind, address)
+      }
       val path = rawPath.split('/').map { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }
       if (rawPath.isEmpty() || path.size > 64 || !path.all(NetworkFolders::validSegment)) return null
       when (kind) {
         NetworkFolderKind.SMB -> if (!uri.scheme.equals("smb", true)) return null
         NetworkFolderKind.HTTP -> if (!BuildConfig.HTTP_XISO_PROTOTYPE ||
           !(uri.scheme == "https" || HttpRangeImage.localUrl(uri)) || !NetworkFolders.imageName(path.last())) return null
+        NetworkFolderKind.HOST -> error("Host address already parsed")
       }
       val port = if (kind == NetworkFolderKind.SMB && uri.port == 445 || kind == NetworkFolderKind.HTTP && uri.port == 80)
         -1 else uri.port

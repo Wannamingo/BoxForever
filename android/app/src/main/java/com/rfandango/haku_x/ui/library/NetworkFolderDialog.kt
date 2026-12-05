@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.BuildConfig
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.NetworkDisc
+import com.rfandango.haku_x.data.HostAccessDenied
 import com.rfandango.haku_x.data.NetworkFolder
 import com.rfandango.haku_x.data.NetworkFolderKind
 import com.rfandango.haku_x.data.NetworkFolders
@@ -43,13 +44,14 @@ import kotlinx.coroutines.withContext
 internal fun NetworkFolderDialog(onClose: () -> Unit, onSaved: () -> Unit, editing: NetworkFolder? = null) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  var kind by remember { mutableStateOf(NetworkFolderKind.SMB) }
+  var kind by remember { mutableStateOf(editing?.kind ?: NetworkFolderKind.HOST) }
   var address by remember(kind) { mutableStateOf("") }
   var user by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<Int?>(null) }
   val smb = kind == NetworkFolderKind.SMB
+  val host = kind == NetworkFolderKind.HOST
   val selected = editing ?: remember(address, kind) { NetworkFolder.parse(address, kind) }
   AlertDialog(
     onDismissRequest = { if (!busy) onClose() },
@@ -57,17 +59,32 @@ internal fun NetworkFolderDialog(onClose: () -> Unit, onSaved: () -> Unit, editi
     text = {
       Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (editing == null && BuildConfig.HTTP_XISO_PROTOTYPE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (editing == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FilterChip(host, { kind = NetworkFolderKind.HOST; errorMessage = null }, enabled = !busy,
+            label = { Text("BoxForever Host") })
           FilterChip(smb, { kind = NetworkFolderKind.SMB; errorMessage = null }, enabled = !busy, label = { Text("SMB") })
-          FilterChip(!smb, { kind = NetworkFolderKind.HTTP; errorMessage = null }, enabled = !busy,
+          if (BuildConfig.HTTP_XISO_PROTOTYPE) FilterChip(kind == NetworkFolderKind.HTTP,
+            { kind = NetworkFolderKind.HTTP; errorMessage = null }, enabled = !busy,
             label = { Text(stringResource(R.string.network_folder_range)) })
         }
         if (editing == null) {
           OutlinedTextField(address, { address = it.take(2048); errorMessage = null }, Modifier.fillMaxWidth(),
             enabled = !busy, singleLine = true, isError = address.isNotBlank() && selected == null,
-            label = { Text(stringResource(if (smb) R.string.network_folder_address else R.string.network_disc_range_address)) },
-            placeholder = { Text(if (smb) "smb://PC/Games" else "https://pc.example/game.xiso") },
-            supportingText = if (smb) {{ Text(stringResource(R.string.network_folder_unc_hint, "\\\\PC\\Games")) }} else null)
+            label = { Text(stringResource(when {
+              smb -> R.string.network_folder_address
+              host -> R.string.network_host_address
+              else -> R.string.network_disc_range_address
+            })) },
+            placeholder = { Text(when {
+              smb -> "smb://PC/Games"
+              host -> "https://pc.example.ts.net:8443/boxforever"
+              else -> "https://pc.example/game.xiso"
+            }) },
+            supportingText = when {
+              smb -> {{ Text(stringResource(R.string.network_folder_unc_hint, "\\\\PC\\Games")) }}
+              host -> {{ Text(stringResource(R.string.network_host_hint)) }}
+              else -> null
+            })
         } else Text(editing.label, style = MaterialTheme.typography.titleSmall)
         if (smb) {
           OutlinedTextField(user, { user = it.take(256); errorMessage = null }, Modifier.fillMaxWidth(),
@@ -107,7 +124,7 @@ internal fun NetworkFolderDialog(onClose: () -> Unit, onSaved: () -> Unit, editi
             if (result.isSuccess) {
               password = ""
               onSaved()
-            } else errorMessage = networkFolderError(result.exceptionOrNull(), smb)
+            } else errorMessage = networkFolderError(result.exceptionOrNull(), kind)
           } finally { busy = false }
         }
       }) { Text(stringResource(R.string.network_folder_connect)) }
@@ -116,12 +133,17 @@ internal fun NetworkFolderDialog(onClose: () -> Unit, onSaved: () -> Unit, editi
   )
 }
 
-private fun networkFolderError(error: Throwable?, smb: Boolean): Int = when ((error as? SmbFolderException)?.reason) {
+private fun networkFolderError(error: Throwable?, kind: NetworkFolderKind): Int = when ((error as? SmbFolderException)?.reason) {
   SmbFolderException.Reason.CONNECTION -> R.string.network_folder_host_unreachable
   SmbFolderException.Reason.LOGIN -> R.string.network_folder_login_rejected
   SmbFolderException.Reason.PERMISSION -> R.string.network_folder_read_denied
   SmbFolderException.Reason.PATH -> R.string.network_folder_path_missing
-  else -> if (smb) R.string.network_folder_connect_failed else R.string.network_disc_bad_response
+  else -> when {
+    error is HostAccessDenied -> R.string.network_host_login_rejected
+    kind == NetworkFolderKind.HOST -> R.string.network_host_unreachable
+    kind == NetworkFolderKind.SMB -> R.string.network_folder_connect_failed
+    else -> R.string.network_disc_bad_response
+  }
 }
 
 @Composable
