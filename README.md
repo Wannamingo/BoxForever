@@ -6,15 +6,25 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.1.5](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.5/BoxForever-3.1.5-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.5) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 3.1.6](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.6/BoxForever-3.1.6-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.6) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
-[Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/)
+[Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/) · [Игра через интернет](https://wannamingo.github.io/BoxForever/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.6/BoxForever-Host-Windows.exe)
 
 ## Поддержать BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.1.5
+## Новое в BoxForever 3.1.6
+
+- Компактная панель библиотеки включена по умолчанию. Поиск заполняет свободное место. L1/R1 перемещают фокус в панели, перелистывают игры и переключают разделы настроек.
+- BoxForever Host открывает XISO с домашнего ПК через Tailscale. Для игр через Host и SMB есть раздел «Сетевая папка».
+- Сенсорные и физические кнопки поддерживают макросы для одновременных нажатий, например X+Y. В паузе можно выбрать скорость 1×, 1,5× или 2×.
+- Лимит FPS применяется к выводу кадров отдельно от игрового таймера. Исправлено белое небо в первой главе Spider-Man 2.
+- Все импортированные Slang-пресеты можно удалить одной командой. Исправлено наложение строк в настройках шейдеров.
+
+[Полный список изменений](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.6#русский)
+
+## Из BoxForever 3.1.5
 
 - Перемотка по временным точкам и ускорение в 1,5× или 2× при удержании назначенной кнопки геймпада.
 - В OutRun 2006 ускоряется сам заезд. Улучшено воспроизведение звука при записи точек перемотки и уменьшено мерцание текстур на системном Vulkan RG476H.
@@ -67,7 +77,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Установка
 
-1. Скачайте подписанный APK. Для 3.1.5 используется пакет `io.github.wannamingo.boxforever`. Android устанавливает его отдельно от публичной 2.0.0. Сохраните прежнюю установку, пока не перенесёте и не проверите нужные игровые данные. Обновление версии с тем же идентификатором сохраняет данные приложения.
+1. Скачайте подписанный APK. Для 3.1.6 используется пакет `io.github.wannamingo.boxforever`. Android устанавливает его отдельно от публичной 2.0.0. Сохраните прежнюю установку, пока не перенесёте и не проверите нужные игровые данные. Обновление версии с тем же идентификатором сохраняет данные приложения.
 2. Откройте библиотеку и выберите папку со своими образами ISO, XISO, CCI, CHD или CSO. Также можно запускать игры из папок с `default.xbe`.
 3. Выберите общий драйвер в настройках или задайте отдельный драйвер в карточке игры. Доступны системный Vulkan, MaliSX2 0.6.1, Unified 0.5.1, экспериментальный Unified 0.5.15 и импорт драйверов из ZIP.
 
@@ -81,7 +91,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.1.5 доступны по тегу `boxforever-v3.1.5` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.5/android/README.md)
+Исходники 3.1.6 доступны по тегу `boxforever-v3.1.6` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.6/android/README.md)
 
 ## Лицензия и авторство
 
