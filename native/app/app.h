@@ -13,6 +13,7 @@ struct ANativeWindow;
 
 /* present.c — on the window's thread. */
 bool nc_present_init(void);
+void nc_present_set_fps_limit(unsigned fps);
 /* Once per display refresh: the newest frame (or the last one) letterboxed
  * into win, waiting for the panel; false when nothing could be presented
  * (the HLE GPU not up yet, no window). */

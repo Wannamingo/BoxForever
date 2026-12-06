@@ -190,7 +190,7 @@ internal object SettingsBackupFormat {
         json.optJSONObject("games")?.let { games -> games.namesSet().forEach { options(games.getJSONObject(it)) } }
         json.optJSONObject("hotkeys")?.let { keys -> keys.namesSet().forEach {
           val action = HotkeyAction.valueOf(it)
-          require(ExperienceStore.validHotkey(action, integer(keys.get(it), -1000, 1000)))
+          require(ExperienceStore.validHotkey(action, integer(keys.get(it), -FastForwardButton.MAX_CODE, 1000)))
         } }
         fun slangId(value: Any) {
           require(value is String && (value == SlangPresets.BUILTIN || SlangPresets.validId(value)))

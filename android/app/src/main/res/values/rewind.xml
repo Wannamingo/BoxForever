@@ -18,10 +18,16 @@
   <string name="rewind_offline_only">Game rewind is available for local games with Xbox networking off.</string>
   <string name="rewind_preparing">Preparing rewind…</string>
   <string name="rewind_back_key">Rewind backward</string>
-  <string name="rewind_forward_key">Rewind forward</string>
+  <string name="rewind_forward_key">Rewind forward / Fast-forward</string>
+  <string name="fast_forward_menu">Game speed</string>
+  <string name="fast_forward_100">1× (normal)</string>
   <string name="fast_forward_speed">Fast-forward speed</string>
   <string name="fast_forward_150">1.5× (150%)</string>
   <string name="fast_forward_200">2× (200%)</string>
-  <string name="fast_forward_hint">Hold Rewind forward during play to speed up. In the timeline, it moves one point forward. Bind it under Controller shortcuts.</string>
+  <string name="fast_forward_hint">Hold the assigned button during play to speed up. In the rewind timeline, it moves one point forward.</string>
+  <string name="fast_forward_capture">Press a controller button</string>
+  <string name="fast_forward_capture_hint">Press and release the extra button you want to use for fast-forward.</string>
+  <string name="fast_forward_button_number">Button %1$d</string>
+  <string name="fast_forward_scan_code">Scan code %1$d</string>
   <string name="fast_forward_offline">Fast-forward is available with Xbox networking off.</string>
 </resources>

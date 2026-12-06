@@ -232,6 +232,8 @@ typedef struct HleCmdReadback {
 /* ---- P3 draws ------------------------------------------------------------- */
 
 #define HLE_RS_COUNT   166      /* 5659 D3DRS_MAX */
+#define HLE_RS_FRONT_POLYGON_MODE 160
+#define HLE_RS_BACK_POLYGON_MODE  161
 #define HLE_TSS_STAGES 4
 #define HLE_TSS_COUNT  32       /* per stage */
 

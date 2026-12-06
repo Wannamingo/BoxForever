@@ -188,6 +188,7 @@ class ExperienceStore(context: Context) {
     // Standalone A and B remain available for confirming and closing the timeline.
     val REWIND_DIRECT_KEYS = setOf(102, 103, 99, 100, 106, 107)
     fun validHotkey(action: HotkeyAction, code: Int) = code == 0 || code in HOTKEY_KEYS ||
-      (action.rewind && -code in REWIND_DIRECT_KEYS)
+      (action.rewind && -code in REWIND_DIRECT_KEYS) ||
+      (action == HotkeyAction.REWIND_FORWARD && FastForwardButton.valid(-code))
   }
 }

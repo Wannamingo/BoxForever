@@ -117,6 +117,22 @@ static struct {
     HlePendingPresent pending;
 } g_ps;
 
+/* Unique guest frames queued to the window, excluding shader-only redraws. */
+static uint64_t g_presented_frames;
+static uint64_t g_guest_present_ns, g_guest_present_interval, g_window_present_ns;
+static uint32_t g_presented_gen, g_presented_swap;
+
+uint64_t hle_presented_frames(uint64_t *interval_ns)
+{
+    *interval_ns = g_guest_present_interval;
+    return g_presented_frames;
+}
+
+uint64_t hle_last_window_present_ns(void)
+{
+    return g_window_present_ns;
+}
+
 /* Kept outside the surface's lifetime. Neutral values retain the old gamma/SGSR path exactly. */
 /* UI changes pending controls; only the present thread reads applied controls. */
 static pthread_mutex_t g_shader_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1013,9 +1029,20 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
                 (unsigned long long)g_ps.submitted, (unsigned long long)g_ps.completed);
     }
     if (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR) {
+        g_window_present_ns = (uint64_t)start;
         g_ps.shown = true;
         g_ps.shown_key = key;
         if (g_ps.have) {
+            if (!g_presented_frames || g_ps.f.gen != g_presented_gen ||
+                g_ps.f.swap_id != g_presented_swap) {
+                g_presented_gen = g_ps.f.gen;
+                g_presented_swap = g_ps.f.swap_id;
+                if (g_guest_present_ns) {
+                    g_guest_present_interval = g_window_present_ns - g_guest_present_ns;
+                }
+                g_guest_present_ns = g_window_present_ns;
+                g_presented_frames++;
+            }
             shader_presented(shader_gen, shader_fallback);
         }
     }

@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.data
 
+import android.view.KeyEvent
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -87,5 +88,32 @@ class ExperienceOptionsTest {
     assertTrue(ExperienceStore.validHotkey(forward, -103))
     assertFalse(ExperienceStore.validHotkey(HotkeyAction.MENU, -103))
     assertFalse(ExperienceSetting.FAST_FORWARD_SPEED.accepts(175))
+  }
+
+  @Test fun extraButtonCanBeBoundToFastForwardAndConsumesBothEdges() {
+    val forward = HotkeyAction.REWIND_FORWARD
+    val code = KeyEvent.KEYCODE_BUTTON_15
+    val bindings = mapOf(forward to -code)
+    val gate = HotkeyGate()
+    assertTrue(ExperienceStore.validHotkey(forward, -code))
+    assertFalse(ExperienceStore.validHotkey(HotkeyAction.REWIND_BACK, -code))
+    assertFalse(ExperienceStore.validHotkey(forward, code))
+    assertEquals(mapOf(forward to true), gate.event(code, true, false, bindings).held)
+    assertEquals(HotkeyGate.Result(true), gate.event(code, true, true, bindings))
+    assertEquals(HotkeyGate.Result(true, held = mapOf(forward to false)), gate.event(code, false, false, bindings))
+  }
+
+  @Test fun extraButtonCanUseAFunctionKeyOrAnUnmappedGamepadScanCode() {
+    val unknown = KeyEvent.KEYCODE_UNKNOWN
+    val function = KeyEvent.KEYCODE_F12
+    val scan = 704
+    val raw = requireNotNull(FastForwardButton.eventCode(unknown, scan, gamepad = true))
+    assertEquals(scan, FastForwardButton.scanCode(raw))
+    assertTrue(ExperienceStore.validHotkey(HotkeyAction.REWIND_FORWARD, -raw))
+    assertNull(FastForwardButton.eventCode(unknown, scan, gamepad = false))
+    assertEquals(function, FastForwardButton.eventCode(function, scan, gamepad = false))
+    assertNull(FastForwardButton.eventCode(HotkeyGate.MODIFIER, scan, gamepad = true))
+    assertNull(FastForwardButton.eventCode(KeyEvent.KEYCODE_BUTTON_A, scan, gamepad = true))
+    assertNull(FastForwardButton.eventCode(KeyEvent.KEYCODE_BACK, scan, gamepad = true))
   }
 }

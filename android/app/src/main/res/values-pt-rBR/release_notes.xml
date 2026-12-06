@@ -56,10 +56,12 @@
     <item>Melhorias na entrada do controle e na renderização de vários jogos.</item>
   </string-array>
   <string-array name="release_316_changes">
-    <item>A barra compacta vem ativada. Busca, atualização, tema, filtros e configurações ficam na mesma linha.</item>
+    <item>A barra compacta vem ativada. A busca ocupa o espaço livre entre o logotipo e os botões.</item>
     <item>Use L1 e R1 para navegar entre ações da barra, jogos ou seções das configurações, conforme o foco.</item>
     <item>Conecte o BoxForever Host pelo Tailscale para abrir jogos XISO compartilhados no PC. A pasta de rede também mostra jogos SMB. Todos mostra os jogos no dispositivo.</item>
     <item>Atribua comandos simultâneos do Xbox a uma macro de toque ou a um botão do controle físico.</item>
     <item>Exclua todas as predefinições Slang importadas de uma vez. Os botões de redefinição ficam abaixo do controle deslizante correspondente.</item>
+    <item>Na pausa, escolha a velocidade do jogo: 1×, 1,5× ou 2×. Você também pode atribuir o avanço rápido a um único botão do controle.</item>
+    <item>O limite de FPS controla os quadros exibidos sem desacelerar o relógio do jogo. O céu branco no início de Spider-Man 2 foi corrigido.</item>
   </string-array>
 </resources>

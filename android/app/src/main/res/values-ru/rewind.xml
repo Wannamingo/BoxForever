@@ -18,10 +18,16 @@
   <string name="rewind_offline_only">Перемотка доступна для локальных игр при выключенной сети Xbox.</string>
   <string name="rewind_preparing">Подготовка перемотки…</string>
   <string name="rewind_back_key">Перемотка назад</string>
-  <string name="rewind_forward_key">Перемотка вперёд</string>
+  <string name="rewind_forward_key">Перемотка вперёд / ускорение</string>
+  <string name="fast_forward_menu">Скорость игры</string>
+  <string name="fast_forward_100">1× (обычная)</string>
   <string name="fast_forward_speed">Скорость ускорения</string>
   <string name="fast_forward_150">1,5× (150%)</string>
   <string name="fast_forward_200">2× (200%)</string>
-  <string name="fast_forward_hint">Удерживайте кнопку перемотки вперёд во время игры для ускорения. На шкале она передвигает на одну точку. Кнопка назначается в разделе сочетаний геймпада.</string>
+  <string name="fast_forward_hint">Удерживайте назначенную кнопку для ускорения. На шкале перемотки она передвигает на одну точку.</string>
+  <string name="fast_forward_capture">Назначить одну кнопку</string>
+  <string name="fast_forward_capture_hint">Нажмите и отпустите дополнительную кнопку, которую хотите использовать для ускорения.</string>
+  <string name="fast_forward_button_number">Кнопка %1$d</string>
+  <string name="fast_forward_scan_code">Скан-код %1$d</string>
   <string name="fast_forward_offline">Для ускорения отключите сеть Xbox.</string>
 </resources>

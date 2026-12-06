@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.ui.settings
 
+import android.app.AlertDialog as PlatformAlertDialog
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -264,20 +265,32 @@ internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
   HotkeyAction.MOVIE_ASPECT -> R.string.renderer_movie_toggle
 }
 
-private fun shortcutLabel(code: Int): String {
+@Composable private fun shortcutLabel(code: Int): String {
   val key = kotlin.math.abs(code)
-  val button = when (key) {
-    KeyEvent.KEYCODE_BUTTON_THUMBL -> "L3"
-    KeyEvent.KEYCODE_BUTTON_THUMBR -> "R3"
-    else -> KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_BUTTON_")
+  val scanCode = FastForwardButton.scanCode(key)
+  val button = when {
+    scanCode != null -> stringResource(R.string.fast_forward_scan_code, scanCode)
+    key in KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16 ->
+      stringResource(R.string.fast_forward_button_number, key - KeyEvent.KEYCODE_BUTTON_1 + 1)
+    key == KeyEvent.KEYCODE_BUTTON_THUMBL -> "L3"
+    key == KeyEvent.KEYCODE_BUTTON_THUMBR -> "R3"
+    else -> KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_BUTTON_").removePrefix("KEYCODE_")
   }
   return if (code < 0) button else "Select + $button"
 }
+
+private const val CAPTURE_FAST_FORWARD_BUTTON = Int.MIN_VALUE
 
 @Composable private fun HotkeysSection(store: ExperienceStore) {
   val context = LocalContext.current
   var bindings by remember { mutableStateOf(store.hotkeys()) }
   var editing by remember { mutableStateOf<HotkeyAction?>(null) }
+  var capturing by remember { mutableStateOf(false) }
+  fun bind(action: HotkeyAction, code: Int) {
+    runCatching { store.bind(action, code) }
+      .onSuccess { bindings = store.hotkeys(); editing = null }
+      .onFailure { Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
+  }
   SettingsGroup(true) {
     SettingsTarget(R.string.exp_hotkeys) {
       Column { Section(stringResource(R.string.exp_hotkeys)); Hint(stringResource(R.string.exp_hotkeys_desc)) }
@@ -294,14 +307,64 @@ private fun shortcutLabel(code: Int): String {
     }
     ReplaySearchRow()
   }
-  editing?.let { action -> ChoiceDialog(title = stringResource(hotkeyLabel(action)),
-    options = listOf(0 to stringResource(R.string.exp_unassigned)) + ExperienceStore.HOTKEY_KEYS.map {
-      it to shortcutLabel(it) } + if (action.rewind) ExperienceStore.REWIND_DIRECT_KEYS.map {
-        -it to shortcutLabel(-it)
-      } else emptyList(), current = bindings[action] ?: 0,
-    onPick = { code -> runCatching { store.bind(action, code) }.onSuccess { bindings = store.hotkeys(); editing = null }
-      .onFailure { Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show() } },
-    onDismiss = { editing = null }) }
+  editing?.let { action ->
+    val current = bindings[action] ?: 0
+    val options = buildList {
+      add(0 to stringResource(R.string.exp_unassigned))
+      if (action == HotkeyAction.REWIND_FORWARD) {
+        add(CAPTURE_FAST_FORWARD_BUTTON to stringResource(R.string.fast_forward_capture))
+        if (current < 0 && -current !in ExperienceStore.REWIND_DIRECT_KEYS) {
+          add(current to shortcutLabel(current))
+        }
+      }
+      addAll(ExperienceStore.HOTKEY_KEYS.map { it to shortcutLabel(it) })
+      if (action.rewind) addAll(ExperienceStore.REWIND_DIRECT_KEYS.map { -it to shortcutLabel(-it) })
+    }
+    ChoiceDialog(title = stringResource(hotkeyLabel(action)), options = options, current = current,
+      onPick = { code ->
+        if (code == CAPTURE_FAST_FORWARD_BUTTON) {
+          editing = null
+          capturing = true
+        } else bind(action, code)
+      },
+      onDismiss = { editing = null })
+  }
+  if (capturing) {
+    DisposableEffect(context) {
+      var pressedButton: Pair<Int, Int>? = null
+      val dialog = PlatformAlertDialog.Builder(context)
+        .setTitle(R.string.fast_forward_capture)
+        .setMessage(R.string.fast_forward_capture_hint)
+        .setNegativeButton(android.R.string.cancel, null)
+        .create()
+      dialog.setOnKeyListener { _, key, event ->
+        if (key == KeyEvent.KEYCODE_BUTTON_B) {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.dismiss()
+          return@setOnKeyListener true
+        }
+        val code = FastForwardButton.eventCode(event, Controllers.isGameController(event.device))
+          ?: return@setOnKeyListener false
+        val button = event.deviceId to code
+        when (event.action) {
+          KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) pressedButton = button
+          KeyEvent.ACTION_UP -> if (pressedButton == button) {
+            pressedButton = null
+            if (!event.isCanceled) {
+              bind(HotkeyAction.REWIND_FORWARD, -code)
+              dialog.dismiss()
+            }
+          }
+        }
+        true
+      }
+      dialog.setOnDismissListener { capturing = false }
+      dialog.show()
+      onDispose {
+        dialog.setOnDismissListener(null)
+        dialog.dismiss()
+      }
+    }
+  }
 }
 
 @Composable private fun SettingsProfilesSection(gameKey: String?, changed: () -> Unit) {

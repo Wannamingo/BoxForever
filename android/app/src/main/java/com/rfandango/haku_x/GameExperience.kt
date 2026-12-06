@@ -58,16 +58,28 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
     NativeCoreActivity.nativeSetOutputVolume(volume, options.enabled(ExperienceSetting.MUTE))
   }
 
-  /** Only real gamepads reach this; every prefix is delayed separately per device. */
-  fun onKey(event: KeyEvent, rewindOnly: Boolean = false, forward: (KeyEvent) -> Unit): Boolean {
-    val active = if (rewindOnly) bindings.filterKeys { it.rewind } else bindings
+  fun directForwardKey(event: KeyEvent, gamepad: Boolean): Int? {
+    val bound = bindings[HotkeyAction.REWIND_FORWARD] ?: return null
+    if (bound >= 0) return null
+    return FastForwardButton.eventCode(event, gamepad)?.takeIf { -it == bound }
+  }
+
+  /** Every prefix is delayed separately per device. Other input devices can only send a bound extra key. */
+  fun onKey(event: KeyEvent, rewindOnly: Boolean = false, directKey: Int? = null,
+    gamepad: Boolean = true, forward: (KeyEvent) -> Unit): Boolean {
+    val active = when {
+      !gamepad -> bindings.filterKeys { it == HotkeyAction.REWIND_FORWARD }
+      rewindOnly -> bindings.filterKeys { it.rewind }
+      else -> bindings
+    }
     if (active.values.none { it != 0 }) return false
     if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
     val session = keys.getOrPut(event.deviceId) { Keys() }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
       session.modifier = KeyEvent(event); session.forwarded = false
     }
-    val result = session.gate.event(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount != 0, active)
+    val result = session.gate.event(directKey ?: event.keyCode, event.action == KeyEvent.ACTION_DOWN,
+      event.repeatCount != 0, active)
     if (result.flushModifier) { session.modifier?.let(forward); session.forwarded = true }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_UP) {
       session.modifier = null; session.forwarded = false

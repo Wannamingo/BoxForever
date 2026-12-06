@@ -107,6 +107,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private val experience by lazy { GameExperience(this, gameKey(), ::captureFrame, ::runHotkey, ::heldHotkey) }
   private var videoReplay: GameVideoReplay? = null
   private var fastForwardOwner: Int? = null
+  private var menuGameSpeed = 100
+  private var requestedGameSpeed = 100
   private var xboxNetworkEnabled = false
   private var rewind: GameRewind? = null
   private val stateLock = Any()
@@ -659,8 +661,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
             return
           }
           fastForwardOwner = deviceId
-          nativeSetGameSpeed(experience.options[com.rfandango.haku_x.data.ExperienceSetting.FAST_FORWARD_SPEED])
-          syncVideoReplay()
+          syncGameSpeed()
         }
       }
       else -> Unit
@@ -668,14 +669,29 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   private fun stopFastForward() {
-    if (fastForwardOwner == null) return
     fastForwardOwner = null
-    nativeSetGameSpeed(100)
+    syncGameSpeed()
+  }
+
+  private fun syncGameSpeed() {
+    val speed = when {
+      xboxNetworkEnabled || !hasWindowFocus() || !replayPlaying() || pausePending || calibration.active -> 100
+      fastForwardOwner != null -> experience.options[com.rfandango.haku_x.data.ExperienceSetting.FAST_FORWARD_SPEED]
+      else -> menuGameSpeed
+    }
+    if (speed != requestedGameSpeed) {
+      requestedGameSpeed = speed
+      nativeSetGameSpeed(speed)
+    }
     syncVideoReplay()
   }
 
-  internal fun handleTimelineShortcut(event: KeyEvent): Boolean =
-    Controllers.isGameController(event.device) && experience.onKey(event, rewindOnly = true) { }
+  internal fun handleTimelineShortcut(event: KeyEvent): Boolean {
+    val gamepad = Controllers.isGameController(event.device)
+    val direct = experience.directForwardKey(event, gamepad)
+    return (gamepad || direct != null) &&
+      experience.onKey(event, rewindOnly = true, directKey = direct, gamepad = gamepad) { }
+  }
 
   private fun setLoupeHeld(deviceId: Int, held: Boolean) {
     if (!held) {
@@ -697,7 +713,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun syncPause() {
     val want = activityPaused || menuDialogs > 0 || editorBar != null
     if (want) {
-      stopFastForward()
+      fastForwardOwner = null
       stopLoupe()
       if (nativePaused != true) {
         onScreenController?.resetAllInputs()
@@ -719,13 +735,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     rewind?.setPlaying(!want && !fatalShown && !relaunchStarted)
     syncGyroscope()
-    syncVideoReplay()
+    syncGameSpeed()
   }
 
   private fun replayPlaying() = nativePaused != true && !calibration.trial && !fatalShown && !relaunchStarted
 
   private fun syncVideoReplay() {
-    videoReplay?.setPlaying(replayPlaying() && fastForwardOwner == null)
+    videoReplay?.setPlaying(replayPlaying() && requestedGameSpeed == 100)
   }
 
   private fun toggleVideoReplay() {
@@ -736,7 +752,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val replay = videoReplay ?: GameVideoReplay(this, gameKey()) {
       mSurface.takeIf { nativeGetFrameShown() }
     }.also { videoReplay = it }
-    replay.toggle(replayPlaying())
+    replay.toggle(replayPlaying() && requestedGameSpeed == 100)
   }
 
   private fun saveVideoReplay() {
@@ -949,11 +965,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) hideSystemBars() else {
-      stopFastForward()
+      fastForwardOwner = null
       stopLoupe()
       onScreenController?.resetAllInputs()
       router?.releaseMacros()
     }
+    syncGameSpeed()
     syncGyroscope()
   }
 
@@ -986,6 +1003,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onDestroy() {
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
+    menuGameSpeed = 100
     stopFastForward()
     stopLoupe()
     rewind?.close(keepHistory = relaunchStarted)
@@ -1517,6 +1535,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     item(PauseActionId.EXIT, exit, ::requestExitGame)
     item(PauseActionId.RESUME, R.string.overlay_menu_resume) {}
+    item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
     if (states) {
       item(PauseActionId.SAVE, R.string.overlay_menu_save_state) { saveStates.showSlots(save = true) }
       item(PauseActionId.LOAD, R.string.overlay_menu_load_state) { saveStates.showSlots(save = false) }
@@ -1573,6 +1592,45 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action -> action(); dialog.dismiss() }
     panel.attach(dialog)
+  }
+
+  private fun showGameSpeed() {
+    if (xboxNetworkEnabled) {
+      Toast.makeText(this, R.string.fast_forward_offline, Toast.LENGTH_SHORT).show()
+      return
+    }
+    val speeds = listOf(100, 150, 200)
+    val labels = arrayOf(R.string.fast_forward_100, R.string.fast_forward_150, R.string.fast_forward_200)
+      .map { getString(it) }.toTypedArray()
+    val selected = speeds.indexOf(menuGameSpeed)
+    val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.fast_forward_menu)
+      .setSingleChoiceItems(labels, selected) { dialog, which ->
+        menuGameSpeed = speeds[which]
+        dialog.dismiss()
+      }
+      .setNegativeButton(android.R.string.cancel, null))
+    val list = dialog.listView
+    list.requestFocus()
+    list.setSelection(selected)
+    dialog.setOnKeyListener { _, key, event ->
+      when (key) {
+        KeyEvent.KEYCODE_BUTTON_A -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            if (list.hasFocus()) {
+              val choice = list.selectedItemPosition.takeIf { it in speeds.indices } ?: list.checkedItemPosition
+              menuGameSpeed = speeds[choice]
+              dialog.dismiss()
+            } else dialog.currentFocus?.performClick()
+          }
+          true
+        }
+        KeyEvent.KEYCODE_BUTTON_B -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.dismiss()
+          true
+        }
+        else -> false
+      }
+    }
   }
 
   private data class PauseSetting(val key: String, val id: PauseActionId, val title: Int, val label: String, val open: () -> Unit)
@@ -2193,10 +2251,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       return true
     }
     val padRouter = router
-    if (editorBar == null && menuDialogs == 0 && padRouter?.bindsMacroKey(event) == true &&
-      padRouter.onKey(event)) return true
-    if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
-      experience.onKey(event) { router?.onKey(it) }) return true
+    if (editorBar == null && menuDialogs == 0) {
+      val gamepad = Controllers.isGameController(event.device)
+      val direct = experience.directForwardKey(event, gamepad)
+      if (direct != null) {
+        experience.onKey(event, directKey = direct, gamepad = gamepad) { padRouter?.onKey(it) }
+        return true
+      }
+      if (padRouter?.bindsMacroKey(event) == true && padRouter.onKey(event)) return true
+      if (gamepad && experience.onKey(event) { padRouter?.onKey(it) }) return true
+    }
     if (event.keyCode == KeyEvent.KEYCODE_BACK && router?.bindsKey(event) != true) {
       if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
         val virtualNavigation = event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD &&

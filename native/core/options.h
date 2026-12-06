@@ -48,6 +48,6 @@ void nc_options_init(NcOptions *o);
 bool nc_option(NcOptions *o, const char *arg);
 /* After the arguments, before boot: what needs them all (the video
  * settings, the frame pacing, the shader options). */
-void nc_options_apply(const NcOptions *o);
+void nc_options_apply(const NcOptions *o, bool pace_producer);
 
 #endif

@@ -332,7 +332,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    nc_options_apply(&opt);
+    nc_options_apply(&opt, true);
     nc_log("hakuX-native", "xboxrun: disc %s, hdd %s", argv[1], nc_io_hdd_root());
 
     if (!nc_core_boot(&g_core, fd)) {

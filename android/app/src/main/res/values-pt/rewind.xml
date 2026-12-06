@@ -18,10 +18,16 @@
   <string name="rewind_offline_only">O recurso está disponível em jogos locais com a rede do Xbox desligada.</string>
   <string name="rewind_preparing">Preparando o recurso…</string>
   <string name="rewind_back_key">Voltar na gravação</string>
-  <string name="rewind_forward_key">Avançar na gravação</string>
+  <string name="rewind_forward_key">Avançar na gravação / Avanço rápido</string>
+  <string name="fast_forward_menu">Velocidade do jogo</string>
+  <string name="fast_forward_100">1× (normal)</string>
   <string name="fast_forward_speed">Velocidade do avanço rápido</string>
   <string name="fast_forward_150">1,5× (150%)</string>
   <string name="fast_forward_200">2× (200%)</string>
-  <string name="fast_forward_hint">Durante o jogo, segure o botão de avanço para acelerar. Na linha do tempo, ele avança um ponto. Atribua-o nos atalhos do controle.</string>
+  <string name="fast_forward_hint">Segure o botão atribuído para acelerar. Na linha do tempo, ele avança um ponto.</string>
+  <string name="fast_forward_capture">Pressionar um botão do controle</string>
+  <string name="fast_forward_capture_hint">Pressione e solte o botão extra que deseja usar para avançar rapidamente.</string>
+  <string name="fast_forward_button_number">Botão %1$d</string>
+  <string name="fast_forward_scan_code">Código de varredura %1$d</string>
   <string name="fast_forward_offline">O avanço rápido está disponível com a rede do Xbox desligada.</string>
 </resources>

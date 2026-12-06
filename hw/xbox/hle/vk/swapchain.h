@@ -30,6 +30,8 @@ void hle_present_set_framing(int left, int right, int top, int bottom, int zoom,
 
 /* Retire a previously submitted frame before considering another one. */
 bool hle_present_flush_pending(void);
+uint64_t hle_presented_frames(uint64_t *interval_ns);
+uint64_t hle_last_window_present_ns(void);
 
 /* This refresh would put up what win already shows (the same front frame,
  * gamma ramp, window and swapchain, and key: the caller's placement and

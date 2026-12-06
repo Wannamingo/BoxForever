@@ -2003,6 +2003,8 @@ typedef struct PipeKey {
     DsKey ds;
 } PipeKey;
 
+enum { TOPOLOGY_CLASS_MASK = 0xff, TOPOLOGY_POLYGON_POINTS = 1u << 8 };
+
 /* Hash and record the state owned by the pipeline, including ds whenever
  * any extended dynamic state is baked into the pipeline. */
 static size_t g_key_bytes = offsetof(PipeKey, vi);
@@ -2292,7 +2294,7 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
         VkPipelineInputAssemblyStateCreateInfo ia = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-            .topology = k_class[k->topo_class] };
+            .topology = k_class[k->topo_class & TOPOLOGY_CLASS_MASK] };
         VkPipelineViewportStateCreateInfo vp = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
             .viewportCount = 1, .scissorCount = 1 };
@@ -2300,7 +2302,9 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
             /* without depthClamp the vertex shader clamps (HLE_ZCLAMP_GLSL) */
             .depthClampEnable = (k->vsh ? k->vk.zclamp : k->vs.zclamp) && g_hvk.caps.depth_clamp,
-            .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1.0f };
+            .polygonMode = k->topo_class & TOPOLOGY_POLYGON_POINTS ?
+                           VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL,
+            .lineWidth = 1.0f };
         VkPipelineMultisampleStateCreateInfo ms = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
             .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
@@ -3803,6 +3807,22 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         return;
     }
     const HleCmdState *s = &g_dr.st;
+    const uint32_t cull_mode = s->rs[RS_CULLMODE];
+    const bool cull_front = cull_mode && cull_mode == s->rs[RS_FRONTFACE];
+    const uint32_t polygon_mode =
+        s->rs[cull_front ? HLE_RS_BACK_POLYGON_MODE : HLE_RS_FRONT_POLYGON_MODE];
+    const bool polygon_points = c->prim >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST &&
+                                c->prim <= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN &&
+                                polygon_mode == 0x1B00; /* NV2A POINT */
+    const bool native_polygon_points = polygon_points && g_hvk.caps.fill_non_solid;
+    HleCmdDraw point_draw;
+    if (polygon_points && !native_polygon_points) {
+        /* Spider-Man 2 submits its stars as a strip in point mode. On drivers
+         * without non-solid fill, rasterize its submitted vertices as points. */
+        point_draw = *c;
+        point_draw.prim = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+        c = &point_draw;
+    }
     HleVkSurf *rt = hle_surf_get(rt_id), *ds = hle_surf_get(ds_id);
     if (!rt && !ds) {
         drop(DROP_TARGET, c, rt_id, ds_id);
@@ -4126,7 +4146,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         if (c->ff_ubo != HLE_DRAW_NO_UBO) {
             /* point lists: the size from the block (scaled by distance for
              * transformed vertices with POINTSCALEENABLE) */
-            if (c->prim == 0) {
+            if (c->prim == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || polygon_points) {
                 k.vs.points = !rhw && s->rs[RS_POINTSCALEENABLE] ? 2 : 1;
             }
             if (!rhw) {
@@ -4212,6 +4232,9 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     k.cfmt = rt ? rt->fmt : 0;
     k.dfmt = ds ? ds->fmt : 0;
     k.topo_class = c->prim == 0 ? 0 : c->prim <= 2 ? 1 : 2;
+    if (native_polygon_points) {
+        k.topo_class |= TOPOLOGY_POLYGON_POINTS;
+    }
     /* HAKUX_HLE_DBGFLAGS (debug): 1 stencil test off, 2 depth test off on
      * stencil-tested draws, 4 polygon offset off, 8 W-buffering off, 16 fog
      * off, 32 culling off */

@@ -55,6 +55,7 @@ static bool g_widescreen, g_horplus;
 static bool g_fxaa;
 static int g_upscale = NC_UPSCALE_BILINEAR;
 static bool g_shown;
+static uint64_t g_present_interval, g_next_present;
 static int g_movie_mode;
 static bool g_movie_force;
 static uint32_t g_movie_w,g_movie_h;
@@ -145,6 +146,12 @@ bool nc_present_init(void)
     return true;
 }
 
+void nc_present_set_fps_limit(unsigned fps)
+{
+    g_present_interval = fps ? 1000000000ull / fps : 0;
+    g_next_present = 0;
+}
+
 void nc_present_set_shader(int mode)
 { hle_present_set_shader(mode); }
 void nc_present_set_shader_controls(const int values[8])
@@ -195,14 +202,17 @@ static uint64_t now_ns(void)
 static void count_frames(void)
 {
     const uint64_t now = now_ns();
-    const uint64_t presented = hle_disp_stats().presented;
+    uint64_t interval = 0;
+    const uint64_t presented = g_present_interval ? hle_presented_frames(&interval) : hle_disp_stats().presented;
     if (!g_win_start_ns) {
         g_win_start_ns = now;
         g_win_presented = g_seen_presented = presented;
         return;
     }
     if (presented > g_seen_presented) {
-        if (g_last_present_ns) {
+        if (interval) {
+            g_last_ms = (float)interval / 1e6f;
+        } else if (g_last_present_ns) {
             g_last_ms = (float)(now - g_last_present_ns) / 1e6f / (float)(presented - g_seen_presented);
         }
         g_last_present_ns = now;
@@ -305,12 +315,16 @@ static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, bool expan
 
 /* With nothing new to show, the refresh goes by: the panel keeps the image,
  * and the loop waits for the next vsync, as acquiring an image paced it. */
+static void wait_until(uint64_t until)
+{
+    const struct timespec ts = {(time_t)(until / 1000000000ull), (long)(until % 1000000000ull)};
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+}
+
 static void wait_next_vsync(void)
 {
     const uint64_t now = now_ns(), next = nc_dev_nv2a_next_vsync(now);
-    const uint64_t until = next ? next + 500000ull : now + 4000000ull;
-    const struct timespec ts = {(time_t)(until / 1000000000ull), (long)(until % 1000000000ull)};
-    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+    wait_until(next ? next + 500000ull : now + 4000000ull);
 }
 
 bool nc_present_frame(struct ANativeWindow *win)
@@ -344,6 +358,33 @@ bool nc_present_frame(struct ANativeWindow *win)
         wait_next_vsync();
         return true;
     }
+    uint64_t deadline = 0, now = 0;
+    bool pace = false;
+    if (g_present_interval && win) {
+        now = now_ns();
+        const uint64_t tick = nc_dev_nv2a_next_vsync(now);
+        const uint64_t next_tick = tick ? nc_dev_nv2a_next_vsync(tick) : 0;
+        /* FIFO already enforces a limit at or above the panel's rate. A
+         * second wait near that rate can make the presenter miss refreshes. */
+        pace = next_tick <= tick || next_tick - tick + 500000ull < g_present_interval;
+    }
+    if (pace) {
+        const uint64_t last = hle_last_window_present_ns();
+        deadline = g_next_present;
+        /* A delayed submission must not be followed by a catch-up frame. */
+        const uint64_t earliest = last ? last + g_present_interval * 7 / 8 : 0;
+        if (earliest > deadline) {
+            deadline = earliest;
+        }
+        if (now < deadline) {
+            /* The next pass samples the newest guest frame on the window
+             * thread without making the push-buffer decoder wait. */
+            wait_until(deadline);
+            return true;
+        }
+    } else {
+        g_next_present = 0;
+    }
     uint32_t ww = 0, wh = 0, fw = 0, fh = 0;
     if (!hle_present_begin(win, &ww, &wh)) {
         return false;
@@ -357,5 +398,10 @@ bool nc_present_frame(struct ANativeWindow *win)
     }
     hle_present_end(sx, sy, fxaa, upscale, g_dbg.average, key, (loupe & LOUPE_ACTIVE) != 0,
                     (int16_t)(loupe >> 16) / 32767.0f, (int16_t)loupe / 32767.0f);
+    if (pace) {
+        /* Don't move the whole cadence when one submission is held back. */
+        const uint64_t next = g_next_present + g_present_interval;
+        g_next_present = next > now ? next : now + g_present_interval;
+    }
     return true;
 }

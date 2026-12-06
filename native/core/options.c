@@ -100,7 +100,7 @@ bool nc_option(NcOptions *o, const char *arg)
     return true;
 }
 
-void nc_options_apply(const NcOptions *o)
+void nc_options_apply(const NcOptions *o, bool pace_producer)
 {
     /* The console's video settings: what the title may show (widescreen,
      * 480p/720p/1080i) and the cable it finds (HD modes need component). */
@@ -113,14 +113,15 @@ void nc_options_apply(const NcOptions *o)
     if (o->video >= 0) {
         nc_log("hakuX-app", "video flags %08llx, AV pack %d", (unsigned long long)o->video, o->av_pack);
     }
-    if (o->fps_limit) {
+    if (pace_producer && o->fps_limit) {
         char limit[16];
         snprintf(limit, sizeof(limit), "%u", o->fps_limit);
         setenv("HAKUX_HLE_FPS_LIMIT", limit, 1);
     } else {
         unsetenv("HAKUX_HLE_FPS_LIMIT");
     }
-    nc_log("hakuX-app", "frame rate limit: %u FPS (0: disabled)", o->fps_limit);
+    nc_log("hakuX-app", "frame rate limit: %u FPS (0: disabled), %s", o->fps_limit,
+           pace_producer ? "producer" : "presentation");
     if (o->uncap) {
         setenv("HAKUX_HLE_UNCAP", "1", 1);
     } else {
