@@ -12,7 +12,7 @@
   <link rel="alternate" hreflang="pt-BR" href="./pt-br/index.html">
   <link rel="alternate" hreflang="x-default" href="./index.html">
   <link rel="icon" href="./assets/boxforever.png" type="image/png">
-  <link rel="stylesheet" href="./style.css?v=interface">
+  <link rel="stylesheet" href="./style.css?v=internet">
   <script src="./gallery.js" defer></script>
 </head>
 <body>
@@ -25,6 +25,7 @@
         <a href="#interface">Интерфейс</a>
         <a href="#compatibility">Совместимость</a>
         <a href="#install">Установка</a>
+        <a href="#play-over-internet">Игра через интернет</a>
       </nav>
       <div class="header-actions">
         <details class="language-switch">
@@ -197,6 +198,46 @@
         <details><summary>Как запустить игру через ES-DE?</summary><p>Скачайте архив с двумя XML, обновите файлы в ES-DE/custom_systems и полностью перезапустите ES-DE. Для Xbox выберите BoxForever (Standalone). <a href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.3/BoxForever-3.1.3-ES-DE.zip">Конфигурация ES-DE для 3.1.3</a>.</p></details>
         <details><summary>Что нужно для видеоповторов?</summary><p>Android 10 или новее и аппаратный кодировщик H.264.</p></details>
       </div>
+    </section>
+
+    <section class="wrap section setup remote-play" id="play-over-internet" aria-labelledby="remote-play-title">
+      <h2 id="remote-play-title">Игра через интернет</h2>
+      <p>Откройте библиотеку с домашнего ПК на Android через частную сеть Tailscale. Образ остаётся на ПК и читается по мере игры. Сейвы, слоты и настройки остаются на Android. Пробрасывать порты на роутере не нужно.</p>
+      <p><strong>Что понадобится.</strong> BoxForever 3.1.6 на Android, BoxForever Host для Windows 10 или 11 и образ XISO для первой Xbox с расширением <code>.iso</code> или <code>.xiso</code>. Для этой инструкции нужны оба файла из комплекта 3.1.6.</p>
+
+      <h3>1. Подготовьте папку на ПК</h3>
+      <ol>
+        <li>Создайте папку на локальном диске Windows, например <code>D:\Xbox\Games</code>. Для первой проверки положите туда один XISO. Host также сканирует вложенные папки.</li>
+        <li>Запустите BoxForever Host, нажмите <strong>«Выбрать папку…»</strong> и укажите папку. Дождитесь сообщения <strong>«Образов первой Xbox: 1»</strong> или другого числа, соответствующего содержимому папки.</li>
+      </ol>
+
+      <h3>2. Включите частный доступ через Tailscale</h3>
+      <ol>
+        <li>Если в Host показана кнопка <strong>«Установить Tailscale»</strong>, нажмите её и установите клиент. Затем нажмите <strong>«Войти в Tailscale»</strong> и завершите вход в браузере. <a href="https://tailscale.com/docs/install/windows">Установка Tailscale на Windows</a></li>
+        <li>Если появилась кнопка <strong>«Разрешить доступ»</strong>, нажмите её и подтвердите запрос Windows. При сообщении <strong>«Подтвердите включение Serve в браузере»</strong> подтвердите запрос на странице Tailscale и вернитесь в Host.</li>
+        <li>Дождитесь статуса <strong>«Папка доступна через Tailscale»</strong> и нажмите <strong>«Копировать адрес»</strong>. На Android понадобится весь адрес из вашего окна Host. Пример адреса <code>https://home-pc.example.ts.net:8443/boxforever</code>.</li>
+      </ol>
+
+      <h3>3. Добавьте папку на Android</h3>
+      <ol>
+        <li>Установите и откройте Tailscale. Разрешите Android создать VPN-подключение. Войдите под <strong>той же учётной записью, что и на ПК</strong>, и убедитесь, что Tailscale подключён. <a href="https://tailscale.com/docs/install/android">Установка Tailscale на Android</a></li>
+        <li>Откройте <strong>BoxForever → Библиотека → ⋮ → Добавить сетевую папку → BoxForever Host</strong>. Вставьте адрес целиком и нажмите <strong>«Подключить»</strong>. Отдельный пароль для Host не требуется.</li>
+        <li>Игры с ПК появятся в разделе <strong>«Сетевая папка»</strong>. Раздел <strong>«Все»</strong> показывает игры из памяти Android и с microSD.</li>
+      </ol>
+
+      <h3>4. Проверьте запуск вне дома</h3>
+      <ol>
+        <li>Оставьте ПК включённым без перехода в сон. BoxForever Host должен оставаться открытым, а Tailscale — подключённым на обоих устройствах.</li>
+        <li>Переключите Android на другую сеть. На телефоне включите мобильные данные и отключите домашний Wi-Fi. Портативку без SIM можно подключить к точке доступа телефона с мобильным интернетом.</li>
+        <li>Откройте <strong>«Сетевая папка»</strong>, обновите библиотеку и запустите игру. Поиграйте несколько минут, чтобы проверить подгрузку данных во время игры.</li>
+      </ol>
+
+      <h3>Если что-то не работает</h3>
+      <details><summary>Host не показывает адрес</summary><p>Проверьте вход в Tailscale. Если доступ закрыт, нажмите <strong>«Открыть доступ»</strong>. Если Host сообщает о проблеме с HTTPS, откройте раздел DNS в панели Tailscale, включите MagicDNS и HTTPS Certificates, затем нажмите <strong>«Повторить подключение»</strong> в Host. <a href="https://tailscale.com/docs/how-to/set-up-https-certificates">Настройка HTTPS в Tailscale</a></p></details>
+      <details><summary>BoxForever пишет «Доступ закрыт»</summary><p>Сверьте учётные записи Tailscale на Windows и Android. Для доступа нужен аккаунт владельца ПК. Проверьте, что вставили адрес Host целиком, включая порт <code>:8443</code> и путь <code>/boxforever</code>.</p></details>
+      <details><summary>Папка открылась, но игр нет</summary><p>Проверьте счётчик образов в Host. Файл должен содержать XISO первой Xbox. Переименование CHD, CSO или CCI в <code>.iso</code> не преобразует образ. На Android выберите <strong>«Сетевая папка»</strong>, очистите поиск и обновите библиотеку.</p></details>
+      <details><summary>Подгрузки тормозят или образ перестал читаться</summary><p>Проверьте, что ПК не уснул и Host работает. Восстановите соединение и снова запустите игру. Если файл образа заменили, сначала обновите библиотеку. При регулярных задержках попробуйте другую внешнюю сеть. На ПК команда <code>tailscale status</code> во время игры покажет, идёт ли соединение напрямую (<code>direct</code>) или через ретранслятор (<code>relay</code>). <a href="https://tailscale.com/docs/reference/connection-types#determine-your-connection-type">Проверка маршрута Tailscale</a></p></details>
+      <details><summary>Как отключить папку</summary><p>Нажмите <strong>«Закрыть доступ»</strong> в Windows. Чтобы убрать подключение только с Android, выберите <strong>Библиотека → ⋮ → Сетевые папки → Убрать папку</strong>.</p></details>
     </section>
 
     <section class="wrap section setup" id="migration" aria-labelledby="migration-title">

@@ -12,7 +12,7 @@
   <link rel="alternate" hreflang="pt-BR" href="../pt-br/index.html">
   <link rel="alternate" hreflang="x-default" href="../index.html">
   <link rel="icon" href="../assets/boxforever.png" type="image/png">
-  <link rel="stylesheet" href="../style.css?v=interface">
+  <link rel="stylesheet" href="../style.css?v=internet">
   <script src="../gallery.js" defer></script>
 </head>
 <body>
@@ -25,6 +25,7 @@
         <a href="#interface">Interfaz</a>
         <a href="#compatibility">Compatibilidad</a>
         <a href="#install">Instalación</a>
+        <a href="#play-over-internet">Jugar por Internet</a>
       </nav>
       <div class="header-actions">
         <details class="language-switch">
@@ -197,6 +198,46 @@
         <details><summary>¿Cómo inicio un juego desde ES-DE?</summary><p>Descarga los dos XML, actualiza ES-DE/custom_systems y reinicia ES-DE por completo. Selecciona BoxForever (Standalone) para Xbox. <a href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.3/BoxForever-3.1.3-ES-DE.zip">Configuración de ES-DE para 3.1.3</a>.</p></details>
         <details><summary>¿Qué necesito para grabar repeticiones?</summary><p>Android 10 o posterior y un codificador H.264 por hardware.</p></details>
       </div>
+    </section>
+
+    <section class="wrap section setup remote-play" id="play-over-internet" aria-labelledby="remote-play-title">
+      <h2 id="remote-play-title">Jugar por Internet</h2>
+      <p>Accede desde Android a los juegos de tu PC mediante una red privada de Tailscale. La imagen se queda en el PC y se lee a medida que juegas. Las partidas, los estados guardados y los ajustes se quedan en Android. No hace falta abrir puertos en el router.</p>
+      <p><strong>Qué necesitas.</strong> BoxForever 3.1.6 para Android, BoxForever Host para Windows 10 u 11 y una imagen XISO de la primera Xbox con extensión <code>.iso</code> o <code>.xiso</code>. Ten a mano los dos programas del paquete 3.1.6 antes de empezar.</p>
+
+      <h3>1. Prepara la carpeta en el PC</h3>
+      <ol>
+        <li>Crea una carpeta en un disco local de Windows, por ejemplo <code>D:\Xbox\Games</code>. Añade una imagen XISO para la primera prueba. Host también examina las subcarpetas.</li>
+        <li>Abre BoxForever Host, pulsa el botón para elegir carpeta <strong lang="ru">«Выбрать папку…»</strong> y selecciona la carpeta. Espera a que el contador de imágenes de Xbox coincida con los archivos que has añadido.</li>
+      </ol>
+
+      <h3>2. Activa el acceso privado mediante Tailscale</h3>
+      <ol>
+        <li>Si Host muestra <strong lang="ru">«Установить Tailscale»</strong>, instala Tailscale. Pulsa <strong lang="ru">«Войти в Tailscale»</strong> y completa el inicio de sesión en el navegador. <a href="https://tailscale.com/docs/install/windows">Instalar Tailscale en Windows</a></li>
+        <li>Si aparece <strong lang="ru">«Разрешить доступ»</strong>, púlsalo y confirma el aviso de Windows. Si Host te pide activar Serve, aprueba la solicitud de Tailscale en el navegador y vuelve a Host.</li>
+        <li>Cuando Host indique que la carpeta está disponible mediante Tailscale, pulsa <strong lang="ru">«Копировать адрес»</strong> para copiar la dirección. Usa la dirección completa de tu ventana de Host. Un ejemplo es <code>https://home-pc.example.ts.net:8443/boxforever</code>.</li>
+      </ol>
+
+      <h3>3. Añade la carpeta en Android</h3>
+      <ol>
+        <li>Instala y abre Tailscale, permite que Android cree la conexión VPN e inicia sesión <strong>con la misma cuenta que en el PC</strong>. Comprueba que Tailscale esté conectado. <a href="https://tailscale.com/docs/install/android">Instalar Tailscale en Android</a></li>
+        <li>Abre <strong>BoxForever → Biblioteca → ⋮ → Añadir carpeta de red → BoxForever Host</strong>. Pega la dirección completa y pulsa <strong>Conectar</strong>. Host usa tu cuenta de Tailscale para dar acceso.</li>
+        <li>Los juegos del PC aparecen en <strong>Carpeta de red</strong>. <strong>Todos</strong> muestra los juegos de la memoria de Android y de la microSD.</li>
+      </ol>
+
+      <h3>4. Prueba el acceso desde fuera de casa</h3>
+      <ol>
+        <li>Mantén el PC encendido sin suspenderlo, BoxForever Host abierto y Tailscale conectado en ambos dispositivos.</li>
+        <li>Conecta Android a otra red. En un teléfono, desactiva el Wi-Fi de casa y usa los datos móviles. Una consola sin SIM puede usar el punto de acceso de un teléfono conectado mediante datos móviles.</li>
+        <li>Abre <strong>Carpeta de red</strong>, actualiza la biblioteca e inicia un juego. Juega unos minutos para comprobar la carga de datos durante la partida.</li>
+      </ol>
+
+      <h3>Solución de problemas</h3>
+      <details><summary>Host no muestra una dirección</summary><p>Comprueba el inicio de sesión en Tailscale. Si el acceso está cerrado, pulsa <strong lang="ru">«Открыть доступ»</strong>. Si Host indica un problema con HTTPS, activa MagicDNS y HTTPS Certificates en la página DNS del panel de Tailscale y pulsa <strong lang="ru">«Повторить подключение»</strong> para volver a intentar la conexión. <a href="https://tailscale.com/docs/how-to/set-up-https-certificates">Configurar HTTPS en Tailscale</a></p></details>
+      <details><summary>BoxForever indica que el acceso está denegado</summary><p>Comprueba que ambos dispositivos usen la cuenta de Tailscale del propietario del PC y que hayas pegado la dirección completa, incluidos <code>:8443</code> y <code>/boxforever</code>.</p></details>
+      <details><summary>La carpeta se abre, pero no aparecen juegos</summary><p>Revisa el contador de imágenes en Host. Los archivos deben contener imágenes XISO de la primera Xbox. Cambiar la extensión de CHD, CSO o CCI a <code>.iso</code> no convierte el archivo. En Android, abre <strong>Carpeta de red</strong>, borra la búsqueda y actualiza la biblioteca.</p></details>
+      <details><summary>Hay parones de carga o no se puede leer la imagen</summary><p>Comprueba que el PC esté activo y que Host siga abierto. Restablece la conexión e inicia el juego de nuevo. Si has sustituido la imagen, actualiza primero la biblioteca. Si los parones se repiten, prueba otra red externa. En el PC, ejecuta <code>tailscale status</code> mientras juegas para ver si la conexión es directa (<code>direct</code>) o pasa por un relé (<code>relay</code>). <a href="https://tailscale.com/docs/reference/connection-types#determine-your-connection-type">Comprobar la ruta de Tailscale</a></p></details>
+      <details><summary>Cómo desconectar la carpeta</summary><p>Pulsa <strong lang="ru">«Закрыть доступ»</strong> en Windows para dejar de compartir la carpeta. Para quitar la conexión solo en Android, abre <strong>Biblioteca → ⋮ → Carpetas de red → Quitar carpeta</strong>.</p></details>
     </section>
 
     <section class="wrap section setup" id="migration" aria-labelledby="migration-title">

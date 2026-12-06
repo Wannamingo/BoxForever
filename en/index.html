@@ -12,7 +12,7 @@
   <link rel="alternate" hreflang="pt-BR" href="../pt-br/index.html">
   <link rel="alternate" hreflang="x-default" href="../index.html">
   <link rel="icon" href="../assets/boxforever.png" type="image/png">
-  <link rel="stylesheet" href="../style.css?v=interface">
+  <link rel="stylesheet" href="../style.css?v=internet">
   <script src="../gallery.js" defer></script>
 </head>
 <body>
@@ -25,6 +25,7 @@
         <a href="#interface">Interface</a>
         <a href="#compatibility">Compatibility</a>
         <a href="#install">Setup</a>
+        <a href="#play-over-internet">Play over the internet</a>
       </nav>
       <div class="header-actions">
         <details class="language-switch">
@@ -197,6 +198,46 @@
         <details><summary>How do I launch a game through ES-DE?</summary><p>Download the two XML files, update ES-DE/custom_systems and fully restart ES-DE. Select BoxForever (Standalone) for Xbox. <a href="https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.3/BoxForever-3.1.3-ES-DE.zip">ES-DE configuration for 3.1.3</a>.</p></details>
         <details><summary>What do video replays require?</summary><p>Android 10 or later and a hardware H.264 encoder.</p></details>
       </div>
+    </section>
+
+    <section class="wrap section setup remote-play" id="play-over-internet" aria-labelledby="remote-play-title">
+      <h2 id="remote-play-title">Play over the internet</h2>
+      <p>Access games on your home PC from Android over a private Tailscale network. The disc image stays on the PC and is read as you play. Xbox saves, save states and settings stay on Android. No router port forwarding is required.</p>
+      <p><strong>What you need.</strong> BoxForever 3.1.6 for Android, BoxForever Host for Windows 10 or 11, and an Original Xbox XISO image ending in <code>.iso</code> or <code>.xiso</code>. Have both programs from the 3.1.6 bundle on hand before you start.</p>
+
+      <h3>1. Set up the folder on your PC</h3>
+      <ol>
+        <li>Create a folder on a local Windows drive, such as <code>D:\Xbox\Games</code>. Add one XISO for the first check. Host scans subfolders too.</li>
+        <li>Open BoxForever Host, click the folder picker <strong lang="ru">«Выбрать папку…»</strong> and select the folder. Wait for the count of Original Xbox images to match the files you added.</li>
+      </ol>
+
+      <h3>2. Enable private access through Tailscale</h3>
+      <ol>
+        <li>If Host offers <strong lang="ru">«Установить Tailscale»</strong>, install Tailscale. Click <strong lang="ru">«Войти в Tailscale»</strong> to sign in and complete the browser prompt. <a href="https://tailscale.com/docs/install/windows">Install Tailscale on Windows</a></li>
+        <li>If <strong lang="ru">«Разрешить доступ»</strong> appears, click it and confirm the Windows prompt. If Host asks you to enable Serve in your browser, approve the Tailscale prompt and return to Host.</li>
+        <li>Once Host reports that the folder is available through Tailscale, click <strong lang="ru">«Копировать адрес»</strong> to copy the address. Use the complete address shown by your own Host. An example is <code>https://home-pc.example.ts.net:8443/boxforever</code>.</li>
+      </ol>
+
+      <h3>3. Add the folder on Android</h3>
+      <ol>
+        <li>Install and open Tailscale, allow Android to create the VPN connection, and <strong>sign in with the same account you used on the PC</strong>. Make sure Tailscale is connected. <a href="https://tailscale.com/docs/install/android">Install Tailscale on Android</a></li>
+        <li>Go to <strong>BoxForever → Library → ⋮ → Add network folder → BoxForever Host</strong>. Paste the full address and select <strong>Connect</strong>. Host uses your Tailscale account for access.</li>
+        <li>Games from your PC appear under <strong>Net folder</strong>. <strong>All</strong> shows games in device storage and on microSD.</li>
+      </ol>
+
+      <h3>4. Test from outside your home network</h3>
+      <ol>
+        <li>Keep the PC awake, leave BoxForever Host open, and keep Tailscale connected on both devices.</li>
+        <li>Connect Android to a different network. On your phone, turn off home Wi-Fi and use mobile data. A handheld without a SIM can use a phone hotspot running on mobile data.</li>
+        <li>Open <strong>Net folder</strong>, refresh the library, and start a game. Play for a few minutes to check how data loads during play.</li>
+      </ol>
+
+      <h3>Troubleshooting</h3>
+      <details><summary>Host does not show an address</summary><p>Check that you are signed in to Tailscale. If sharing is off, click <strong lang="ru">«Открыть доступ»</strong>. For an HTTPS setup error, enable MagicDNS and HTTPS Certificates on the DNS page in the Tailscale admin console, then click <strong lang="ru">«Повторить подключение»</strong> to retry. <a href="https://tailscale.com/docs/how-to/set-up-https-certificates">Set up Tailscale HTTPS</a></p></details>
+      <details><summary>BoxForever reports access denied</summary><p>Check that both devices use the PC owner's Tailscale account. Paste the entire Host address, including <code>:8443</code> and <code>/boxforever</code>.</p></details>
+      <details><summary>The folder opened, but there are no games</summary><p>Check the image count in Host. The files must contain Original Xbox XISO images. Renaming a CHD, CSO or CCI file to <code>.iso</code> does not convert it. On Android, open <strong>Net folder</strong>, clear your search and refresh the library.</p></details>
+      <details><summary>Loading stutters or the image stops responding</summary><p>Check that the PC is awake and Host is running. Reconnect and launch the game again. If you replaced the image file, refresh the library first. If loading repeatedly stalls, try a different external network. Run <code>tailscale status</code> on the PC during play to see whether the connection is <code>direct</code> or using a <code>relay</code>. <a href="https://tailscale.com/docs/reference/connection-types#determine-your-connection-type">Check the Tailscale route</a></p></details>
+      <details><summary>How to disconnect the folder</summary><p>Click <strong lang="ru">«Закрыть доступ»</strong> on Windows to stop sharing. To remove the connection from Android only, go to <strong>Library → ⋮ → Network folders → Remove folder</strong>.</p></details>
     </section>
 
     <section class="wrap section setup" id="migration" aria-labelledby="migration-title">
