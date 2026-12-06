@@ -169,12 +169,16 @@ h2 { font-size: clamp(2.35rem, 5.05vw, 4.65rem); line-height: .99; font-weight: 
 .setup summary::marker { color: var(--lime); }
 .setup details p { margin: 0 0 12px 16px; color: var(--muted); }
 
-.remote-play { border-top: 1px solid var(--edge); }
-.remote-play > :is(p, ol, details) { max-width: 76ch; }
-.remote-play > p { margin-top: 12px; color: var(--muted); }
-.remote-play > p strong { color: var(--ink); }
-.remote-play h3 { margin: 26px 0 0; font-size: 1.24rem; }
-.remote-play ol { margin-top: 10px; }
+.setup-disclosure { padding-block: 0 clamp(24px, 4vw, 48px); }
+.setup-disclosure > details > summary { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 10px; padding-block: 20px; list-style: none; }
+.setup-disclosure > details > summary::-webkit-details-marker { display: none; }
+.setup-disclosure > details > summary::before { content: ""; width: 0; height: 0; margin-top: clamp(10px, 1.8vw, 20px); border: solid transparent; border-width: 6px 0 6px 10px; border-left-color: var(--lime); }
+.setup-disclosure > details[open] > summary::before { transform: rotate(90deg); }
+.setup-disclosure-content { max-width: 76ch; padding-bottom: 20px; }
+.setup-disclosure-content > p { margin: 0 0 12px; }
+.setup-disclosure-content > p strong { color: var(--ink); }
+.setup-disclosure-content ol { margin: 0 0 14px; padding-left: 2rem; }
+.remote-play h3 { margin: 22px 0 6px; font-size: 1.24rem; }
 .remote-play code { overflow-wrap: anywhere; }
 
 .support { display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; gap: 24px clamp(24px, 5vw, 72px); margin-bottom: clamp(44px, 6vw, 84px); padding: clamp(22px, 4vw, 48px); border: 1px solid #344433; border-radius: 13px; background: #151d15; }
