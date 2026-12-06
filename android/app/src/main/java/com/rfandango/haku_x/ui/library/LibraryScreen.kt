@@ -376,17 +376,16 @@ fun LibraryScreen(
       BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         val buttonWidth = if (maxWidth >= 352.dp) 48.dp else ((maxWidth - 56.dp) / 6).coerceIn(32.dp, 42.dp)
         val withFilterLabel = maxWidth >= 440.dp
-        val filterWidth = if (withFilterLabel) 132.dp else buttonWidth
-        val searchWidth = (maxWidth - buttonWidth * 5 - filterWidth).coerceIn(0.dp, 212.dp)
         val button = Modifier.width(buttonWidth)
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = openDashboard, modifier = button.then(toolbarTarget(LibraryAction.DASHBOARD, openDashboard))) {
             Image(painterResource(R.drawable.bf_library_icon), stringResource(R.string.library_dashboard),
               Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
           }
-          SearchField(state.query, vm::setQuery, Modifier.width(searchWidth).then(toolbarTarget(LibraryAction.SEARCH)),
-            compact = true, showHint = searchWidth >= 102.dp)
-          Spacer(Modifier.weight(1f))
+          BoxWithConstraints(Modifier.weight(1f)) {
+            SearchField(state.query, vm::setQuery, Modifier.fillMaxWidth().then(toolbarTarget(LibraryAction.SEARCH)),
+              compact = true, showHint = maxWidth >= 102.dp)
+          }
           IconButton(onClick = vm::refresh, modifier = button.then(toolbarTarget(LibraryAction.REFRESH, vm::refresh))) {
             Icon(Icons.Filled.Refresh, stringResource(R.string.library_refresh))
           }
@@ -405,11 +404,12 @@ fun LibraryScreen(
           }
           Box {
             val open = { filterMenu = true }
-            val target = Modifier.width(filterWidth).then(toolbarTarget(LibraryAction.FILTER, open))
+            val filterSize = if (withFilterLabel) Modifier.widthIn(min = buttonWidth, max = 132.dp) else button
+            val target = filterSize.then(toolbarTarget(LibraryAction.FILTER, open))
             if (withFilterLabel) TextButton(onClick = open, modifier = target, contentPadding = PaddingValues(horizontal = 6.dp)) {
               Icon(Icons.AutoMirrored.Filled.List, filterLabel, Modifier.size(20.dp))
               Spacer(Modifier.width(4.dp))
-              Text(filterName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(filterName, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
               Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
             } else IconButton(onClick = open, modifier = target) {
               Icon(Icons.AutoMirrored.Filled.List, filterLabel)
