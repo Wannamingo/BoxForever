@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -76,11 +79,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -90,6 +95,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -106,6 +112,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rfandango.haku_x.R
+import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.LibraryPresentation
@@ -118,9 +125,12 @@ import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.ProgressBlock
 import com.rfandango.haku_x.ui.common.fractionOf
 import com.rfandango.haku_x.ui.common.rememberFocusOnShow
+import com.rfandango.haku_x.ui.common.onShoulderPress
+import com.rfandango.haku_x.ui.theme.AppTheme
 import com.rfandango.haku_x.ui.update.UpdateDialog
 
 private enum class LibraryFilter { ALL, RECENT, FAVORITES, COLLECTION, NETWORK }
+private enum class LibraryAction { DASHBOARD, SEARCH, REFRESH, THEME, FILTER, OPTIONS, SETTINGS, UPDATE }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -189,6 +199,8 @@ fun LibraryScreen(
     showCollections = false
   })
   var libraryMenu by remember { mutableStateOf(false) }
+  var themeMenu by remember { mutableStateOf(false) }
+  var filterMenu by remember { mutableStateOf(false) }
   var addNetwork by remember { mutableStateOf(false) }
   var manageNetwork by remember { mutableStateOf(false) }
   var coverRevision by remember { mutableIntStateOf(0) }
@@ -222,6 +234,37 @@ fun LibraryScreen(
   val update by Updates.available.collectAsStateWithLifecycle()
   var updateDialog by remember { mutableStateOf(false) }
   var dashboardAsk by remember { mutableStateOf(false) }
+  var restoreSettingsFocus by rememberSaveable { mutableStateOf(false) }
+  val returningFromSettings = remember { restoreSettingsFocus }
+  val settingsFocus = rememberLibraryReturnFocus(returningFromSettings)
+  LaunchedEffect(returningFromSettings) { if (returningFromSettings) restoreSettingsFocus = false }
+  val toolbarFocus = remember(settingsFocus) {
+    LibraryAction.entries.associateWith { if (it == LibraryAction.SETTINGS) settingsFocus else FocusRequester() }
+  }
+  val inputMode = LocalInputModeManager.current
+  val toolbarOrder = if (compactBar) LibraryAction.entries.filter { it != LibraryAction.UPDATE } else buildList {
+    add(LibraryAction.OPTIONS)
+    add(LibraryAction.DASHBOARD)
+    add(LibraryAction.SEARCH)
+    if (update != null) add(LibraryAction.UPDATE)
+    add(LibraryAction.REFRESH)
+    add(LibraryAction.SETTINGS)
+  }
+  fun toolbarTarget(action: LibraryAction, activate: (() -> Unit)? = null): Modifier =
+    Modifier.focusRequester(toolbarFocus.getValue(action)).onShoulderPress { step ->
+      toolbarOrder.getOrNull(toolbarOrder.indexOf(action) + step)?.let {
+        inputMode.requestInputMode(InputMode.Keyboard)
+        toolbarFocus.getValue(it).requestFocus()
+      }
+    }.onPreviewKeyEvent { event ->
+      if (event.key != Key.ButtonA || activate == null) false
+      else {
+        if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) activate()
+        true
+      }
+    }
+  val openDashboard = { if (state.dashboard) onDashboard() else dashboardAsk = true }
+  val openSettings = { restoreSettingsFocus = true; onOpenSettings() }
   val pickDashboard = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) vm.installDashboard(uri)
   }
@@ -240,9 +283,10 @@ fun LibraryScreen(
 
   Scaffold { padding ->
     @Composable
-    fun LibraryOptions() {
+    fun LibraryOptions(modifier: Modifier = Modifier) {
       Box {
-        IconButton(onClick = { libraryMenu = true }) {
+        val open = { libraryMenu = true }
+        IconButton(onClick = open, modifier = modifier.then(toolbarTarget(LibraryAction.OPTIONS, open))) {
           Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_library_options))
         }
         DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
@@ -271,34 +315,8 @@ fun LibraryScreen(
               presentation.compactLibraryBar = compactBar
             },
           )
-          if (compactBar) {
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text(stringResource(R.string.library_dashboard)) },
-              onClick = {
-                libraryMenu = false
-                if (state.dashboard) onDashboard() else dashboardAsk = true
-              })
-            DropdownMenuItem(text = { Text(stringResource(R.string.library_refresh)) },
-              onClick = { libraryMenu = false; vm.refresh() })
-            if (update != null) DropdownMenuItem(text = { Text(stringResource(R.string.update_available_icon)) },
-              onClick = { libraryMenu = false; updateDialog = true })
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_filter_all)) },
-              leadingIcon = { RadioButton(activeFilter == LibraryFilter.ALL, onClick = null) },
-              onClick = { selectFilter(LibraryFilter.ALL); libraryMenu = false })
-            DropdownMenuItem(text = { Text(stringResource(R.string.ui_library_filter_recent)) },
-              leadingIcon = { RadioButton(recentOnly, onClick = null) },
-              onClick = { selectFilter(LibraryFilter.RECENT); libraryMenu = false })
-            DropdownMenuItem(text = { Text(stringResource(R.string.library_favorites)) },
-              leadingIcon = { RadioButton(favoritesOnly, onClick = null) },
-              onClick = { selectFilter(LibraryFilter.FAVORITES); libraryMenu = false })
-            DropdownMenuItem(text = { Text(collection?.name ?: stringResource(R.string.library_collections)) },
-              leadingIcon = { RadioButton(collection != null, onClick = null) },
-              onClick = { showCollections = true; libraryMenu = false })
-            DropdownMenuItem(text = { Text(stringResource(R.string.library_filter_network)) },
-              leadingIcon = { RadioButton(activeFilter == LibraryFilter.NETWORK, onClick = null) },
-              onClick = { selectFilter(LibraryFilter.NETWORK); libraryMenu = false })
-          }
+          if (compactBar && update != null) DropdownMenuItem(text = { Text(stringResource(R.string.update_available_icon)) },
+            onClick = { libraryMenu = false; updateDialog = true })
           HorizontalDivider()
           for (view in LibraryView.entries) {
             DropdownMenuItem(
@@ -339,22 +357,100 @@ fun LibraryScreen(
     }
 
     @Composable
+    fun CompactToolbar() {
+      val theme by AppTheme.mode.collectAsStateWithLifecycle()
+      val filters = listOf(
+        LibraryFilter.ALL to stringResource(R.string.ui_library_filter_all),
+        LibraryFilter.RECENT to stringResource(R.string.ui_library_filter_recent),
+        LibraryFilter.FAVORITES to stringResource(R.string.library_favorites),
+        LibraryFilter.NETWORK to stringResource(R.string.library_filter_network),
+      )
+      val filterName = collection?.name ?: filters.first { it.first == activeFilter }.second
+      val filterLabel = stringResource(R.string.library_filter_current, filterName)
+      val themes = listOf(AppPrefs.THEME_SYSTEM to R.string.settings_theme_system,
+        AppPrefs.THEME_LIGHT to R.string.settings_theme_light, AppPrefs.THEME_DARK to R.string.settings_theme_dark)
+      BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        val buttonWidth = if (maxWidth >= 352.dp) 48.dp else ((maxWidth - 56.dp) / 6).coerceIn(32.dp, 42.dp)
+        val withFilterLabel = maxWidth >= 440.dp
+        val filterWidth = if (withFilterLabel) 132.dp else buttonWidth
+        val searchWidth = (maxWidth - buttonWidth * 5 - filterWidth).coerceIn(0.dp, 212.dp)
+        val button = Modifier.width(buttonWidth)
+        Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+          IconButton(onClick = openDashboard, modifier = button.then(toolbarTarget(LibraryAction.DASHBOARD, openDashboard))) {
+            Image(painterResource(R.drawable.bf_library_icon), stringResource(R.string.library_dashboard),
+              Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
+          }
+          SearchField(state.query, vm::setQuery, Modifier.width(searchWidth).then(toolbarTarget(LibraryAction.SEARCH)),
+            compact = true, showHint = searchWidth >= 102.dp)
+          Spacer(Modifier.weight(1f))
+          IconButton(onClick = vm::refresh, modifier = button.then(toolbarTarget(LibraryAction.REFRESH, vm::refresh))) {
+            Icon(Icons.Filled.Refresh, stringResource(R.string.library_refresh))
+          }
+          Box {
+            val open = { themeMenu = true }
+            IconButton(onClick = open, modifier = button.then(toolbarTarget(LibraryAction.THEME, open))) {
+              Icon(painterResource(R.drawable.ic_library_theme), stringResource(R.string.settings_theme))
+            }
+            DropdownMenu(themeMenu, onDismissRequest = { themeMenu = false }) {
+              themes.forEach { (mode, label) ->
+                DropdownMenuItem(text = { Text(stringResource(label)) },
+                  leadingIcon = { RadioButton(mode == theme, onClick = null) },
+                  onClick = { AppTheme.set(context, mode); themeMenu = false })
+              }
+            }
+          }
+          Box {
+            val open = { filterMenu = true }
+            val target = Modifier.width(filterWidth).then(toolbarTarget(LibraryAction.FILTER, open))
+            if (withFilterLabel) TextButton(onClick = open, modifier = target, contentPadding = PaddingValues(horizontal = 6.dp)) {
+              Icon(Icons.AutoMirrored.Filled.List, filterLabel, Modifier.size(20.dp))
+              Spacer(Modifier.width(4.dp))
+              Text(filterName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
+            } else IconButton(onClick = open, modifier = target) {
+              Icon(Icons.AutoMirrored.Filled.List, filterLabel)
+            }
+            DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
+              filters.forEach { (item, label) ->
+                DropdownMenuItem(text = { Text(label) }, leadingIcon = { RadioButton(item == activeFilter, onClick = null) },
+                  onClick = { selectFilter(item); filterMenu = false })
+              }
+              HorizontalDivider()
+              DropdownMenuItem(text = { Text(stringResource(R.string.library_collections)) },
+                onClick = { showCollections = true; filterMenu = false })
+              organization.collections.forEach { group ->
+                DropdownMenuItem(text = { Text(group.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                  leadingIcon = { RadioButton(group.id == collection?.id, onClick = null) },
+                  onClick = { selectFilter(LibraryFilter.COLLECTION, group.id); filterMenu = false })
+              }
+            }
+          }
+          LibraryOptions(button)
+          IconButton(onClick = openSettings, modifier = button.then(toolbarTarget(LibraryAction.SETTINGS, openSettings))) {
+            Icon(Icons.Filled.Settings, stringResource(R.string.settings_title))
+          }
+        }
+      }
+    }
+
+    @Composable
     fun LibraryToolbar(modifier: Modifier) {
       Row(
         modifier.padding(start = 4.dp, end = 4.dp, top = if (shortLandscape || compactBar) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         // the dashboard (Xbox Live's accounts): started, or installed from its zip first
-        if (!compactBar) IconButton(
-          onClick = { if (state.dashboard) onDashboard() else dashboardAsk = true },
-          modifier = Modifier.padding(end = 4.dp),
+        IconButton(
+          onClick = openDashboard,
+          modifier = Modifier.padding(end = 4.dp).then(toolbarTarget(LibraryAction.DASHBOARD, openDashboard)),
         ) {
           Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.library_dashboard))
         }
-        SearchField(state.query, vm::setQuery, Modifier.weight(1f))
+        SearchField(state.query, vm::setQuery, Modifier.weight(1f).then(toolbarTarget(LibraryAction.SEARCH)))
         // a newer release found by a check: its notes and download
-        if (!compactBar && update != null) {
-          IconButton(onClick = { updateDialog = true }, modifier = Modifier.padding(start = 4.dp)) {
+        if (update != null) {
+          val open = { updateDialog = true }
+          IconButton(onClick = open, modifier = Modifier.padding(start = 4.dp).then(toolbarTarget(LibraryAction.UPDATE, open))) {
             Icon(
               painterResource(R.drawable.ic_update),
               contentDescription = stringResource(R.string.update_available_icon),
@@ -363,19 +459,18 @@ fun LibraryScreen(
           }
         }
         // the folders listed again, as a pull does (a controller can't pull)
-        if (!compactBar) IconButton(onClick = vm::refresh, modifier = Modifier.padding(start = 4.dp)) {
+        IconButton(onClick = vm::refresh, modifier = Modifier.padding(start = 4.dp).then(toolbarTarget(LibraryAction.REFRESH, vm::refresh))) {
           Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.library_refresh))
         }
-        IconButton(onClick = onOpenSettings) {
+        IconButton(onClick = openSettings, modifier = toolbarTarget(LibraryAction.SETTINGS, openSettings)) {
           Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title))
         }
-        if (compactBar) LibraryOptions()
       }
     }
 
     Column(Modifier.padding(padding).fillMaxSize()) {
       if (compactBar) {
-        LibraryToolbar(Modifier.fillMaxWidth())
+        CompactToolbar()
       } else if (shortLandscape) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           LibraryHeader(Modifier.weight(.33f))
@@ -418,7 +513,7 @@ fun LibraryScreen(
         modifier = Modifier.weight(1f).fillMaxWidth().padding(top = if (shortLandscape) 0.dp else 4.dp),
       ) {
         when {
-          displayedGames.isNotEmpty() -> GameList(displayedGames, state.info, state.icons, state.unavailableGames,
+          displayedGames.isNotEmpty() -> key(activeFilter, selectedCollection) { GameList(displayedGames, state.info, state.icons, state.unavailableGames,
             onLaunch, { game, disc ->
               if (disc == null && state.loading) detailsRequest = game else {
                 detailsRequest = null
@@ -427,7 +522,7 @@ fun LibraryScreen(
               }
             }, onLoadState, vm::resolveDisc, libraryView, coverSize, presentation, coverRevision,
             gridState, state.query, recentOnly, returningGame, carouselCoverSize, presentation.libraryHaptics,
-          )
+          ) }
           state.loading -> Unit
           activeFilter == LibraryFilter.NETWORK && state.networkFolders.isEmpty() ->
             Message(stringResource(R.string.network_folder_empty)) {
@@ -561,6 +656,14 @@ private fun GameList(
   val colors = MaterialTheme.colorScheme
   val shape = remember { RoundedCornerShape(12.dp) }
   val covers = libraryView == LibraryView.COVERS
+  var focusedGame by remember { mutableStateOf<Uri?>(null) }
+  var shoulderTarget by remember { mutableStateOf<Uri?>(null) }
+  val shoulderIndex = games.indexOfFirst { it.uri == shoulderTarget }
+  LaunchedEffect(shoulderTarget, shoulderIndex) {
+    if (shoulderIndex >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.index == shoulderIndex }) {
+      gridState.scrollToItem(shoulderIndex)
+    }
+  }
   if (libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE) {
     key(libraryView, recentOnly) {
       GameBoxCarousel(games, info, icons, unavailable, presentation, coverRevision, query, recentOnly,
@@ -573,7 +676,10 @@ private fun GameList(
   } else LazyVerticalGrid(
     columns = if (covers) GridCells.Adaptive(listOf(112, 144, 184)[coverSize].dp) else GridCells.Fixed(if (landscape) 2 else 1),
     state = gridState,
-    modifier = Modifier.fillMaxSize(),
+    modifier = Modifier.fillMaxSize().onShoulderPress { step ->
+      val current = games.indexOfFirst { it.uri == (shoulderTarget ?: focusedGame) }
+      if (current >= 0) games.getOrNull(current + step)?.let { shoulderTarget = it.uri }
+    },
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -582,6 +688,13 @@ private fun GameList(
       val disc = info[game.uri]
       var focused by remember { mutableStateOf(false) }
       val returnFocus = rememberLibraryReturnFocus(returningGame == game.uri.toString())
+      val shoulderDestination = shoulderTarget == game.uri
+      LaunchedEffect(shoulderDestination) {
+        if (shoulderDestination) {
+          androidx.compose.runtime.withFrameNanos { }
+          if (returnFocus.requestFocus() && shoulderTarget == game.uri) shoulderTarget = null
+        }
+      }
       Column(
         Modifier
           .focusRequester(returnFocus)
@@ -589,7 +702,10 @@ private fun GameList(
           .clip(shape)
           .background(colors.surface)
           .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
-          .onFocusChanged { focused = it.isFocused }
+          .onFocusChanged {
+            focused = it.isFocused
+            if (it.isFocused) focusedGame = game.uri
+          }
           .then(if (covers) Modifier.semantics { contentDescription = game.title } else Modifier)
           // A controller's Y or Select (sent as Menu) opens the game details.
           .onKeyEvent { e ->
@@ -717,7 +833,8 @@ private fun ConversionDialog(c: Conversion, vm: LibraryViewModel) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier,
+  compact: Boolean = false, showHint: Boolean = true) {
   val interaction = remember { MutableInteractionSource() }
   val shape = RoundedCornerShape(22.dp)
   val state = rememberTextFieldState(query)
@@ -729,11 +846,17 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
   val keyboard = LocalSoftwareKeyboardController.current
   // A pressed: the keyboard on focus, which starts the field's input session now; off as it leaves
   var typing by remember { mutableStateOf(false) }
+  var focused by remember { mutableStateOf(false) }
+  val searchHint = stringResource(R.string.library_search_hint)
   BasicTextField(
     state = state,
     modifier = modifier
       .height(44.dp)
-      .onFocusChanged { if (!it.isFocused) typing = false }
+      .then(if (compact) Modifier.semantics { contentDescription = searchHint } else Modifier)
+      .onFocusChanged {
+        focused = it.isFocused
+        if (!it.isFocused) typing = false
+      }
       .onPreviewKeyEvent { e ->
         val direction = when (e.key) {
           Key.DirectionUp -> FocusDirection.Up
@@ -757,7 +880,22 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
     interactionSource = interaction,
-    decorator = { innerTextField -> SearchDecoration(state.text.toString(), innerTextField, interaction, shape) },
+    decorator = { innerTextField ->
+      if (compact) {
+        val colors = MaterialTheme.colorScheme
+        Row(Modifier.fillMaxSize().border(if (focused) 2.dp else 1.dp,
+          if (focused) colors.primary else colors.outline, shape).padding(horizontal = 8.dp),
+          verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Filled.Search, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+          Spacer(Modifier.width(4.dp))
+          Box(Modifier.weight(1f)) {
+            if (showHint && state.text.isEmpty()) Text(searchHint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+              style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            innerTextField()
+          }
+        }
+      } else SearchDecoration(state.text.toString(), innerTextField, interaction, shape)
+    },
   )
 }
 

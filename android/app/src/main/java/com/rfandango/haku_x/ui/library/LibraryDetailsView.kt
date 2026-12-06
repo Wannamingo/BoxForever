@@ -50,6 +50,7 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.LibraryPresentation
+import com.rfandango.haku_x.ui.common.onShoulderPress
 import com.rfandango.haku_x.ui.theme.appInDarkTheme
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -231,7 +232,12 @@ internal fun LibraryDetailsView(
     }
   }
 
-  BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { backgroundOrigin = it.positionInRoot() }) {
+  BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { backgroundOrigin = it.positionInRoot() }
+    .onShoulderPress { step ->
+      val target = pager.targetPage
+      if (target % feed.size + step in feed.indices) scope.launch { pager.animateScrollToPage(target + step) }
+      returnFocus.requestFocus()
+    }) {
     if (dark) {
       val artwork = ImageBitmap.imageResource(R.drawable.library_drum_background)
       Canvas(Modifier.matchParentSize().clipToBounds()) {

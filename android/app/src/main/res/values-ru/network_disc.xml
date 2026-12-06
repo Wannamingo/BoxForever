@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="library_filter_current">Фильтр библиотеки: %1$s</string>
   <string name="library_filter_network">Сетевая папка</string>
   <string name="network_folder_no_games">В подключённых сетевых папках нет поддерживаемых игр XISO.</string>
   <string name="network_folders_unavailable">Подключённые сетевые папки недоступны.</string>

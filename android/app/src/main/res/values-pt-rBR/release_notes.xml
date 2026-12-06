@@ -55,4 +55,11 @@
     <item>Importações repetidas do Slang são deduplicadas. É possível excluir presets e trainers importados individualmente.</item>
     <item>Melhorias na entrada do controle e na renderização de vários jogos.</item>
   </string-array>
+  <string-array name="release_316_changes">
+    <item>A barra compacta vem ativada. Busca, atualização, tema, filtros e configurações ficam na mesma linha.</item>
+    <item>Use L1 e R1 para navegar entre ações da barra, jogos ou seções das configurações, conforme o foco.</item>
+    <item>Conecte o BoxForever Host pelo Tailscale para abrir jogos XISO compartilhados no PC. A pasta de rede também mostra jogos SMB. Todos mostra os jogos no dispositivo.</item>
+    <item>Atribua comandos simultâneos do Xbox a uma macro de toque ou a um botão do controle físico.</item>
+    <item>Exclua todas as predefinições Slang importadas de uma vez. Os botões de redefinição ficam abaixo do controle deslizante correspondente.</item>
+  </string-array>
 </resources>

@@ -79,9 +79,11 @@ fun SubScreen(
   subtitle: String? = null,
   snackbar: SnackbarHostState? = null,
   actions: @Composable RowScope.() -> Unit = {},
+  modifier: Modifier = Modifier,
   content: @Composable (PaddingValues) -> Unit,
 ) {
   Scaffold(
+    modifier = modifier,
     snackbarHost = { snackbar?.let { SnackbarHost(it) } },
     topBar = {
       TopAppBar(

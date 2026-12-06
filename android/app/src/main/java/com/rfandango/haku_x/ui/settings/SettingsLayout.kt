@@ -29,17 +29,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.ui.common.SubScreen
+import com.rfandango.haku_x.ui.common.onShoulderPress
 
 enum class SettingsCategory(val label: Int) {
   GRAPHICS(R.string.interface_graphics), DISPLAY(R.string.interface_display),
@@ -89,6 +92,17 @@ fun SettingsLayout(
   val scrollStates = categories.map { tab ->
     key(tab.name) { tab to rememberScrollState() }
   }.toMap()
+  val tabFocus = remember(categories) { categories.associateWith { FocusRequester() } }
+  val inputMode = LocalInputModeManager.current
+  var shoulderTab by remember { mutableStateOf<SettingsCategory?>(null) }
+  LaunchedEffect(shoulderTab, showBasics, searching) {
+    val tab = shoulderTab ?: return@LaunchedEffect
+    if (!showBasics && !searching) {
+      withFrameNanos { }
+      tabFocus.getValue(tab).requestFocus()
+      shoulderTab = null
+    }
+  }
   val keyboard = LocalSoftwareKeyboardController.current
   val focus = LocalFocusManager.current
   fun closeSearch() { searching = false; keyboard?.hide(); focus.clearFocus() }
@@ -108,7 +122,16 @@ fun SettingsLayout(
   val back = { if (searching) closeSearch() else onBack() }
   BackHandler(enabled = searching) { back() }
 
-  SubScreen(title, back, subtitle, snackbar, actions = {
+  SubScreen(title, back, subtitle, snackbar, modifier = Modifier.onShoulderPress { direction ->
+    inputMode.requestInputMode(InputMode.Keyboard)
+    val index = if (showBasics) {
+      if (direction > 0) 0 else categories.lastIndex
+    } else (categories.indexOf(category) + direction).coerceIn(categories.indices)
+    val next = categories[index]
+    onShowBasics?.invoke(false)
+    select(next)
+    shoulderTab = next
+  }, actions = {
     actions()
     IconButton(onClick = ::toggleSearch) {
       Icon(if (searching) Icons.Default.Close else Icons.Default.Search,
@@ -117,11 +140,6 @@ fun SettingsLayout(
   }) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).imePadding().onPreviewKeyEvent { event ->
       if (event.type != KeyEventType.KeyDown) false else when (event.nativeKeyEvent.keyCode) {
-        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> {
-          val direction = if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
-          onShowBasics?.invoke(false)
-          select(categories[(categories.indexOf(category) + direction + categories.size) % categories.size]); true
-        }
         KeyEvent.KEYCODE_BUTTON_Y -> { toggleSearch(); true }
         KeyEvent.KEYCODE_BUTTON_B -> { back(); true }
         else -> false
@@ -141,7 +159,8 @@ fun SettingsLayout(
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus() }),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus))
       if (!searching && !showBasics) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (tab in categories) FilterChip(category == tab, onClick = { select(tab) }, label = { Text(stringResource(tab.label)) })
+        for (tab in categories) FilterChip(category == tab, onClick = { select(tab) },
+          modifier = Modifier.focusRequester(tabFocus.getValue(tab)), label = { Text(stringResource(tab.label)) })
       }
       if (searching) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

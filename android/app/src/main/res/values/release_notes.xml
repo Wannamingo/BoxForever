@@ -55,4 +55,11 @@
     <item>Repeated Slang imports are deduplicated. Imported presets and trainers can be removed individually.</item>
     <item>Improved controller input and rendering in several games.</item>
   </string-array>
+  <string-array name="release_316_changes">
+    <item>The compact library bar is on by default. Search, refresh, theme, library filters and settings fit in one row.</item>
+    <item>Use L1 and R1 to move through toolbar actions, games or settings sections according to focus.</item>
+    <item>Connect BoxForever Host through Tailscale to play XISO games shared from a PC. Net folder also lists SMB games. All shows games on the device.</item>
+    <item>Assign simultaneous Xbox inputs to a touch macro button or a physical controller binding.</item>
+    <item>Delete every imported Slang preset in one step. Shader reset buttons now stay below their slider.</item>
+  </string-array>
 </resources>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="library_filter_current">Filtro de la biblioteca: %1$s</string>
   <string name="library_filter_network">Carpeta de red</string>
   <string name="network_folder_no_games">Las carpetas de red conectadas no contienen juegos XISO compatibles.</string>
   <string name="network_folders_unavailable">Las carpetas de red conectadas no están disponibles.</string>

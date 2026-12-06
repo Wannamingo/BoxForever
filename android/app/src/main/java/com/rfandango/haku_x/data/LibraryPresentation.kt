@@ -38,7 +38,7 @@ class LibraryPresentation(private val context: Context) {
     get() = prefs.getInt(CAROUSEL_COVER_SIZE, 1).coerceIn(0, 2)
     set(value) { prefs.edit { putInt(CAROUSEL_COVER_SIZE, value.coerceIn(0, 2)) } }
   internal var compactLibraryBar: Boolean
-    get() = prefs.getBoolean(COMPACT_LIBRARY_BAR, false)
+    get() = prefs.getBoolean(COMPACT_LIBRARY_BAR, true)
     set(value) { prefs.edit { putBoolean(COMPACT_LIBRARY_BAR, value) } }
   internal var libraryHaptics: Boolean
     get() = prefs.getBoolean(LIBRARY_HAPTICS, true)

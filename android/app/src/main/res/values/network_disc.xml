@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="library_filter_current">Library filter: %1$s</string>
   <string name="library_filter_network">Net folder</string>
   <string name="network_folder_no_games">The connected network folders have no supported XISO games.</string>
   <string name="network_folders_unavailable">The connected network folders are unavailable.</string>
