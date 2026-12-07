@@ -20,7 +20,7 @@
   <string name="exp_thermal">Предупреждение о температуре</string><string name="exp_soc_limit">Порог предупреждения CPU / SoC</string><string name="exp_battery_limit">Порог предупреждения батареи</string>
   <string name="exp_thermal_desc">Предупреждать при выбранной температуре. Датчики CPU/SoC и батареи учитываются отдельно. Системные частоты не меняются.</string>
   <string name="exp_thermal_toast">Достигнут порог температуры: %1$s. Можно снизить масштаб разрешения или лимит FPS.</string>
-  <string name="exp_hotkeys">Сочетания кнопок геймпада</string><string name="exp_hotkeys_desc">Удерживайте Select и нажмите назначенную кнопку. У каждого сочетания одно действие. Быстрый и автоматический слоты отделены от ручных.</string>
+  <string name="exp_hotkeys">Сочетания кнопок геймпада</string><string name="exp_hotkeys_desc">Назначьте одну кнопку или сочетание с Select. Быстрый и автоматический слоты отдельны от ручных.</string>
   <string name="exp_unassigned">Не назначено</string><string name="exp_key_menu">Меню паузы</string><string name="exp_key_screenshot">Снимок экрана</string>
   <string name="exp_key_save">Быстрое сохранение</string><string name="exp_key_load">Быстрая загрузка</string>
   <string name="exp_auto_slot">Автосохранение</string><string name="exp_quick_slot">Быстрое сохранение</string><string name="exp_quick_empty">Для этой игры ещё нет быстрого сохранения.</string>

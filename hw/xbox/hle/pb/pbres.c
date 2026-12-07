@@ -238,11 +238,11 @@ static bool yuv_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d)
 
 /* What header words h5 describe, when it is a kind of texture the back end
  * defines (else logged, the first few). */
-bool hle_draw_tex_desc(const uint32_t h5[5], HleResDesc *dp, HleResInfo *rip)
+bool hle_draw_tex_desc(const uint32_t h5[5], uint32_t pitch, HleResDesc *dp, HleResInfo *rip)
 {
     HleResDesc d;
     HleResInfo ri;
-    if (!hle_res_from_header(h5[0], h5[3], h5[4], &d) || !hle_res_info(&d, &ri)) {
+    if (!hle_res_texture_view(h5[0], h5[3], h5[4], pitch, &d, &ri)) {
         static unsigned s_logged;
         if (s_logged++ < 8) {
             hle_log("hakuX-hle-front", "texture header not understood: %08x %08x %08x %08x "
@@ -463,7 +463,12 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
         for (uint32_t l = 0; l < levels; l++) {
             uint32_t w = MAX(d.w >> l, 1u), h = MAX(d.h >> l, 1u), row, pitch;
             uint32_t dd = MAX(depth >> l, 1u), n = level_bytes(ofi, w, h, &row) * dd;
-            const uint8_t *s = src + hle_res_subresource(&d, f, l, &pitch);
+            const uint8_t *s = src;
+            if (fi->flags & HLE_FI_LIN) {
+                pitch = ri.pitch;
+            } else {
+                s += hle_res_subresource(&d, f, l, &pitch);
+            }
             /* a bordered level (hle_res_level): the image inside the border;
              * a cube's border holds its neighbours' texels, which the host's
              * seamless cube filtering takes from them itself */

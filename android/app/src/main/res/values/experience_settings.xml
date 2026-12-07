@@ -20,7 +20,7 @@
   <string name="exp_thermal">Temperature warning</string><string name="exp_soc_limit">CPU / SoC warning threshold</string><string name="exp_battery_limit">Battery warning threshold</string>
   <string name="exp_thermal_desc">Warns at your chosen thresholds. CPU/SoC and battery sensors are separate. Does not change system clocks.</string>
   <string name="exp_thermal_toast">Temperature threshold reached: %1$s. Consider a lower render scale or FPS limit.</string>
-  <string name="exp_hotkeys">Controller shortcuts</string><string name="exp_hotkeys_desc">Hold Select, then press the assigned button. Each combination has one action. Quick and automatic slots are separate from manual slots.</string>
+  <string name="exp_hotkeys">Controller shortcuts</string><string name="exp_hotkeys_desc">Assign a single button or choose a combination with Select. Quick and automatic slots are separate from manual slots.</string>
   <string name="exp_unassigned">Not assigned</string><string name="exp_key_menu">Pause menu</string><string name="exp_key_screenshot">Screenshot</string>
   <string name="exp_key_save">Quick save</string><string name="exp_key_load">Quick load</string>
   <string name="exp_auto_slot">Automatic state</string><string name="exp_quick_slot">Quick state</string><string name="exp_quick_empty">No quick state has been saved for this game.</string>

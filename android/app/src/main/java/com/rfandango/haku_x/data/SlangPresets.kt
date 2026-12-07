@@ -43,6 +43,11 @@ internal class SlangPresets(private val root: File) {
     return presetsIn(pack).firstOrNull { it.id == id }
   }
 
+  fun select(store: ExperienceStore, game: String?, id: String?) = locked {
+    check(!isImported(id) || find(id) != null) { "The shader preset is no longer installed" }
+    store.setSlangPreset(game, id)
+  }
+
   fun importZip(input: InputStream): ImportResult = install { copy ->
     ZipInputStream(input.buffered()).use { zip ->
       while (true) {
@@ -57,6 +62,11 @@ internal class SlangPresets(private val root: File) {
   }
 
   fun importFolder(context: Context, uri: Uri, childName: String? = null): ImportResult {
+    if (childName == null) {
+      GameDocuments.grantedParent(context, uri)?.let { (parent, name) ->
+        return importFolder(context, parent, name)
+      }
+    }
     val children = mutableMapOf<Uri, List<GameDocuments.Doc>>()
     fun list(folder: Uri) = children.getOrPut(folder) { GameDocuments.children(context, folder) }
     fun copyDocument(copy: PackCopy, file: Uri, path: String) {
@@ -328,6 +338,8 @@ internal class SlangPresets(private val root: File) {
 
     fun validId(id: String): Boolean = '/' in id && packId.matches(id.substringBefore('/')) &&
       safePath(id.substringAfter('/')) && id.endsWith(".slangp", true)
+
+    fun isImported(id: String?): Boolean = id != null && validId(id)
 
     internal fun safePath(path: String): Boolean = path.length in 1..512 &&
       path.split('/').let { parts -> parts.size <= 32 && parts.all { segment ->

@@ -9,9 +9,11 @@
   <string name="game_patch_optional_checksum">SHA-1 o SHA-256 original (opcional)</string>
   <string name="game_patch_unsupported">Elige un parche IPS, BPS o xdelta.</string>
   <string name="game_patch_apply">Instalar</string>
-  <string name="pause_reorder">Cambiar orden</string>
-  <string name="pause_reorder_help">Mantén pulsada una fila y arrástrala. Con el mando, pulsa A, usa la cruceta y vuelve a pulsar A.</string>
+  <string name="pause_reorder">Personalizar menú de pausa</string>
+  <string name="pause_reorder_help">Marca las opciones que quieras mostrar. Mantén pulsada una fila para arrastrarla o usa A y la cruceta.</string>
   <string name="pause_reorder_done">Listo</string>
-  <string name="pause_reorder_reset">Restablecer orden</string>
+  <string name="pause_reorder_reset">Restablecer menú</string>
+  <string name="pause_reorder_show">Mostrar %1$s</string>
   <string name="pause_reorder_picked">%1$s, seleccionado para mover</string>
+  <string name="pause_hud_toggle">HUD de una línea</string>
 </resources>

@@ -1,7 +1,10 @@
 package com.rfandango.haku_x.data
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.sync.Mutex
@@ -15,6 +18,7 @@ import java.util.Locale
 /** xdb identifies original Xbox media by the publisher bytes and title number. */
 internal object LibraryArtwork {
   private const val CATALOG = "https://raw.githubusercontent.com/xemu-project/xdb/d83d221eb2eea51a6d1d8b60cccff70f1056e6a4/titles"
+  private const val CACHE_DIRECTORY = "cover-art-v1"
   private const val MAX_DOWNLOAD = 4 * 1024 * 1024
   private const val THUMBNAIL_SIZE = 512
   private const val CACHE_COUNT = 192
@@ -31,9 +35,11 @@ internal object LibraryArtwork {
     return String.format(Locale.ROOT, "%c%c/%03d", first, second, titleId and 0xffffL)
   }
 
-  // The pinned catalog has artwork for the PAL edition of Dead or Alive 3.
+  // Use artwork from a regional edition when the catalog lacks the original title ID.
   internal fun artworkTitleId(titleId: Long): Long = when (titleId) {
-    0x54430001L -> 0x4d53002dL
+    0x54430001L -> 0x4d53002dL // Dead or Alive 3
+    0x5655001aL -> 0x564e0006L // Baldur's Gate: Dark Alliance
+    0x4541002eL -> 0x4541002aL // Freedom Fighters
     else -> titleId
   }
 
@@ -57,7 +63,7 @@ internal object LibraryArtwork {
     return withContext(worker) {
       cacheLocks[titleId.hashCode() and (cacheLocks.size - 1)].withLock {
         runCatching {
-          val directory = File(cacheRoot, "cover-art-v1").apply { mkdirs() }
+          val directory = File(cacheRoot, CACHE_DIRECTORY).apply { mkdirs() }
           val id = titleId.toString(16)
           val cached = File(directory, "$id.jpg")
           if (!force && cached.isFile) {
@@ -100,6 +106,34 @@ internal object LibraryArtwork {
           null
         }.getOrNull()
       }
+    }
+  }
+
+  /** Copies downloaded JPEGs into a fresh user-selected folder. Returns the number copied. */
+  fun export(context: Context, tree: Uri, folderName: String): Int {
+    val covers = File(context.cacheDir, CACHE_DIRECTORY).listFiles { file ->
+      file.isFile && file.extension == "jpg"
+    }.orEmpty()
+    if (covers.isEmpty()) return 0
+    val root = requireNotNull(DocumentFile.fromTreeUri(context, tree))
+    val target = checkNotNull(root.createDirectory(folderName))
+    var copied = 0
+    try {
+      for (cover in covers.sortedBy(File::getName)) {
+        // The cache can evict a cover while the export is running.
+        val input = runCatching { cover.inputStream() }.getOrNull() ?: continue
+        input.use {
+          val document = checkNotNull(target.createFile("image/jpeg", cover.nameWithoutExtension))
+          checkNotNull(context.contentResolver.openOutputStream(document.uri)).use { output -> input.copyTo(output) }
+          copied++
+        }
+      }
+      return copied
+    } catch (e: Exception) {
+      runCatching { target.delete() }
+      throw e
+    } finally {
+      if (copied == 0) runCatching { target.delete() }
     }
   }
 

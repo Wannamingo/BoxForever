@@ -64,4 +64,12 @@
     <item>Pause and choose Game speed for 1×, 1.5× or 2×. Fast-forward can also use a single controller button.</item>
     <item>The FPS limit now caps displayed frames without pacing the game. Fixed the white sky in the opening of Spider-Man 2.</item>
   </string-array>
+  <string-array name="release_317_changes">
+    <item>In the touch layout editor, choose buttons to hold with one tap and release with another.</item>
+    <item>Fixed the left-heavy sound in Need for Speed: Carbon and startup stalls in Republic Commando.</item>
+    <item>Prince of Persia: Warrior Within and The Two Thrones now start in the tested Akella editions. Fixed rendering in Legacy of Kain: Defiance.</item>
+    <item>Switch library groups directly with L1 and R1. Export cached covers and download more covers from other regions.</item>
+    <item>Choose which actions appear in the pause menu and put the HUD toggle in quick settings. Assign supported shortcuts to a single controller button.</item>
+    <item>Fixed a library crash during scanning and improved Slang preset imports and retries.</item>
+  </string-array>
 </resources>

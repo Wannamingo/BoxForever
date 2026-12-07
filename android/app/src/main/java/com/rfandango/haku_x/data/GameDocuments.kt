@@ -32,6 +32,20 @@ object GameDocuments {
   internal fun documentWithinTree(id: String, root: String): Boolean =
     id == root || id.startsWith(if (root.endsWith(':')) root else "$root/")
 
+  /** The parent of a picked folder, only when an existing storage grant covers it. */
+  internal fun grantedParent(context: Context, uri: Uri): Pair<Uri, String>? {
+    if (uri.authority != EXTERNAL_STORAGE || !DocumentsContract.isTreeUri(uri)) return null
+    val id = DocumentsContract.getTreeDocumentId(uri)
+    val separator = maxOf(id.lastIndexOf('/'), id.indexOf(':'))
+    if (separator < 0 || separator == id.lastIndex) return null
+    val parentId = if (id[separator] == ':') id.substring(0, separator + 1) else id.substring(0, separator)
+    val parentTree = context.contentResolver.persistedUriPermissions.firstOrNull {
+      it.isReadPermission && it.uri.authority == EXTERNAL_STORAGE && DocumentsContract.isTreeUri(it.uri) &&
+        documentWithinTree(parentId, DocumentsContract.getTreeDocumentId(it.uri))
+    }?.uri ?: return null
+    return DocumentsContract.buildDocumentUriUsingTree(parentTree, parentId) to id.substring(separator + 1)
+  }
+
   /** Frontends commonly pass an absolute SD path; reuse its existing SAF grant instead of requiring broad storage access. */
   fun fromPath(context: Context, path: String): Uri {
     val normalized = File(path).toPath().normalize().toString().replace('\\', '/')

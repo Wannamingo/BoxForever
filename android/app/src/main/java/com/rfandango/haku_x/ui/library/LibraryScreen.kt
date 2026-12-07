@@ -2,6 +2,7 @@ package com.rfandango.haku_x.ui.library
 
 import android.content.res.Configuration
 import android.net.Uri
+import android.view.KeyEvent
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,11 +71,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -125,11 +128,11 @@ import com.rfandango.haku_x.data.LibraryView
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.Updates
 import com.rfandango.haku_x.data.XisoConverter
+import com.rfandango.haku_x.input.InputCapture
 import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.ProgressBlock
 import com.rfandango.haku_x.ui.common.fractionOf
 import com.rfandango.haku_x.ui.common.rememberFocusOnShow
-import com.rfandango.haku_x.ui.common.onShoulderPress
 import com.rfandango.haku_x.ui.theme.AppTheme
 import com.rfandango.haku_x.ui.update.UpdateDialog
 
@@ -246,21 +249,41 @@ fun LibraryScreen(
     LibraryAction.entries.associateWith { if (it == LibraryAction.SETTINGS) settingsFocus else FocusRequester() }
   }
   val inputMode = LocalInputModeManager.current
-  val toolbarOrder = if (compactBar) LibraryAction.entries.filter { it != LibraryAction.UPDATE } else buildList {
-    add(LibraryAction.OPTIONS)
-    add(LibraryAction.DASHBOARD)
-    add(LibraryAction.SEARCH)
-    if (update != null) add(LibraryAction.UPDATE)
-    add(LibraryAction.REFRESH)
-    add(LibraryAction.SETTINGS)
+  val filterPages = buildList {
+    add(LibraryFilter.ALL to null)
+    add(LibraryFilter.RECENT to null)
+    add(LibraryFilter.FAVORITES to null)
+    organization.collections.forEach { add(LibraryFilter.COLLECTION to it.id) }
+    add(LibraryFilter.NETWORK to null)
+  }
+  fun changeFilterPage(step: Int) {
+    val index = filterPages.indexOf(activeFilter to collection?.id).coerceAtLeast(0)
+    val (next, group) = filterPages[(index + step).mod(filterPages.size)]
+    // Keep a focused control when the previous page had games and the next page is empty.
+    inputMode.requestInputMode(InputMode.Keyboard)
+    toolbarFocus.getValue(LibraryAction.FILTER).requestFocus()
+    selectFilter(next, group)
+  }
+  // Launcher dispatch works even before Compose focuses the first library control.
+  val handleShoulders by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
+    val step = when (event.keyCode) {
+      KeyEvent.KEYCODE_BUTTON_L1 -> -1
+      KeyEvent.KEYCODE_BUTTON_R1 -> 1
+      else -> 0
+    }
+    if (step == 0 || libraryMenu || filterMenu || themeMenu) false
+    else {
+      if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) changeFilterPage(step)
+      true
+    }
+  }
+  DisposableEffect(Unit) {
+    val handler: (android.view.InputEvent) -> Boolean = { it is KeyEvent && handleShoulders(it) }
+    InputCapture.listener = handler
+    onDispose { if (InputCapture.listener === handler) InputCapture.listener = null }
   }
   fun toolbarTarget(action: LibraryAction, activate: (() -> Unit)? = null): Modifier =
-    Modifier.focusRequester(toolbarFocus.getValue(action)).onShoulderPress { step ->
-      toolbarOrder.getOrNull(toolbarOrder.indexOf(action) + step)?.let {
-        inputMode.requestInputMode(InputMode.Keyboard)
-        toolbarFocus.getValue(it).requestFocus()
-      }
-    }.onPreviewKeyEvent { event ->
+    Modifier.focusRequester(toolbarFocus.getValue(action)).onPreviewKeyEvent { event ->
       if (event.key != Key.ButtonA || activate == null) false
       else {
         if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) activate()
@@ -489,7 +512,8 @@ fun LibraryScreen(
           .padding(start = 16.dp, end = 16.dp, top = if (shortLandscape) 0.dp else 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        FilterChip(selected = activeFilter == LibraryFilter.ALL, onClick = { selectFilter(LibraryFilter.ALL) },
+        FilterChip(modifier = Modifier.focusRequester(toolbarFocus.getValue(LibraryAction.FILTER)),
+          selected = activeFilter == LibraryFilter.ALL, onClick = { selectFilter(LibraryFilter.ALL) },
           label = { Text(stringResource(R.string.ui_library_filter_all)) })
         FilterChip(selected = recentOnly, onClick = { selectFilter(LibraryFilter.RECENT) },
           label = { Text(stringResource(R.string.ui_library_filter_recent)) })
@@ -502,13 +526,16 @@ fun LibraryScreen(
         FilterChip(selected = activeFilter == LibraryFilter.NETWORK, onClick = { selectFilter(LibraryFilter.NETWORK) },
           label = { Text(stringResource(R.string.library_filter_network)) })
       }
-      if (state.loading) {
+      val scan = state
+      if (scan.loading) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-          Text(if (state.toRead > 0) stringResource(R.string.library_loading_discs, state.read, state.toRead)
+          Text(if (scan.toRead > 0) stringResource(R.string.library_loading_discs, scan.read, scan.toRead)
             else stringResource(R.string.library_loading_games), style = MaterialTheme.typography.bodySmall)
-          if (state.toRead > 0) androidx.compose.material3.LinearProgressIndicator(
-            progress = { state.read.toFloat() / state.toRead }, modifier = Modifier.fillMaxWidth())
-          else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+          if (scan.toRead > 0) {
+            // The progress lambda also runs outside composition, including as a new scan starts.
+            val fraction = (scan.read.toFloat() / scan.toRead).coerceIn(0f, 1f)
+            androidx.compose.material3.LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+          } else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
         }
       }
       PullToRefreshBox(
@@ -660,14 +687,6 @@ private fun GameList(
   val colors = MaterialTheme.colorScheme
   val shape = remember { RoundedCornerShape(12.dp) }
   val covers = libraryView == LibraryView.COVERS
-  var focusedGame by remember { mutableStateOf<Uri?>(null) }
-  var shoulderTarget by remember { mutableStateOf<Uri?>(null) }
-  val shoulderIndex = games.indexOfFirst { it.uri == shoulderTarget }
-  LaunchedEffect(shoulderTarget, shoulderIndex) {
-    if (shoulderIndex >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.index == shoulderIndex }) {
-      gridState.scrollToItem(shoulderIndex)
-    }
-  }
   if (libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE) {
     key(libraryView, recentOnly) {
       GameBoxCarousel(games, info, icons, unavailable, presentation, coverRevision, query, recentOnly,
@@ -680,10 +699,7 @@ private fun GameList(
   } else LazyVerticalGrid(
     columns = if (covers) GridCells.Adaptive(listOf(112, 144, 184)[coverSize].dp) else GridCells.Fixed(if (landscape) 2 else 1),
     state = gridState,
-    modifier = Modifier.fillMaxSize().onShoulderPress { step ->
-      val current = games.indexOfFirst { it.uri == (shoulderTarget ?: focusedGame) }
-      if (current >= 0) games.getOrNull(current + step)?.let { shoulderTarget = it.uri }
-    },
+    modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -692,13 +708,6 @@ private fun GameList(
       val disc = info[game.uri]
       var focused by remember { mutableStateOf(false) }
       val returnFocus = rememberLibraryReturnFocus(returningGame == game.uri.toString())
-      val shoulderDestination = shoulderTarget == game.uri
-      LaunchedEffect(shoulderDestination) {
-        if (shoulderDestination) {
-          androidx.compose.runtime.withFrameNanos { }
-          if (returnFocus.requestFocus() && shoulderTarget == game.uri) shoulderTarget = null
-        }
-      }
       Column(
         Modifier
           .focusRequester(returnFocus)
@@ -706,10 +715,7 @@ private fun GameList(
           .clip(shape)
           .background(colors.surface)
           .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
-          .onFocusChanged {
-            focused = it.isFocused
-            if (it.isFocused) focusedGame = game.uri
-          }
+          .onFocusChanged { focused = it.isFocused }
           .then(if (covers) Modifier.semantics { contentDescription = game.title } else Modifier)
           // A controller's Y or Select (sent as Menu) opens the game details.
           .onKeyEvent { e ->

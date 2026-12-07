@@ -6,20 +6,39 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.1.5](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.5/BoxForever-3.1.5-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.5) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.1.7](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.7/BoxForever-3.1.7-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.7) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-[Official BoxForever website](https://wannamingo.github.io/BoxForever/)
+[Official BoxForever website](https://wannamingo.github.io/BoxForever/) · [Play over the internet](https://wannamingo.github.io/BoxForever/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.7/BoxForever-Host-Windows.exe)
 
 ## Support BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.1.5
+## What's new in BoxForever 3.1.7
+
+- Tap selected touch buttons to hold them and again to release them. A macro can latch LT and RT together.
+- Fixed NFS Carbon audio, Republic Commando startup, and Legacy of Kain: Defiance rendering. Both tested Akella editions of Prince of Persia now start.
+- L1/R1 switch library groups. Export cached covers, customize pause actions, and add the HUD toggle to Quick settings.
+
+[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.7#english)
+
+## Features introduced in BoxForever 3.1.6
+
+- The compact library bar is on by default. Search fills the available space. L1/R1 move toolbar focus, step through games and switch settings sections.
+- BoxForever Host streams XISO games from your home PC through Tailscale. Find Host and SMB games under Net folder.
+- Use touch and physical controller macros for simultaneous Xbox inputs such as X+Y. Choose 1×, 1.5× or 2× from the pause menu.
+- The FPS limit applies to displayed frames independently of game timing. Fixed the white sky in the opening of Spider-Man 2.
+- Remove all imported Slang presets in one action. Fixed overlapping shader settings rows.
+
+[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.6#english)
+
+## Features introduced in BoxForever 3.1.5
 
 - Rewind to a checkpoint or hold an assigned gamepad button to fast-forward at 1.5× or 2×.
 - OutRun 2006 race speed now follows fast-forward. Checkpoint recording preserves audio playback, and a stock Vulkan workaround reduces texture flicker on RG476H.
 - The library adds larger carousel covers, a compact toolbar, cover download retry and optional haptics.
 - Repeated Slang imports are deduplicated. Imported shaders and trainers can be removed individually.
+- Pause with the on-screen button or your gamepad. Swipe to aim in the Shooter profile.
 
 [Full 3.1.5 release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.5#english)
 
@@ -66,7 +85,7 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 ## Installation
 
-1. Download the signed APK. Version 3.1.5 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
+1. Download the signed APK. Version 3.1.7 uses package `io.github.wannamingo.boxforever`, so Android installs it separately from the public 2.0.0 release. Keep the previous installation until you have transferred and checked the game data you need. Upgrading a build with the same package ID retains app data.
 2. Open the library and select the folder containing your ISO, XISO, CCI, CHD or CSO images. You can also launch games from folders containing `default.xbe`.
 3. Choose a global driver in Settings or set a driver for an individual game in its settings. Options include System Vulkan, MaliSX2 0.6.1, Unified 0.5.1, experimental Unified 0.5.15, and ZIP import.
 
@@ -80,7 +99,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.1.5 source is available under the `boxforever-v3.1.5` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.5/android/README.md)
+The 3.1.7 source is available under the `boxforever-v3.1.7` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.7/android/README.md)
 
 ## License and credits
 

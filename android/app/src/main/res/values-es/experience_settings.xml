@@ -40,7 +40,7 @@
   <string name="exp_thermal_desc">Avisar a los umbrales elegidos. Los sensores de CPU/SoC y de batería están separados. No cambia los relojes del sistema.</string>
   <string name="exp_thermal_toast">Umbral de temperatura alcanzado: %1$s. Considere una escala de renderización inferior o límite FPS.</string>
   <string name="exp_hotkeys">Accesos rápidos del controlador</string>
-  <string name="exp_hotkeys_desc">Mantenga pulsado el botón Seleccionar y pulse el botón asignado. Cada combinación tiene una acción. Las ranuras rápidas y automáticas están separadas de las ranuras manuales.</string>
+  <string name="exp_hotkeys_desc">Asigna un solo botón o elige una combinación con Select. Las ranuras rápidas y automáticas están separadas de las manuales.</string>
   <string name="exp_unassigned">No asignado</string>
   <string name="exp_key_menu">Menú de pausa</string>
   <string name="exp_key_screenshot">Captura de pantalla</string>

@@ -129,7 +129,7 @@ typedef struct PbObj {
  * defined again when its memory was written (checked once a frame) or its
  * palette changed. */
 typedef struct PbTex {
-    uint32_t key[4];                    /* offset, format, size, palette; id 0: free */
+    uint32_t key[4];                    /* offset, format, size, palette or pitch; id 0: free */
     uint32_t id;
     uint32_t pa, bytes;                 /* the memory its texels came from */
     uint32_t pal_hash;
@@ -1526,6 +1526,19 @@ static PbObj *frame_after(const PbObj *bound)
  * on screen, black, for every frame. */
 static void swap(void)
 {
+    if (g_hle.title.xbe.title_id == 0x4c410013u) { /* Republic Commando */
+        /* During startup this title can queue thousands of flips per second.
+         * Their timeline values delay retirement of later upload allocations.
+         * Keep the GPU queue within the pending flip capacity. Wait for actual
+         * GPU progress so the display FPS limit remains independent. */
+        const uint64_t queued = hle_fe_last_value();
+        const uint64_t completed = hle_tl_completed();
+        const uint64_t capacity = ARRAY_SIZE(g_pd.pend);
+        if (queued > completed && queued - completed >= capacity) {
+            hle_fe_commit();
+            hle_tl_wait(queued - capacity + 1);
+        }
+    }
     sync_rt();
     if (!g_pd.rt) {
         return;
@@ -2828,8 +2841,9 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
     uint32_t code = HLE_FMT_CODE(fmt), size = 0, pa = off & 0x0FFFFFFFu;
     const HleFmtInfo *fi = hle_fmt_info(code);
     *lin = fi && (fi->flags & HLE_FI_LIN);
+    const uint32_t pitch = *lin ? R(NV097_SET_TEXTURE_CONTROL1 + b) >> 16 : 0;
     if (*lin) {
-        uint32_t rect = R(NV097_SET_TEXTURE_IMAGE_RECT + b), pitch = R(NV097_SET_TEXTURE_CONTROL1 + b) >> 16;
+        uint32_t rect = R(NV097_SET_TEXTURE_IMAGE_RECT + b);
         size = (MAX(rect >> 16, 1u) - 1) | (MAX(rect & 0xFFFF, 1u) - 1) << HLE_SIZE_HEIGHT_SHIFT |
                (MAX(pitch, 64u) / 64 - 1) << HLE_SIZE_PITCH_SHIFT;
         static const uint8_t k_halves[4] = { HLE_ZREAD_HALVES, 0, 0, 0 };
@@ -2871,7 +2885,7 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
      * into it as colour, the picture was the clear colour (teal). */
     const bool dxt = fi && (fi->flags & HLE_FI_DXT);
     const uint32_t rect = *lin ? R(NV097_SET_TEXTURE_IMAGE_RECT + b) : 0;
-    const HleTexView view = { *lin ? R(NV097_SET_TEXTURE_CONTROL1 + b) >> 16 : 0,
+    const HleTexView view = { pitch,
                               rect >> 16, rect & 0xFFFF, fi ? fi->bpp : 0 };
     PbObj *best = NULL;
     HleTexView best_view = { 0 };
@@ -2933,7 +2947,7 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
         return best->id;
     }
     uint32_t pal_reg = code == HLE_XFMT_P8 ? R(NV097_SET_TEXTURE_PALETTE + b) : 0;
-    uint32_t key[4] = { off, fmt, size, pal_reg };
+    uint32_t key[4] = { off, fmt, size, *lin ? pitch : pal_reg };
     uint32_t h = hash32(key, sizeof(key)) % TEX_SLOTS;
     PbTex *t = &g_pd.tex[h];
     while (t->id && memcmp(t->key, key, sizeof(key))) {
@@ -2999,7 +3013,7 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
         const uint32_t h5[5] = { HLE_COMMON_TYPE_TEXTURE | 1, off, 0, fmt, size };
         HleResDesc desc;
         HleResInfo info;
-        t->ok = hle_draw_tex_desc(h5, &desc, &info) && info.bytes && hle_pa_ptr(pa, info.bytes);
+        t->ok = hle_draw_tex_desc(h5, pitch, &desc, &info) && info.bytes && hle_pa_ptr(pa, info.bytes);
         t->pa = pa;
         t->bytes = t->ok ? info.bytes : 0;
         t->pal_hash = pal_hash;

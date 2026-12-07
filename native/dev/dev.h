@@ -35,6 +35,7 @@ void nc_dev_misc_init(void);
 /* The MCPX APU (0xFE800000, IRQ 5) over guest RAM (native/dev/apu). */
 struct NcVm;
 void nc_dev_apu_init(struct NcVm *vm);
+void nc_dev_apu_title_loaded(uint32_t title_id);
 /* A CPU thread waits for the GP DSP to take a DirectSound command (the word
  * at host address word to clear): the APU runs its frames to completion
  * meanwhile; returns when the word clears or after about a millisecond. */

@@ -47,7 +47,6 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.LibraryPresentation
-import com.rfandango.haku_x.ui.common.onShoulderPress
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -109,11 +108,7 @@ internal fun GameBoxCarousel(
       colors.surfaceContainerHigh, colors.surfaceContainerLowest, colors.surfaceContainer,
     )))
   } else Modifier
-  Column(Modifier.fillMaxSize().then(shelfBackground).onShoulderPress { step ->
-    val current = Math.floorMod(pageAnchor, feed.size)
-    if (current + step in feed.indices) moveBy(step)
-    returnFocus.requestFocus()
-  }) {
+  Column(Modifier.fillMaxSize().then(shelfBackground)) {
     @Composable
     fun Arrow(step: Int) {
       val previous = step < 0

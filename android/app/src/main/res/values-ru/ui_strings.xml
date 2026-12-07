@@ -60,4 +60,9 @@
   <string name="ui_library_haptics_desc">Вибрация при долгом нажатии на игру для открытия её карточки.</string>
   <string name="ui_library_retry_cover">Повторить загрузку обложки</string>
   <string name="ui_library_retry_cover_failed">Не удалось загрузить обложку из каталога.</string>
+  <string name="library_cover_export">Экспорт загруженных обложек</string>
+  <string name="library_cover_export_desc">Скопировать обложки из кэша в папку, доступную в «Файлах».</string>
+  <string name="library_cover_export_done">Папка %1$s, обложек %2$d</string>
+  <string name="library_cover_export_empty">В кэше нет загруженных обложек.</string>
+  <string name="library_cover_export_failed">Не удалось завершить экспорт обложек.</string>
 </resources>

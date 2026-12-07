@@ -36,6 +36,7 @@ import com.rfandango.haku_x.NativeCoreActivity
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.ReplayBuffer
 import com.rfandango.haku_x.data.AppPrefs
+import com.rfandango.haku_x.data.LibraryArtwork
 import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.data.Logs
 import com.rfandango.haku_x.data.PreviousVersion
@@ -171,6 +172,17 @@ fun SettingsScreen(
       }
     }
   }
+  val pickCoversFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+    if (uri != null) scope.launch {
+      val name = "BoxForever-covers-" + System.currentTimeMillis()
+      val count = withContext(Dispatchers.IO) { runCatching { LibraryArtwork.export(context, uri, name) }.getOrNull() }
+      snackbar.notify(scope, when (count) {
+        null -> context.getString(R.string.library_cover_export_failed)
+        0 -> context.getString(R.string.library_cover_export_empty)
+        else -> context.getString(R.string.library_cover_export_done, name, count)
+      })
+    }
+  }
   fun selectBasics(value: Boolean) {
     prefs.showBasicSettings = value
     showBasics = value
@@ -287,6 +299,13 @@ fun SettingsScreen(
           summary = stringResource(R.string.ui_library_haptics_desc),
           checked = libraryHaptics,
           onChange = { libraryHaptics = it; libraryUi.libraryHaptics = it },
+        )
+      }
+      SettingsTarget(R.string.library_cover_export) {
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.library_cover_export)) },
+          supportingContent = { Text(stringResource(R.string.library_cover_export_desc)) },
+          modifier = Modifier.clickable { pickCoversFolder.launch(null) },
         )
       }
       for (f in folders) {

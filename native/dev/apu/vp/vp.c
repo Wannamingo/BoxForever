@@ -21,6 +21,7 @@
 
 #include "native/dev/apu/apu_int.h"
 #include "adpcm.h"
+#include "center_mix.h"
 #include "mix_inline.h"
 #include "native/core/mmio.h"   /* nc_mmio_retry */
 
@@ -2051,13 +2052,29 @@ static void voice_process(MCPXAPUState *d, uint8_t *c,
             mp_bin = peek_ahead_multipass_bin(d, c, v, &mp_dst_voice);
         }
 
+        const bool fold_center = stereo && v >= MCPX_HW_MAX_3D_VOICES &&
+                                 apu_ld(&g_apu_config.fold_center_pair);
+        float gains[8] = {0};
         float g = 0.0f;
         for (int b = 0; b < 8; b++) {
             if (bin[b] == mp_bin) {
                 continue;
             }
             float hr = 1 << d->vp.submix_headroom[bin[b]];
-            g = fmax(g, attenuate(vol[b]) / hr);
+            const float route_gain = attenuate(vol[b]) / hr;
+            g = fmaxf(g, route_gain);
+            if (fold_center) {
+                gains[b] = route_gain;
+            }
+        }
+        float center_gain[2];
+        if (fold_center && vp_center_pair_gains(bin, gains, center_gain)) {
+            for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++) {
+                const float centered = vp_fold_center_sample(samples[i], center_gain) * ea_value;
+                sample_buf[i][0] += centered;
+                sample_buf[i][1] += centered;
+            }
+            return;
         }
         g *= ea_value;
         for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++) {

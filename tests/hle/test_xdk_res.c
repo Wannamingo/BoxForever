@@ -104,6 +104,23 @@ static void test_linear_custom_pitch(void)
     HT_EQ_U32(ri.size, 0);
 }
 
+static void test_sampled_texture_exact_pitch(void)
+{
+    const uint32_t common = HLE_COMMON_TYPE_TEXTURE | 1;
+    const uint32_t format = 0x00011229;
+    const uint32_t size = 0x270a928b;
+    HleResDesc d;
+    HleResInfo ri;
+    HT_CHECK(hle_res_texture_view(common, format, size, 2608, &d, &ri));
+    HT_EQ_U32(d.w, 652);
+    HT_EQ_U32(d.h, 170);
+    HT_EQ_U32(ri.pitch, 2608);
+    HT_EQ_U32(ri.bytes, 170 * 2608);
+    HT_CHECK(!hle_res_texture_view(common, format, size, 2560, &d, &ri));
+    HT_CHECK(!hle_res_info(&d, &ri));
+    HT_CHECK(!hle_res_texture_view(HLE_COMMON_TYPE_SURFACE | 1, format, size, 2608, &d, &ri));
+}
+
 static void test_cube_and_volume(void)
 {
     HleResDesc c = { .kind = HLE_RK_CUBE, .fmt = HLE_XFMT_A8R8G8B8,
@@ -193,6 +210,7 @@ int main(void)
     HT_RUN(test_dxt1_nonsquare);
     HT_RUN(test_linear_surface);
     HT_RUN(test_linear_custom_pitch);
+    HT_RUN(test_sampled_texture_exact_pitch);
     HT_RUN(test_cube_and_volume);
     HT_RUN(test_border_texture);
     HT_RUN(test_buffers_and_rejects);

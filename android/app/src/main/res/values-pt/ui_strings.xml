@@ -59,4 +59,9 @@
   <string name="ui_library_haptics_desc">Vibra ao manter um jogo pressionado para abrir os detalhes.</string>
   <string name="ui_library_retry_cover">Tentar baixar a capa novamente</string>
   <string name="ui_library_retry_cover_failed">Não foi possível baixar uma capa do catálogo.</string>
+  <string name="library_cover_export">Exportar capas baixadas</string>
+  <string name="library_cover_export_desc">Copie as capas do cache para uma pasta que pode ser aberta em Arquivos.</string>
+  <string name="library_cover_export_done">Foram salvas %2$d capas em %1$s</string>
+  <string name="library_cover_export_empty">Não há capas baixadas para exportar.</string>
+  <string name="library_cover_export_failed">Não foi possível concluir a exportação de capas.</string>
 </resources>

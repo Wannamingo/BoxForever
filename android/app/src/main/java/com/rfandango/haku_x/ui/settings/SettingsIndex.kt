@@ -12,6 +12,7 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.extra_gamma, SettingsCategory.DISPLAY, "gamma dark shadow гамма темно тени"),
   SettingsEntry(R.string.extra_sharpness, SettingsCategory.DISPLAY, "sgsr sharpness резкость четкость"),
   SettingsEntry(R.string.settings_games_folder_add, SettingsCategory.GAMES, "games folder iso xiso default.xbe папка игры образы"),
+  SettingsEntry(R.string.library_cover_export, SettingsCategory.GAMES, "artwork cache scraper covers"),
   SettingsEntry(R.string.library_launch_ask, SettingsCategory.GAMES,
     "launch prompt dialog new game continue load save запуск диалог окно новая игра продолжение загрузка inicio diálogo partida iniciar janela continuar"),
   SettingsEntry(R.string.ui_library_haptics, SettingsCategory.GAMES,

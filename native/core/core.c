@@ -205,6 +205,7 @@ bool nc_core_boot(NcCore *c, int disc_fd)
         nc_kernel_launch_page_restore(&c->kernel, page);
     }
     nc_kernel_title_fixups(&c->kernel, &c->xbe.info);
+    nc_dev_apu_title_loaded(c->xbe.info.title_id);
     c->kernel.race_clock_tsc = c->xbe.info.title_id == 0x53450088u; /* OutRun 2006 */
 
     NcCpuConfig cfg = {
@@ -247,7 +248,7 @@ bool nc_core_boot(NcCore *c, int disc_fd)
             nc_hle_set_fatal(NC_FATAL_STATE, why);
             return false;
         }
-        nc_kernel_loaded_fixups(&c->kernel);
+        nc_kernel_loaded_fixups(&c->kernel, c->xbe.info.title_id);
         nc_mods_after_load(&c->kernel, c->kernel.image_path);
         g_loaded = true;
     }

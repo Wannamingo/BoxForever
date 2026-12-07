@@ -26,7 +26,7 @@
   <string name="fast_forward_200">2× (200%)</string>
   <string name="fast_forward_hint">Segure o botão atribuído para acelerar. Na linha do tempo, ele avança um ponto.</string>
   <string name="fast_forward_capture">Pressionar um botão do controle</string>
-  <string name="fast_forward_capture_hint">Pressione e solte o botão extra que deseja usar para avançar rapidamente.</string>
+  <string name="fast_forward_capture_hint">Pressione e solte o botão do controle que deseja atribuir.</string>
   <string name="fast_forward_button_number">Botão %1$d</string>
   <string name="fast_forward_scan_code">Código de varredura %1$d</string>
   <string name="fast_forward_offline">O avanço rápido está disponível com a rede do Xbox desligada.</string>

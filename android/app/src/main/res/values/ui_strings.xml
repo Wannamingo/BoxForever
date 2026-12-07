@@ -60,4 +60,9 @@
   <string name="ui_library_haptics_desc">Vibrate when holding a game to open its details.</string>
   <string name="ui_library_retry_cover">Retry automatic cover</string>
   <string name="ui_library_retry_cover_failed">Could not download an automatic cover.</string>
+  <string name="library_cover_export">Export downloaded covers</string>
+  <string name="library_cover_export_desc">Copy cached covers to a folder you can open in Files.</string>
+  <string name="library_cover_export_done">Saved %2$d covers in %1$s</string>
+  <string name="library_cover_export_empty">There are no downloaded covers to export.</string>
+  <string name="library_cover_export_failed">Could not finish exporting covers.</string>
 </resources>

@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,7 +25,7 @@ import com.rfandango.haku_x.ui.theme.AppTheme
 
 /** View-based sidebar: fits SDL's Activity and preserves the existing menu pause lifecycle. */
 internal class PauseMenu(private val context: Context, gameTitle: String?, actions: List<Action>) {
-  data class Action(val id: PauseActionId, val label: String, val run: () -> Unit)
+  data class Action(val id: PauseActionId, val label: String, val run: () -> Unit, val showByDefault: Boolean = true)
 
   private val density = context.resources.displayMetrics.density
   private fun dp(value: Int) = (value * density).toInt()
@@ -52,12 +53,15 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   }
   private val prefs = context.getSharedPreferences("pause_menu", Context.MODE_PRIVATE)
   private var savedOrder = PauseOrder.read(prefs.getString("order", "").orEmpty())
-  private val menuActions = actions + Action(PauseActionId.REORDER, context.getString(R.string.pause_reorder)) {
-    startEdit(PauseActionId.RESUME)
-  }
-  private val defaultOrder = menuActions.map { it.id }
+  private var savedVisibility = PauseOrder.readVisibility(prefs.getString("visibility", "").orEmpty())
+  private val visibilityOverrides = savedVisibility.toMutableMap()
+  private val defaults = actions.associate { it.id to it.showByDefault }
+  private val required = setOf(PauseActionId.EXIT, PauseActionId.RESUME, PauseActionId.QUICK_SETTINGS)
+  private val defaultOrder = actions.map { it.id }
   private val order = PauseOrder.arrange(defaultOrder, savedOrder).toMutableList()
   private val buttons: Map<PauseActionId, Button>
+  private val checks: Map<PauseActionId, CheckBox>
+  private val rows: Map<PauseActionId, View>
   private val scroll: ScrollView
   private val column: LinearLayout
   private val editor: LinearLayout
@@ -70,7 +74,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   private var dragOffset = 0f
   private var cancelRowTouch = false
   private val screenLocation = IntArray(2)
-  var onAction: ((() -> Unit) -> Unit)? = null
+  var onAction: ((Action) -> Unit)? = null
 
   init {
     val panel = LinearLayout(context).apply {
@@ -99,35 +103,40 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
       clipChildren = false
     }
     scroll.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    buttons = menuActions.associate { action ->
+    buttons = actions.associate { action ->
       action.id to MenuButton(context).apply {
         text = action.label; isAllCaps = false; textSize = 16f; gravity = Gravity.CENTER_VERTICAL or Gravity.START
         minHeight = dp(48); setPadding(dp(16), dp(8), dp(16), dp(8)); setTextColor(menuTextColor)
         isFocusableInTouchMode = true
         setOnFocusChangeListener { _, _ -> style(action.id) }
         setOnClickListener {
-          when {
-            editing -> pick(action.id)
-            action.id == PauseActionId.REORDER -> action.run()
-            else -> onAction?.invoke(action.run)
-          }
+          if (editing) pick(action.id) else onAction?.invoke(action)
         }
         setOnLongClickListener {
+          if (!editing) return@setOnLongClickListener true
           if (pointer == MotionEvent.INVALID_POINTER_ID) {
-            if (!editing) startEdit(action.id)
             pick(action.id)
           } else {
-            getLocationOnScreen(screenLocation)
-            dragOffset = screenLocation[1] + height / 2f - fingerY
-            if (!editing) startEdit(null)
-            setHeld(action.id)
-            drag = action.id
-            cancelRowTouch = true
-            translationZ = dp(8).toFloat()
-            scroll.postOnAnimation(dragFrame)
+            startDrag(action.id)
           }
           true
         }
+      }
+    }
+    checks = actions.filterNot { it.id in required }.associate { action ->
+      action.id to CheckBox(context).apply {
+        contentDescription = context.getString(R.string.pause_reorder_show, action.label)
+        setOnClickListener {
+          if (isChecked == defaults.getValue(action.id)) visibilityOverrides.remove(action.id)
+          else visibilityOverrides[action.id] = isChecked
+        }
+      }
+    }
+    rows = actions.associate { action ->
+      action.id to LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(buttons.getValue(action.id), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        checks[action.id]?.let { addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
       }
     }
     showOrder(order)
@@ -143,6 +152,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
       addView(footerButton(R.string.pause_reorder_reset) {
         setHeld(null)
         useDefault = true
+        visibilityOverrides.clear()
         showOrder(defaultOrder)
         focus(PauseActionId.RESUME)
       })
@@ -186,7 +196,16 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     order.addAll(next)
     column.removeAllViews()
     for (id in order) {
-      column.addView(buttons.getValue(id), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+      val row = rows.getValue(id)
+      row.animate().cancel()
+      row.translationY = 0f
+      val shown = id in required || (visibilityOverrides[id] ?: defaults.getValue(id))
+      if (!editing && !shown) continue
+      checks[id]?.apply {
+        isChecked = shown
+        visibility = if (editing) View.VISIBLE else View.GONE
+      }
+      column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
       style(id)
     }
@@ -204,22 +223,28 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     }
   }
 
-  private fun startEdit(focused: PauseActionId?) {
+  fun startEdit() {
     editing = true
     editor.visibility = View.VISIBLE
-    focused?.let(::focus)
+    showOrder(order)
+    focus(PauseActionId.RESUME)
   }
 
   private fun finishEdit(save: Boolean) {
+    stopDrag()
     setHeld(null)
     if (save) {
       val next = if (useDefault) emptyList() else PauseOrder.remember(order, savedOrder)
-      if (!prefs.edit().putString("order", PauseOrder.write(next)).commit()) {
+      if (!prefs.edit().putString("order", PauseOrder.write(next))
+          .putString("visibility", PauseOrder.writeVisibility(visibilityOverrides)).commit()) {
         Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
         return
       }
       savedOrder = next
+      savedVisibility = visibilityOverrides.toMap()
     }
+    visibilityOverrides.clear()
+    visibilityOverrides.putAll(savedVisibility)
     useDefault = savedOrder.isEmpty()
     editing = false
     editor.visibility = View.GONE
@@ -239,19 +264,30 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     focus(id)
   }
 
+  private fun startDrag(id: PauseActionId) {
+    val row = rows.getValue(id)
+    row.getLocationOnScreen(screenLocation)
+    dragOffset = screenLocation[1] + row.height / 2f - fingerY
+    setHeld(id)
+    drag = id
+    cancelRowTouch = true
+    row.translationZ = dp(8).toFloat()
+    scroll.postOnAnimation(dragFrame)
+  }
+
   private fun move(id: PauseActionId, destination: Int) {
     val current = order.indexOf(id)
     if (destination !in order.indices || current == destination) return
-    val positions = buttons.values.associateWith { it.top + it.translationY }
-    val button = buttons.getValue(id)
+    val positions = rows.values.associateWith { it.top + it.translationY }
+    val row = rows.getValue(id)
     useDefault = false
     order.removeAt(current)
     order.add(destination, id)
     column.removeViewAt(current)
-    column.addView(button, destination)
+    column.addView(row, destination)
     if (drag == null) focus(id)
     column.doOnNextLayout {
-      val draggedRow = drag?.let(buttons::get)
+      val draggedRow = drag?.let(rows::get)
       for ((row, top) in positions) {
         row.animate().cancel()
         row.translationY = top - row.top
@@ -263,7 +299,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   private val dragFrame = object : Runnable {
     override fun run() {
       val id = drag ?: return
-      val button = buttons.getValue(id)
+      val row = rows.getValue(id)
       scroll.getLocationOnScreen(screenLocation)
       val viewportY = fingerY - screenLocation[1]
       val edge = dp(48).coerceAtMost(scroll.height / 3)
@@ -277,7 +313,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
       }
       column.getLocationOnScreen(screenLocation)
       val center = fingerY + dragOffset - screenLocation[1]
-      button.translationY = center - button.top - button.height / 2f
+      row.translationY = center - row.top - row.height / 2f
       if (!column.isLayoutRequested) {
         val index = order.indexOf(id)
         val previous = column.getChildAt(index - 1)
@@ -295,12 +331,12 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     val id = drag ?: return
     drag = null
     scroll.removeCallbacks(dragFrame)
-    buttons.getValue(id).apply {
+    rows.getValue(id).apply {
       animate().cancel()
       translationY = 0f
       translationZ = 0f
-      isPressed = false
     }
+    buttons.getValue(id).isPressed = false
     setHeld(null)
   }
 

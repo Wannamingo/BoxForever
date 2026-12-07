@@ -72,6 +72,11 @@ uint32_t hle_res_subresource(const HleResDesc *d, uint32_t face, uint32_t level,
 bool hle_res_from_header(uint32_t common, uint32_t format, uint32_t size,
                          HleResDesc *out);
 
+/* Get the layout of a sampled texture. For linear colour textures, pitch
+ * is the byte stride from the texture register, independent of XDK Size. */
+bool hle_res_texture_view(uint32_t common, uint32_t format, uint32_t size,
+                         uint32_t pitch, HleResDesc *out, HleResInfo *info);
+
 /* Data field -> CPU pointer (kernel physical window) and -> PA. */
 static inline uint32_t hle_res_data_va(uint32_t data)
 {

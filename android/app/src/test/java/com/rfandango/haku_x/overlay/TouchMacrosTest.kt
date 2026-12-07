@@ -9,6 +9,58 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TouchMacrosTest {
+  @Test fun tapToHoldSurvivesFingerLiftAndDoesNotInterruptOtherButtons() {
+    val reports = mutableListOf<Set<Button>>()
+    val inputs = TouchButtonState(reports::add)
+    val trigger = setOf(Button.LEFT_TRIGGER)
+    inputs.replace(ControlId.LEFT_TRIGGER, trigger, trigger)
+    inputs.clearTouches()
+    inputs.replace(ControlId.WHITE, setOf(Button.WHITE), trigger)
+    inputs.replace(ControlId.WHITE, emptySet(), trigger)
+    inputs.replace(ControlId.LEFT_TRIGGER, trigger, trigger)
+    inputs.clearTouches()
+    assertEquals(listOf(trigger, trigger + Button.WHITE, trigger, emptySet<Button>()), reports)
+  }
+
+  @Test fun macroLatchesSelectedTriggersTogetherAndClearReleasesThem() {
+    val reports = mutableListOf<Set<Button>>()
+    val inputs = TouchButtonState(reports::add)
+    val left = setOf(Button.LEFT_TRIGGER)
+    val triggers = left + Button.RIGHT_TRIGGER
+    val chord = triggers + Button.BLACK
+    inputs.replace(ControlId.LEFT_TRIGGER, left, triggers)
+    inputs.clearTouches()
+    inputs.replace(ControlId.MACRO_1, chord, triggers)
+    inputs.clearTouches()
+    inputs.replace(ControlId.MACRO_1, chord, triggers)
+    inputs.clearTouches()
+    inputs.replace(ControlId.MACRO_1, chord, triggers)
+    inputs.clear()
+    assertEquals(listOf(left, chord, triggers, setOf(Button.BLACK), emptySet<Button>(),
+      chord, emptySet<Button>()), reports)
+  }
+
+  @Test fun slidingAcrossAToggleButtonDoesNotLatchIt() {
+    val reports = mutableListOf<Set<Button>>()
+    val inputs = TouchButtonState(reports::add)
+    val trigger = setOf(Button.LEFT_TRIGGER)
+    inputs.replace(ControlId.LEFT_TRIGGER, trigger, trigger, latchNew = false)
+    inputs.clearTouches()
+    assertTrue(reports.isEmpty())
+  }
+
+  @Test fun toggleSelectionIsSavedWithEachLayoutAndOldLayoutsHaveNoToggles() {
+    val profile = TouchControlProfile.CLASSIC
+    val old = JSONObject("""{"version":2,"controls":{}}""")
+    val layout = OverlayStore.decode(old, 1600f, 900f, profile)
+    assertTrue(layout.toggleButtons.isEmpty())
+    layout.toggleButtons = setOf(Button.LEFT_TRIGGER, Button.RIGHT_TRIGGER, Button.LEFT_STICK_BUTTON)
+    val encoded = OverlayStore.encode(layout.copy(), 1600f, 900f)
+    assertEquals(layout.toggleButtons, OverlayStore.decode(encoded, 800f, 450f, profile).toggleButtons)
+    encoded.put("toggleButtons", JSONArray(listOf("LEFT_TRIGGER", "LEFT_TRIGGER")))
+    assertTrue(OverlayStore.decode(encoded, 800f, 450f, profile).toggleButtons.isEmpty())
+  }
+
   @Test fun chordPressAndReleaseEachPublishOneCompleteReport() {
     val reports = mutableListOf<Set<Button>>()
     val inputs = TouchButtonState(reports::add)

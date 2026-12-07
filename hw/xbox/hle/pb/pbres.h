@@ -15,7 +15,7 @@ void hle_draw_hd_texture_pack(const char *path);
 /* The same, 16 bytes aligned instead of 256 (a draw's indices). */
 uint32_t hle_draw_arena_alloc16(uint32_t len, uint8_t **ptr);
 /* Parse header words h5 so the caller can track the source before upload. */
-bool hle_draw_tex_desc(const uint32_t h5[5], HleResDesc *d, HleResInfo *info);
+bool hle_draw_tex_desc(const uint32_t h5[5], uint32_t pitch, HleResDesc *d, HleResInfo *info);
 /* Define object id's image (HLE_OP_TEX) from the parsed texture. */
 bool hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d,
                          const HleResInfo *info, const uint32_t *pal, uint32_t npal);

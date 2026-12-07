@@ -4,7 +4,7 @@ internal enum class PauseActionId {
   EXIT, RESUME, FAST_FORWARD, SAVE, LOAD, REWIND, SETTINGS,
   ASPECT, VOLUME, HUD, QUICK_SETTINGS, TOUCH_PROFILE, RACING_STEERING, RACING_GYRO,
   SAVE_REPLAY, RESTART, EDIT_CONTROLS, TOGGLE_CONTROLS, PLAYERS, RECENTER,
-  PICTURE, SHADERS, CALIBRATION, CHEATS, SCREENSHOT, TOGGLE_REPLAY, MOVIE_ASPECT, REPORT, REORDER,
+  PICTURE, SHADERS, CALIBRATION, CHEATS, SCREENSHOT, TOGGLE_REPLAY, MOVIE_ASPECT, REPORT, REORDER, SLANG,
 }
 
 internal object PauseOrder {
@@ -14,6 +14,18 @@ internal object PauseOrder {
   }
 
   fun write(order: List<PauseActionId>): String = order.joinToString(",") { it.name }
+
+  fun readVisibility(value: String): Map<PauseActionId, Boolean> {
+    val ids = PauseActionId.entries.associateBy { it.name }
+    return value.split(',').mapNotNull { entry ->
+      val flag = entry.firstOrNull()?.takeIf { it == '+' || it == '-' } ?: return@mapNotNull null
+      ids[entry.drop(1)]?.let { it to (flag == '+') }
+    }.toMap()
+  }
+
+  fun writeVisibility(visibility: Map<PauseActionId, Boolean>): String = visibility.entries.joinToString(",") {
+    (if (it.value) "+" else "-") + it.key.name
+  }
 
   fun arrange(visible: List<PauseActionId>, saved: List<PauseActionId>): List<PauseActionId> {
     if (saved.isEmpty()) return visible

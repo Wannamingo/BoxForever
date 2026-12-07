@@ -31,4 +31,10 @@ class PauseOrderTest {
     val saved = PauseOrder.write(PauseOrder.remember(moved, previous))
     assertEquals(moved, PauseOrder.arrange(visible, PauseOrder.read(saved)))
   }
+
+  @Test fun remembersShownAndHiddenOverridesByActionId() {
+    val restored = PauseOrder.readVisibility("-REPORT,+HUD,UNKNOWN,+REMOVED,-SLANG")
+    assertEquals(mapOf(REPORT to false, HUD to true, SLANG to false), restored)
+    assertEquals(restored, PauseOrder.readVisibility(PauseOrder.writeVisibility(restored)))
+  }
 }

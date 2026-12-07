@@ -59,4 +59,9 @@
   <string name="ui_library_haptics_desc">Vibra al mantener pulsado un juego para abrir sus detalles.</string>
   <string name="ui_library_retry_cover">Volver a descargar la portada</string>
   <string name="ui_library_retry_cover_failed">No se pudo descargar una portada del catálogo.</string>
+  <string name="library_cover_export">Exportar portadas descargadas</string>
+  <string name="library_cover_export_desc">Copia las portadas guardadas a una carpeta que puedes abrir en Archivos.</string>
+  <string name="library_cover_export_done">Se guardaron %2$d portadas en %1$s</string>
+  <string name="library_cover_export_empty">No hay portadas descargadas para exportar.</string>
+  <string name="library_cover_export_failed">No se pudo completar la exportación de portadas.</string>
 </resources>

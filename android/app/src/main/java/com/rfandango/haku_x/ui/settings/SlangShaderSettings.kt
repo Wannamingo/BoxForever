@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.SlangPresets
+import com.rfandango.haku_x.data.Storage
 import com.rfandango.haku_x.ui.common.ChoiceDialog
 import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.Hint
@@ -54,7 +55,7 @@ internal fun SlangShaderSettings(gameKey: String?) {
   }
   fun select(id: String?) {
     try {
-      store.setSlangPreset(gameKey, id)
+      library.select(store, gameKey, id)
       error = null
       revision++
     } catch (e: Exception) {
@@ -69,7 +70,9 @@ internal fun SlangShaderSettings(gameKey: String?) {
       cleanupFinished = false
       try {
         val imported = withContext(Dispatchers.IO) {
-          if (folder) library.importFolder(context, uri, inside)
+          if (folder) library.importFolder(context, uri, inside).also {
+            if (it.parentOf == null) Storage.persistPermission(context, uri, write = false)
+          }
           else {
             val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Cannot open ZIP")
             input.use(library::importZip)

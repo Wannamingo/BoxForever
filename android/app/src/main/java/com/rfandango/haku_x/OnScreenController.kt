@@ -257,10 +257,24 @@ class OnScreenController @JvmOverloads constructor(
       val i = stickIndex(s.id)
       Look(s.cx, s.cy, s.radius, stickPointer[i] != -1, stickPos[i].x, stickPos[i].y, 0)
     }
-    ControlKind.DPAD -> Look(s.cx, s.cy, s.radius, dpadBits != 0, 0f, 0f, dpadBits)
+    ControlKind.DPAD -> shownDpad().let { Look(s.cx, s.cy, s.radius, it != 0, 0f, 0f, it) }
     ControlKind.MENU -> Look(s.cx, s.cy, s.radius, menuPressed, 0f, 0f, 0)
     ControlKind.VISIBILITY -> Look(s.cx, s.cy, s.radius, s.id in held, 0f, 0f, if (minimal) 1 else 0)
-    else -> Look(s.cx, s.cy, s.radius, s.id in held, 0f, 0f, 0)
+    else -> Look(s.cx, s.cy, s.radius, shownPressed(s), 0f, 0f, 0)
+  }
+
+  private fun shownDpad(): Int =
+    DPAD_BUTTONS.fold(dpadBits) { bits, (bit, button) ->
+      if (touchButtons.isLatched(mapped(button))) bits or bit else bits
+    }
+
+  private fun shownPressed(s: ControlSpec): Boolean {
+    if (s.id in held) return true
+    if (s.id.kind == ControlKind.MACRO) {
+      val toggled = s.macroButtons.intersect(toggleButtons())
+      return toggled.isNotEmpty() && toggled.all(touchButtons::isLatched)
+    }
+    return buttonOf(s.id)?.let { touchButtons.isLatched(mapped(it)) } == true
   }
 
   @RequiresApi(Build.VERSION_CODES.Q)
@@ -285,6 +299,7 @@ class OnScreenController @JvmOverloads constructor(
   /* What the controls show while playing: a touch that changes none of it draws nothing. */
   private fun shown(): Int {
     var h = held.keys.hashCode()
+    h = 31 * h + touchButtons.latchHash
     h = 31 * h + dpadBits
     h = 31 * h + if (menuPressed) 1 else 0
     for (i in 0..1) {
@@ -299,7 +314,7 @@ class OnScreenController @JvmOverloads constructor(
     if (racing) {
       val state = look(s)
       val mapped = buttonOf(s.id)?.let { racingBindings[it].label }
-      if (racingPainter.draw(canvas, s, state.pressed, stickPos[0].x, racingSteering, dpadBits,
+      if (racingPainter.draw(canvas, s, state.pressed, stickPos[0].x, racingSteering, shownDpad(),
           burnoutRacingLabels, mapped)) return
     }
     when (s.id.kind) {
@@ -307,10 +322,10 @@ class OnScreenController @JvmOverloads constructor(
         val i = stickIndex(s.id)
         painter.draw(canvas, s, stickPointer[i] != -1, stickPos[i].x, stickPos[i].y)
       }
-      ControlKind.DPAD -> painter.draw(canvas, s, dpadBits != 0, dpad = dpadBits)
+      ControlKind.DPAD -> shownDpad().let { painter.draw(canvas, s, it != 0, dpad = it) }
       ControlKind.MENU -> painter.draw(canvas, s, menuPressed)
       ControlKind.VISIBILITY -> painter.draw(canvas, s, s.id in held, controlsHidden = minimal)
-      else -> painter.draw(canvas, s, s.id in held)
+      else -> painter.draw(canvas, s, shownPressed(s))
     }
   }
 
@@ -452,7 +467,7 @@ class OnScreenController @JvmOverloads constructor(
       MotionEvent.ACTION_POINTER_UP -> up(pointer, event.getX(index), event.getY(index))
       MotionEvent.ACTION_UP -> {
         up(pointer, event.getX(index), event.getY(index))
-        releaseAll() // the last finger: nothing can still be held
+        releaseAll(clearLatched = false)
       }
     }
   }
@@ -546,7 +561,7 @@ class OnScreenController @JvmOverloads constructor(
     if (next.kind != ControlKind.STICK && next.kind != ControlKind.DPAD && next.kind != ControlKind.MENU &&
       next.kind != ControlKind.QUICK_STATE && next.kind != ControlKind.VISIBILITY && next.kind != ControlKind.MACRO && next !in held
     ) {
-      press(next, pointer)
+      press(next, pointer, latchNew = false)
     }
   }
 
@@ -583,10 +598,10 @@ class OnScreenController @JvmOverloads constructor(
     }
   }
 
-  private fun releaseAll() {
+  private fun releaseAll(clearLatched: Boolean = true) {
     held.clear()
     dpadBits = 0
-    touchButtons.clear()
+    if (clearLatched) touchButtons.clear() else touchButtons.clearTouches()
     lookPointer = -1
     releaseLook()
     menuPressed = false
@@ -672,15 +687,15 @@ class OnScreenController @JvmOverloads constructor(
     }
   }
 
-  private fun press(id: ControlId, pointer: Int) {
+  private fun press(id: ControlId, pointer: Int, latchNew: Boolean = true) {
     held[id] = pointer
     val pressed = if (id.kind == ControlKind.MACRO) layout?.get(id)?.macroButtons.orEmpty()
       else buttonOf(id)?.let { setOf(mapped(it)) }.orEmpty()
-    touchButtons.replace(id, pressed)
+    touchButtons.replace(id, pressed, toggleButtons(), latchNew)
   }
 
   private fun release(id: ControlId) {
-    if (held.remove(id) != null) touchButtons.replace(id, emptySet())
+    if (held.remove(id) != null) touchButtons.replace(id, emptySet(), toggleButtons())
   }
 
   private fun mapped(button: Button) = if (racing) racingBindings[button] else button
@@ -747,7 +762,7 @@ class OnScreenController @JvmOverloads constructor(
     val directions = DPAD_BUTTONS.mapNotNullTo(mutableSetOf()) { (bit, button) ->
       if (bits and bit != 0) mapped(button) else null
     }
-    touchButtons.replace(ControlId.DPAD, directions)
+    touchButtons.replace(ControlId.DPAD, directions, toggleButtons())
     dpadBits = bits
   }
 
@@ -872,6 +887,12 @@ class OnScreenController @JvmOverloads constructor(
   fun selectedControl(): ControlId? = selected
 
   internal fun macroButtons(id: ControlId): Set<Button> = layout?.controls?.get(id)?.macroButtons.orEmpty()
+
+  internal fun toggleButtons(): Set<Button> = layout?.toggleButtons.orEmpty()
+
+  internal fun setToggleButtons(buttons: Set<Button>) {
+    if (editing) layout?.toggleButtons = buttons.intersect(TouchMacros.buttons.toSet())
+  }
 
   internal fun canAddMacro(): Boolean {
     val controls = layout?.controls ?: return false

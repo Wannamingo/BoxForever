@@ -169,6 +169,7 @@ internal object SettingsBackupFormat {
     when (name) {
       OverlayStore.CLASSIC_FILE, OverlayStore.SHOOTER_FILE, OverlayStore.RACING_FILE -> {
         val version = integer(json.get("version"), 1, 3)
+        if (json.has("toggleButtons")) require(TouchMacros.decodeToggleButtons(json.optJSONArray("toggleButtons")) != null)
         val controls = json.getJSONObject("controls")
         require(controls.length() <= ControlId.entries.size)
         for (key in controls.namesSet()) {
@@ -189,8 +190,8 @@ internal object SettingsBackupFormat {
         json.optJSONObject("global")?.let(::options)
         json.optJSONObject("games")?.let { games -> games.namesSet().forEach { options(games.getJSONObject(it)) } }
         json.optJSONObject("hotkeys")?.let { keys -> keys.namesSet().forEach {
-          val action = HotkeyAction.valueOf(it)
-          require(ExperienceStore.validHotkey(action, integer(keys.get(it), -FastForwardButton.MAX_CODE, 1000)))
+          HotkeyAction.valueOf(it)
+          require(ExperienceStore.validHotkey(integer(keys.get(it), -ShortcutButton.MAX_CODE, 1000)))
         } }
         fun slangId(value: Any) {
           require(value is String && (value == SlangPresets.BUILTIN || SlangPresets.validId(value)))

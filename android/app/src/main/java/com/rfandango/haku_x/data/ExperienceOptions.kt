@@ -103,6 +103,7 @@ class HotkeyGate {
   private var modifierDown = false
   private var modifierForwarded = false
   private var used = false
+  private var modifierHold: HotkeyAction? = null
   private val consumed = mutableSetOf<Int>()
   private val actions = mutableMapOf<Int, HotkeyAction>()
   private val held = mutableMapOf<Int, Held>()
@@ -116,17 +117,27 @@ class HotkeyGate {
       if (!down) return Result(true, action, held = old?.let { mapOf(it.action to false) }.orEmpty())
       // A fresh down can follow a release delivered to a different window.
     }
+    val modifierBinding = bindings.entries.firstOrNull { it.value == -MODIFIER }?.key
     if (code == MODIFIER) {
       if (down) {
-        if (!modifierDown || !repeat) { modifierDown = true; modifierForwarded = false; used = false }
+        if (!modifierDown || !repeat) {
+          modifierDown = true
+          modifierForwarded = false
+          used = false
+          modifierHold = modifierBinding?.takeIf { it.held }
+          modifierHold?.let { return Result(true, held = mapOf(it to true)) }
+        }
         return Result(!modifierForwarded)
       }
-      val flush = modifierDown && !used && !modifierForwarded
+      val direct = modifierBinding?.takeIf { modifierDown && !used && !modifierForwarded && !it.held }
+      val flush = modifierBinding == null && modifierDown && !used && !modifierForwarded
       val consume = !modifierForwarded && !flush
       modifierDown = false
-      val released = held.values.filter(Held::chord).associate { it.action to false }
+      val released = held.values.filter(Held::chord).associate { it.action to false }.toMutableMap()
+      modifierHold?.let { released[it] = false }
+      modifierHold = null
       held.entries.removeAll { it.value.chord }
-      return Result(consume, flushModifier = flush, held = released)
+      return Result(consume, direct, flushModifier = flush, held = released)
     }
     if (down) {
       val chord = if (modifierDown && !modifierForwarded)
@@ -134,15 +145,21 @@ class HotkeyGate {
       val action = chord ?: bindings.entries.firstOrNull { it.value == -code && code != 0 }?.key
       if (action != null && (!action.held || !repeat)) {
         consumed += code
-        if (modifierDown && !modifierForwarded) used = true
+        val changes = mutableMapOf<HotkeyAction, Boolean>()
+        if (chord != null) {
+          modifierHold?.let { changes[it] = false }
+          modifierHold = null
+        }
+        if (modifierDown && !modifierForwarded && (chord != null || modifierBinding == null)) used = true
         if (action.held) {
           held[code] = Held(action, chord != null)
-          return Result(true, held = mapOf(action to true))
+          changes[action] = true
+        } else if (!repeat) {
+          actions[code] = action
         }
-        if (!repeat) actions[code] = action
-        return Result(true)
+        return Result(true, held = changes)
       }
-      if (modifierDown && !modifierForwarded && !used) {
+      if (modifierBinding == null && modifierDown && !modifierForwarded && !used) {
         modifierForwarded = true
         return Result(false, flushModifier = true)
       }
@@ -150,6 +167,6 @@ class HotkeyGate {
     return Result(false)
   }
 
-  fun clear() { modifierDown = false; modifierForwarded = false; used = false; held.clear(); consumed.clear(); actions.clear() }
+  fun clear() { modifierDown = false; modifierForwarded = false; used = false; modifierHold = null; held.clear(); consumed.clear(); actions.clear() }
   companion object { const val MODIFIER = 109 /* KEYCODE_BUTTON_SELECT */ }
 }

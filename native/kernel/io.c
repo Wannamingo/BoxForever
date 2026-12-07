@@ -1400,6 +1400,57 @@ static bool can_block(const NcKernel *k)
            !k->redirected && *(const uint8_t *)nc_vm_host(k->vm, k->kpcr_va + 0x24) == 0;
 }
 
+/* Like the queued reader, write through the RAM view. The renderer can
+ * protect a guest mapping again after nc_vm_will_write prepares it, and
+ * pread into that mapping would fail with EFAULT (Pandora Tomorrow).
+ * Keep the pre-write synchronization and report the physical write. */
+static bool read_file_in_place(NcKernel *k, const NcFile *nf, uint64_t off, uint32_t va, uint32_t len,
+                               uint64_t movie, bool patch)
+{
+    const NcVm *vm = k->vm;
+    const uint64_t start = off;
+    if ((uint64_t)va + len > UINT32_MAX + 1ull) {
+        errno = EFAULT;
+        return false;
+    }
+
+    while (len) {
+        const uint32_t pa = nc_vm_phys(vm, va);
+        if (pa >= vm->ram_size) {
+            errno = EFAULT;
+            return false;
+        }
+        const uint32_t room = NC_PAGE - (va & (NC_PAGE - 1));
+        uint32_t chunk = len < room ? len : room;
+        while (chunk < len && pa + chunk < vm->ram_size && nc_vm_phys(vm, va + chunk) == pa + chunk) {
+            chunk += len - chunk < NC_PAGE ? len - chunk : NC_PAGE;
+        }
+
+        nc_vm_will_write(va, chunk);
+        void *dest = vm->phys + pa;
+        errno = 0;
+        const bool ok = nf->kind == F_DISC
+                            ? (patch ? nc_disc_read(k->disc, &nf->disc, off, dest, chunk)
+                                     : nc_disc_read_file(k->disc, &nf->disc, off, dest, chunk))
+                            : pread(nf->fd, dest, chunk, (off_t)off) == (ssize_t)chunk;
+        const int error = errno;
+        if (nc_vm_dma.wrote) {
+            nc_vm_dma.wrote(pa, chunk); /* even a short read may have changed RAM */
+        }
+        if (!ok) {
+            errno = error ? error : EIO;
+            return false;
+        }
+        if (movie && (off == start || off < 36)) {
+            nc_movie_read(movie, off, dest, chunk);
+        }
+        off += chunk;
+        va += chunk;
+        len -= chunk;
+    }
+    return true;
+}
+
 static uint64_t NtReadFile(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     NcFile *nf = file_of(k, a[0]);
@@ -1460,16 +1511,13 @@ static uint64_t NtReadFile(NcKernel *k, NcFrame *f, const uint32_t *a)
             }
             return STATUS_PENDING;
         }
-        nc_vm_will_write(a[5], n); /* pread into a protected page fails rather than faults */
-        bool ok = nf->kind == F_DISC ? nc_disc_read_file(k->disc, &nf->disc, off, nc_vm_host(k->vm, a[5]), n)
-                                     : pread(nf->fd, nc_vm_host(k->vm, a[5]), n, (off_t)off) == (ssize_t)n;
+        const uint64_t movie = nc_movie_begin(nf, nf->path);
+        const bool ok = read_file_in_place(k, nf, off, a[5], n, movie, false);
         if (!ok) {
             nc_log("hakuX-native-io", "read %s +%llx (%u) into %08x failed: %s", nf->path, (unsigned long long)off, n,
                    a[5], strerror(errno));
             st = 0xC000009Cu; /* STATUS_DEVICE_DATA_ERROR */
             n = 0;
-        } else {
-            nc_movie_read(nc_movie_begin(nf,nf->path),off,nc_vm_host(k->vm,a[5]),n);
         }
     }
     io_moved(k, nf, a[7], off + n);
@@ -1565,17 +1613,13 @@ static uint64_t NtReadFileScatter(NcKernel *k, NcFrame *f, const uint32_t *a)
         const uint32_t left = n - done;
         const uint32_t chunk = left < NC_PAGE ? left : NC_PAGE;
         const uint32_t va = pages[i];
-        nc_vm_will_write(va, chunk);
-        void *dest = nc_vm_host(k->vm, va);
-        const bool ok = nf->kind == F_DISC ? nc_disc_read(k->disc, &nf->disc, off + done, dest, chunk)
-                                         : pread(nf->fd, dest, chunk, (off_t)(off + done)) == (ssize_t)chunk;
+        const bool ok = read_file_in_place(k, nf, off + done, va, chunk, movie, true);
         if (!ok) {
             nc_log("hakuX-native-io", "scatter read %s +%llx (%u) into %08x failed: %s", nf->path,
                    (unsigned long long)(off + done), chunk, va, strerror(errno));
             st = 0xC000009Cu; /* STATUS_DEVICE_DATA_ERROR */
             break;
         }
-        nc_movie_read(movie, off + done, dest, chunk);
         done += chunk;
     }
     free(pages);

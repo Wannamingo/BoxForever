@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="slang_title">Slang preset</string>
+  <string name="slang_choose">Choose Slang preset</string>
+  <string name="slang_off">Slang off</string>
   <string name="slang_builtin">Built-in shader</string>
   <string name="slang_missing">Import the selected preset again</string>
   <string name="slang_import_zip">Import preset ZIP</string>

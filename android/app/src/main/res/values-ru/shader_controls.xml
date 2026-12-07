@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="slang_title">Пресет Slang</string>
+  <string name="slang_choose">Выбрать пресет Slang</string>
+  <string name="slang_off">Slang выключен</string>
   <string name="slang_builtin">Встроенный шейдер</string>
   <string name="slang_missing">Импортируйте выбранный пресет ещё раз</string>
   <string name="slang_import_zip">Импортировать ZIP с пресетами</string>

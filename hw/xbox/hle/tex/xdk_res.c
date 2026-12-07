@@ -243,8 +243,8 @@ uint32_t hle_res_subresource(const HleResDesc *d, uint32_t face, uint32_t level,
     return off;
 }
 
-bool hle_res_from_header(uint32_t common, uint32_t format, uint32_t size,
-                         HleResDesc *out)
+static bool res_from_header(uint32_t common, uint32_t format, uint32_t size,
+                            HleResDesc *out, bool sampled)
 {
     memset(out, 0, sizeof(*out));
     switch (common & HLE_COMMON_TYPE_MASK) {
@@ -275,7 +275,8 @@ bool hle_res_from_header(uint32_t common, uint32_t format, uint32_t size,
         out->d = 1;
         out->levels = 1;
         out->pitch = ((size >> HLE_SIZE_PITCH_SHIFT) + 1) * LIN_PITCH_ALIGN;
-        return out->pitch >= lin_min_pitch(fi, out->w);
+        return (sampled && !surf && fi->flags == HLE_FI_LIN) ||
+               out->pitch >= lin_min_pitch(fi, out->w);
     }
     out->w = 1u << HLE_FMT_GET(format, HLE_FMT_USIZE_SHIFT);
     out->h = 1u << HLE_FMT_GET(format, HLE_FMT_VSIZE_SHIFT);
@@ -298,5 +299,33 @@ bool hle_res_from_header(uint32_t common, uint32_t format, uint32_t size,
      * decoded (none seen) and keep the plain layout. */
     out->border = !(format & HLE_FMT_BORDER_COLOR) && fi->flags == HLE_FI_SWZ &&
                   (out->kind == HLE_RK_TEXTURE || out->kind == HLE_RK_CUBE);
+    return true;
+}
+
+bool hle_res_from_header(uint32_t common, uint32_t format, uint32_t size,
+                         HleResDesc *out)
+{
+    return res_from_header(common, format, size, out, false);
+}
+
+bool hle_res_texture_view(uint32_t common, uint32_t format, uint32_t size,
+                         uint32_t pitch, HleResDesc *out, HleResInfo *info)
+{
+    if (!res_from_header(common, format, size, out, true)) {
+        return false;
+    }
+    const HleFmtInfo *fi = hle_fmt_info(out->fmt);
+    if (!pitch || out->kind != HLE_RK_TEXTURE || !fi || fi->flags != HLE_FI_LIN) {
+        return hle_res_info(out, info);
+    }
+    /* The NV2A's texture pitch register stores bytes, whereas an XDK Size
+     * field stores 64-byte units. Defiance programs a tightly packed
+     * 652-texel logo (2608 bytes), which cannot fit in that Size field. */
+    const uint32_t row = level_pitch(fi, out->w);
+    if (pitch < row || pitch > UINT16_MAX || pitch % (fi->bpp / 8)) {
+        return false;
+    }
+    out->pitch = pitch;
+    *info = (HleResInfo){ .levels = 1, .bytes = pitch * (out->h - 1) + row, .pitch = pitch };
     return true;
 }

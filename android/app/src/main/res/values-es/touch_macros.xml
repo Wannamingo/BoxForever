@@ -9,4 +9,5 @@
   <string name="controller_macro_bind">Asignar botón físico</string>
   <string name="controller_macro_in_use">%1$s (asignado a una macro)</string>
   <string name="controller_macro_conflict">%1$s ya está asignado a otra macro. Pulsa otro botón.</string>
+  <string name="touch_toggle_buttons">Mantener botones con un toque</string>
 </resources>

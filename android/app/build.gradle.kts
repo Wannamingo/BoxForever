@@ -22,6 +22,7 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
+val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
 val slangJniDirectory = providers.gradleProperty("boxForeverSlangJniLibs").orNull?.let { file(it) }
 if (slangJniDirectory != null) {
   require(slangJniDirectory.resolve("arm64-v8a/liblibrashader_capi.so").isFile) {
@@ -41,10 +42,11 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 60
-    versionName = if (boxForeverBridge) "1.9.1" else "3.1.6"
+    versionCode = if (boxForeverBridge) 42 else 61
+    versionName = if (boxForeverBridge) "1.9.1" else "3.1.7"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
+    buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     manifestPlaceholders["boxForeverCleartext"] = httpXisoPrototype.toString()
     manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"

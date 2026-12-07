@@ -58,20 +58,17 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
     NativeCoreActivity.nativeSetOutputVolume(volume, options.enabled(ExperienceSetting.MUTE))
   }
 
-  fun directForwardKey(event: KeyEvent, gamepad: Boolean): Int? {
-    val bound = bindings[HotkeyAction.REWIND_FORWARD] ?: return null
-    if (bound >= 0) return null
-    return FastForwardButton.eventCode(event, gamepad)?.takeIf { -it == bound }
-  }
+  fun directShortcutKey(event: KeyEvent, gamepad: Boolean, rewindOnly: Boolean = false): Int? =
+    ShortcutButton.eventCode(event, gamepad)?.takeIf { code ->
+      bindings.any { (action, bound) -> bound == -code && (!rewindOnly || action.rewind) }
+    }
 
   /** Every prefix is delayed separately per device. Other input devices can only send a bound extra key. */
   fun onKey(event: KeyEvent, rewindOnly: Boolean = false, directKey: Int? = null,
-    gamepad: Boolean = true, forward: (KeyEvent) -> Unit): Boolean {
-    val active = when {
-      !gamepad -> bindings.filterKeys { it == HotkeyAction.REWIND_FORWARD }
-      rewindOnly -> bindings.filterKeys { it.rewind }
-      else -> bindings
-    }
+    gamepad: Boolean = true, allowStandalone: Boolean = true, forward: (KeyEvent) -> Unit): Boolean {
+    val active = if (!gamepad || rewindOnly || !allowStandalone) bindings.filter { (action, code) ->
+      (gamepad || code < 0) && (!rewindOnly || action.rewind) && (allowStandalone || code >= 0)
+    } else bindings
     if (active.values.none { it != 0 }) return false
     if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
     val session = keys.getOrPut(event.deviceId) { Keys() }

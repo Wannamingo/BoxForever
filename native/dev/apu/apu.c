@@ -799,6 +799,12 @@ static void *apu_trace_thread(void *arg)
     return NULL;
 }
 
+void nc_dev_apu_title_loaded(uint32_t title_id)
+{
+    /* Carbon sends engine and speech as a packed centre/LFE stereo voice. */
+    apu_st(&g_apu_config.fold_center_pair, title_id == 0x4541009eu);
+}
+
 void nc_dev_apu_init(NcVm *vm)
 {
     MCPXAPUState *d = calloc(1, sizeof(*d));

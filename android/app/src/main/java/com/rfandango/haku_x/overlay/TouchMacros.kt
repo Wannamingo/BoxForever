@@ -16,8 +16,12 @@ internal object TouchMacros {
 
   fun valid(pressed: Set<Button>) = pressed.size in 2..MAX_BUTTONS && buttons.containsAll(pressed)
 
-  fun decode(array: JSONArray?): Set<Button>? {
-    if (array == null || array.length() !in 2..MAX_BUTTONS) return null
+  fun decode(array: JSONArray?): Set<Button>? = decodeButtons(array, 2..MAX_BUTTONS)
+
+  fun decodeToggleButtons(array: JSONArray?): Set<Button>? = decodeButtons(array, 0..buttons.size)
+
+  private fun decodeButtons(array: JSONArray?, allowedSize: IntRange): Set<Button>? {
+    if (array == null || array.length() !in allowedSize) return null
     val pressed = mutableSetOf<Button>()
     for (index in 0 until array.length()) {
       val name = array.opt(index)

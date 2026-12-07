@@ -40,7 +40,7 @@
   <string name="exp_thermal_desc">Avisa em seus limites escolhidos. Sensores de CPU/SoC e bateria estão separados. Não muda os relógios do sistema.</string>
   <string name="exp_thermal_toast">Limite de temperatura atingido: %1$s. Considere uma escala de renderização mais baixa ou limite de FPS.</string>
   <string name="exp_hotkeys">Atalhos do controlador</string>
-  <string name="exp_hotkeys_desc">Segure em Selecionar e pressione o botão atribuído. Cada combinação tem uma ação. Os slots rápidos e automáticos são separados dos slots manuais.</string>
+  <string name="exp_hotkeys_desc">Atribua um botão ou escolha uma combinação com Select. Os slots rápidos e automáticos são separados dos manuais.</string>
   <string name="exp_unassigned">Não atribuído</string>
   <string name="exp_key_menu">Menu de pausa</string>
   <string name="exp_key_screenshot">Captura de tela</string>

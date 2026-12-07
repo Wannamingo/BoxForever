@@ -72,11 +72,13 @@
   <string name="game_patch_optional_checksum">Original SHA-1 or SHA-256 (optional)</string>
   <string name="game_patch_unsupported">Select an IPS, BPS, or xdelta patch.</string>
   <string name="game_patch_apply">Install</string>
-  <string name="pause_reorder">Change order</string>
-  <string name="pause_reorder_help">Hold and drag a row, or press A to pick it up, use Up and Down, and press A to drop it.</string>
+  <string name="pause_reorder">Customize pause menu</string>
+  <string name="pause_reorder_help">Check the rows you want to show. Hold and drag to move a row, or use A and the D-pad.</string>
   <string name="pause_reorder_done">Done</string>
-  <string name="pause_reorder_reset">Reset order</string>
+  <string name="pause_reorder_reset">Reset menu</string>
+  <string name="pause_reorder_show">Show %1$s</string>
   <string name="pause_reorder_picked">%1$s, picked up</string>
+  <string name="pause_hud_toggle">Single-line HUD</string>
   <string name="game_dlc_install">Install Xbox DLC</string>
   <string name="game_dlc_pick_zip">Choose a ZIP containing Xbox TDATA DLC folders and ContentMeta.xbx.</string>
   <string name="game_dlc_plan">%1$s (%2$s) · offers %3$d · files %4$d</string>

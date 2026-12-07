@@ -64,4 +64,12 @@
     <item>Na pausa, escolha a velocidade do jogo: 1×, 1,5× ou 2×. Você também pode atribuir o avanço rápido a um único botão do controle.</item>
     <item>O limite de FPS controla os quadros exibidos sem desacelerar o relógio do jogo. O céu branco no início de Spider-Man 2 foi corrigido.</item>
   </string-array>
+  <string-array name="release_317_changes">
+    <item>No editor de toque, escolha quais botões ficam pressionados com um toque e são soltos com outro.</item>
+    <item>Corrigimos o desequilíbrio do som em Need for Speed: Carbon e a pausa ao iniciar Republic Commando.</item>
+    <item>Prince of Persia: Warrior Within e The Two Thrones iniciam nas edições da Akella testadas. Corrigimos problemas gráficos em Legacy of Kain: Defiance.</item>
+    <item>Alterne os grupos da biblioteca com L1 e R1. Exporte capas salvas e encontre mais capas de outras regiões.</item>
+    <item>Escolha as ações do menu de pausa e adicione o controle do HUD às configurações rápidas. Atribua atalhos compatíveis a um botão do controle.</item>
+    <item>Corrigimos uma falha na varredura da biblioteca e melhoramos a importação e a reativação de predefinições Slang.</item>
+  </string-array>
 </resources>

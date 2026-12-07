@@ -56,9 +56,12 @@ class ControlSpec(
 }
 
 /** All controls. */
-class OverlayLayout(val controls: MutableMap<ControlId, ControlSpec>) {
+class OverlayLayout(
+  val controls: MutableMap<ControlId, ControlSpec>,
+  var toggleButtons: Set<Button> = emptySet(),
+) {
   operator fun get(id: ControlId): ControlSpec = controls.getValue(id)
-  fun copy() = OverlayLayout(controls.mapValuesTo(LinkedHashMap()) { it.value.copy() })
+  fun copy() = OverlayLayout(controls.mapValuesTo(LinkedHashMap()) { it.value.copy() }, toggleButtons.toSet())
 }
 
 /**
@@ -96,6 +99,7 @@ object OverlayStore {
 
   internal fun decode(root: JSONObject, w: Float, h: Float, profile: TouchControlProfile): OverlayLayout {
     val layout = defaults(w, h, profile)
+    layout.toggleButtons = TouchMacros.decodeToggleButtons(root.optJSONArray("toggleButtons")).orEmpty()
     val controls = root.optJSONObject("controls") ?: return layout
     for (id in ControlId.entries) {
       val c = controls.optJSONObject(id.name) ?: continue
@@ -134,6 +138,7 @@ object OverlayStore {
     return JSONObject().apply {
       put("version", if (hasMacros) 3 else 2)
       put("controls", controls)
+      if (layout.toggleButtons.isNotEmpty()) put("toggleButtons", TouchMacros.encode(layout.toggleButtons))
     }
   }
 

@@ -76,6 +76,7 @@ class OverlayEditorBar(context: Context, private val controller: OnScreenControl
       addView(editMacro, weighted())
       addView(deleteMacro, weighted())
     }
+    bar.addView(action(R.string.touch_toggle_buttons, click = ::chooseToggleButtons))
     row().apply {
       addView(action(R.string.overlay_editor_reset) { controller.resetLayout() }, weighted())
       addView(action(R.string.overlay_editor_cancel) { controller.reloadLayout(); onFinished() }, weighted())
@@ -157,6 +158,20 @@ class OverlayEditorBar(context: Context, private val controller: OnScreenControl
       .setPositiveButton(android.R.string.ok) { _, _ -> controller.editMacro(slot, pressed) }
       .show()
     dialog.getButton(DialogInterface.BUTTON_POSITIVE).isEnabled = TouchMacros.valid(pressed)
+  }
+
+  private fun chooseToggleButtons() {
+    val choices = TouchMacros.buttons
+    val checked = controller.toggleButtons().toMutableSet()
+    AlertDialog.Builder(context)
+      .setTitle(R.string.touch_toggle_buttons)
+      .setMultiChoiceItems(choices.map(::buttonTitle).toTypedArray(),
+        BooleanArray(choices.size) { choices[it] in checked }) { _, index, enabled ->
+        if (enabled) checked.add(choices[index]) else checked.remove(choices[index])
+      }
+      .setNegativeButton(android.R.string.cancel, null)
+      .setPositiveButton(android.R.string.ok) { _, _ -> controller.setToggleButtons(checked) }
+      .show()
   }
 
   private fun buttonTitle(button: Button): String = when (button) {

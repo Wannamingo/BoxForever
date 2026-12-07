@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="slang_title">Preajuste Slang</string>
+  <string name="slang_choose">Elegir preajuste Slang</string>
+  <string name="slang_off">Slang desactivado</string>
   <string name="slang_builtin">Sombreador integrado</string>
   <string name="slang_missing">Importa de nuevo el preajuste seleccionado</string>
   <string name="slang_import_zip">Importar ZIP de preajustes</string>

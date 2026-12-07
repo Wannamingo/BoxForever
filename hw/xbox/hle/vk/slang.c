@@ -82,7 +82,7 @@ void hle_slang_set_preset(const char *path)
     if (!path) path = "";
     if (strlen(path) >= sizeof(g_request)) return;
     pthread_mutex_lock(&g_request_lock);
-    if (strcmp(path, g_request)) {
+    if (strcmp(path, g_request) || (*path && hle_slang_status() == SLANG_FAILED)) {
         strcpy(g_request, path);
         __atomic_store_n(&g_status, *path ? SLANG_PENDING : SLANG_NONE, __ATOMIC_RELEASE);
         __atomic_add_fetch(&g_requested, 1, __ATOMIC_RELEASE);
@@ -193,10 +193,7 @@ bool hle_slang_prepare(const struct VolkDeviceTable *table)
     g_slang.applied = hle_slang_generation();
     pthread_mutex_unlock(&g_request_lock);
     libra_vk_filter_chain_t candidate = NULL;
-    if (*path && (!hle_slang_available() || !open_chain(table, path, &candidate))) {
-        set_status(SLANG_FAILED);
-        return g_slang.chain && !g_slang.failed;
-    }
+    const bool failed = *path && (!hle_slang_available() || !open_chain(table, path, &candidate));
     if (g_slang.chain) {
         if (!wait_queue(table)) {
             if (candidate) reported(g_api.free_chain(&candidate), "release unused chain");
@@ -207,8 +204,9 @@ bool hle_slang_prepare(const struct VolkDeviceTable *table)
         reported(g_api.free_chain(&g_slang.chain), "release previous chain");
     }
     g_slang.chain = candidate;
-    g_slang.failed = false;
+    g_slang.failed = failed;
     g_slang.frame_count = 0;
+    if (failed) set_status(SLANG_FAILED);
     const char *name = strrchr(path, '/');
     if (candidate) hle_log("hakuX-slang", "filter chain initialized: %s", name ? name + 1 : path);
     return candidate != NULL;

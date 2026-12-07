@@ -36,4 +36,11 @@ class LibraryArtworkTest {
     assertEquals(current, LibraryArtwork.missingMarker(cache.root, ntsc))
     assertEquals("4d53002d.missing", LibraryArtwork.missingMarker(cache.root, pal).name)
   }
+
+  @Test fun missingNorthAmericanCoversUseTheCatalogsEuropeanArt() {
+    for ((id, expected) in mapOf(0x5655001aL to "VN/006", 0x4541002eL to "EA/042")) {
+      assertEquals(expected, LibraryArtwork.catalogDirectory(LibraryArtwork.artworkTitleId(id)))
+      assertFalse(LibraryArtwork.missingMarker(cache.root, id).name == id.toString(16) + ".missing")
+    }
+  }
 }

@@ -2,7 +2,7 @@ package com.rfandango.haku_x.data
 
 import android.view.KeyEvent
 
-internal object FastForwardButton {
+internal object ShortcutButton {
   private const val SCAN_CODE_BASE = 1000
   const val MAX_CODE = SCAN_CODE_BASE + 0xffff
 
@@ -13,7 +13,8 @@ internal object FastForwardButton {
     code in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12
 
   fun valid(code: Int) = extraKey(code) || scanCode(code) != null ||
-    code in KeyEvent.KEYCODE_BUTTON_C..KeyEvent.KEYCODE_BUTTON_MODE && code != KeyEvent.KEYCODE_BUTTON_SELECT
+    code in KeyEvent.KEYCODE_BUTTON_A..KeyEvent.KEYCODE_BUTTON_MODE ||
+    code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
 
   fun eventCode(keyCode: Int, scanCode: Int, gamepad: Boolean): Int? = when {
     extraKey(keyCode) -> keyCode

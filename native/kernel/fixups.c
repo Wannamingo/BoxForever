@@ -80,8 +80,59 @@ static bool section_mapped(const NcVm *vm, uint32_t va, uint32_t len)
     return true;
 }
 
+/* In these two Akella XBEs the Bink hook in the headers was moved forward
+ * by one XBE section header (0x38 bytes). Its incoming jump still lands at
+ * the old location, and its call and two exits still use the old origin.
+ * Repair the displacements together, only for the matching executable. */
+static void akella_bink_fixup(NcKernel *k, uint32_t title_id)
+{
+    static const struct {
+        uint32_t title;
+        uint32_t site[4], target[4];
+    } releases[] = {
+        {0x5553003Bu, {0x31D36, 0x11097, 0x110B1, 0x110BF},
+                      {0x11040, 0xD6128, 0x31F3C, 0x31D74}},
+        {0x55530058u, {0x1F374, 0x110D8, 0x110F3, 0x11102},
+                      {0x11024, 0xD8578, 0x1F577, 0x1F3B2}},
+    };
+    static const uint8_t old_entry[] = {0x4B, 0x05, 0x47, 0x13, 0x03, 0x03, 0x49, 0x13};
+    static const uint8_t moved_entry[] = {0x50, 0x51, 0x52};
+    const uint32_t shift = 0x38;
+
+    for (unsigned r = 0; r < sizeof(releases) / sizeof(*releases); r++) {
+        if (releases[r].title != title_id) {
+            continue;
+        }
+        const uint32_t entry = releases[r].target[0];
+        if (!section_mapped(k->vm, entry, shift + sizeof(moved_entry)) ||
+            memcmp(nc_vm_host(k->vm, entry), old_entry, sizeof(old_entry)) ||
+            memcmp(nc_vm_host(k->vm, entry + shift), moved_entry, sizeof(moved_entry))) {
+            return;
+        }
+        for (unsigned i = 0; i < 4; i++) {
+            const uint32_t va = releases[r].site[i];
+            const uint8_t *site = nc_vm_host(k->vm, va);
+            if (!section_mapped(k->vm, va, 5) || site[0] != (i == 1 ? 0xE8 : 0xE9) ||
+                nc_rd32(site + 1) != releases[r].target[i] - (va + 5)) {
+                return;
+            }
+        }
+        for (unsigned i = 0; i < 4; i++) {
+            const uint32_t va = releases[r].site[i];
+            const uint32_t target = i == 0 ? entry + shift : releases[r].target[i] - shift;
+            nc_vm_wr32(k->vm, va + 1, target - (va + 5));
+            if (k->cpu) {
+                nc_cpu_invalidate(k->cpu, va, 5);
+            }
+        }
+        nc_log("hakuX-native", "fixups: repaired Akella's relocated Bink hook for %08x", title_id);
+        return;
+    }
+}
+
 void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
 {
+    akella_bink_fixup(k, xbe->title_id);
     for (unsigned i = 0; i < xbe->nsections; i++) {
         const HleXbeSection *s = &xbe->sections[i];
         if (s->vsize && section_mapped(k->vm, s->va, s->vsize)) {
@@ -268,8 +319,9 @@ void nc_kernel_section_fixups(NcKernel *k, uint32_t va, uint32_t len, const char
 
 /* After a savestate's load: the sections loaded then, as the run that saved
  * them had them (a build before a fixup, unpatched). */
-void nc_kernel_loaded_fixups(NcKernel *k)
+void nc_kernel_loaded_fixups(NcKernel *k, uint32_t title_id)
 {
+    akella_bink_fixup(k, title_id);
     const uint32_t base = k->xbe_base;
     const uint32_t header_size = nc_vm_rd32(k->vm, base + 0x108);
     const uint32_t nsec = nc_vm_rd32(k->vm, base + 0x11C), secs = nc_vm_rd32(k->vm, base + 0x120);

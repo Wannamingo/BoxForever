@@ -267,7 +267,7 @@ internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
 
 @Composable private fun shortcutLabel(code: Int): String {
   val key = kotlin.math.abs(code)
-  val scanCode = FastForwardButton.scanCode(key)
+  val scanCode = ShortcutButton.scanCode(key)
   val button = when {
     scanCode != null -> stringResource(R.string.fast_forward_scan_code, scanCode)
     key in KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16 ->
@@ -279,13 +279,13 @@ internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
   return if (code < 0) button else "Select + $button"
 }
 
-private const val CAPTURE_FAST_FORWARD_BUTTON = Int.MIN_VALUE
+private const val CAPTURE_SHORTCUT_BUTTON = Int.MIN_VALUE
 
 @Composable private fun HotkeysSection(store: ExperienceStore) {
   val context = LocalContext.current
   var bindings by remember { mutableStateOf(store.hotkeys()) }
   var editing by remember { mutableStateOf<HotkeyAction?>(null) }
-  var capturing by remember { mutableStateOf(false) }
+  var capturing by remember { mutableStateOf<HotkeyAction?>(null) }
   fun bind(action: HotkeyAction, code: Int) {
     runCatching { store.bind(action, code) }
       .onSuccess { bindings = store.hotkeys(); editing = null }
@@ -311,38 +311,32 @@ private const val CAPTURE_FAST_FORWARD_BUTTON = Int.MIN_VALUE
     val current = bindings[action] ?: 0
     val options = buildList {
       add(0 to stringResource(R.string.exp_unassigned))
-      if (action == HotkeyAction.REWIND_FORWARD) {
-        add(CAPTURE_FAST_FORWARD_BUTTON to stringResource(R.string.fast_forward_capture))
-        if (current < 0 && -current !in ExperienceStore.REWIND_DIRECT_KEYS) {
-          add(current to shortcutLabel(current))
-        }
+      add(CAPTURE_SHORTCUT_BUTTON to stringResource(R.string.fast_forward_capture))
+      if (current < 0 && (!action.rewind || -current !in ExperienceStore.REWIND_DIRECT_KEYS)) {
+        add(current to shortcutLabel(current))
       }
       addAll(ExperienceStore.HOTKEY_KEYS.map { it to shortcutLabel(it) })
       if (action.rewind) addAll(ExperienceStore.REWIND_DIRECT_KEYS.map { -it to shortcutLabel(-it) })
     }
     ChoiceDialog(title = stringResource(hotkeyLabel(action)), options = options, current = current,
       onPick = { code ->
-        if (code == CAPTURE_FAST_FORWARD_BUTTON) {
+        if (code == CAPTURE_SHORTCUT_BUTTON) {
           editing = null
-          capturing = true
+          capturing = action
         } else bind(action, code)
       },
       onDismiss = { editing = null })
   }
-  if (capturing) {
-    DisposableEffect(context) {
+  capturing?.let { action ->
+    DisposableEffect(context, action) {
       var pressedButton: Pair<Int, Int>? = null
       val dialog = PlatformAlertDialog.Builder(context)
         .setTitle(R.string.fast_forward_capture)
         .setMessage(R.string.fast_forward_capture_hint)
         .setNegativeButton(android.R.string.cancel, null)
         .create()
-      dialog.setOnKeyListener { _, key, event ->
-        if (key == KeyEvent.KEYCODE_BUTTON_B) {
-          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.dismiss()
-          return@setOnKeyListener true
-        }
-        val code = FastForwardButton.eventCode(event, Controllers.isGameController(event.device))
+      dialog.setOnKeyListener { _, _, event ->
+        val code = ShortcutButton.eventCode(event, Controllers.isGameController(event.device))
           ?: return@setOnKeyListener false
         val button = event.deviceId to code
         when (event.action) {
@@ -350,14 +344,14 @@ private const val CAPTURE_FAST_FORWARD_BUTTON = Int.MIN_VALUE
           KeyEvent.ACTION_UP -> if (pressedButton == button) {
             pressedButton = null
             if (!event.isCanceled) {
-              bind(HotkeyAction.REWIND_FORWARD, -code)
+              bind(action, -code)
               dialog.dismiss()
             }
           }
         }
         true
       }
-      dialog.setOnDismissListener { capturing = false }
+      dialog.setOnDismissListener { capturing = null }
       dialog.show()
       onDispose {
         dialog.setOnDismissListener(null)

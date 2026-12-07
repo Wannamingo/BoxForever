@@ -387,7 +387,7 @@ void nc_kernel_title_fixups(NcKernel *k, const struct HleXbeInfo *xbe);
  * as XeLoadSection loads one */
 void nc_kernel_section_fixups(NcKernel *k, uint32_t va, uint32_t len, const char *name);
 /* ... and over the sections a savestate's load brought (saved before a fixup) */
-void nc_kernel_loaded_fixups(NcKernel *k);
+void nc_kernel_loaded_fixups(NcKernel *k, uint32_t title_id);
 
 /* ex.c: the console's video settings, as the dashboard keeps them: the
  * EEPROM's video flags (XC_VIDEO_FLAGS: NC_VIDEO_*) and the AV pack the

@@ -47,6 +47,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.CheatInfo
 import com.rfandango.haku_x.data.Controllers
+import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.GyroscopeMode
@@ -515,6 +516,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     plugged = Controllers.load(this).padMask(Controllers.connected())
     args += "pads=%x".format(plugged)
     args += "lightgun=${if (touchLightGun) 1 else 0}"
+    if (BuildConfig.TRACE_APU_IDLE) {
+      android.system.Os.setenv("NC_TRACE_APU_IDLE", "1", false)
+    }
     /* The game's driver choice takes precedence over the application default. */
     GpuDriverHelper.init(this)
     val driverOverride = overrides?.gpuDriver
@@ -687,10 +691,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   internal fun handleTimelineShortcut(event: KeyEvent): Boolean {
+    // Keep the timeline's confirm, cancel and seek controls available for standalone presses.
     val gamepad = Controllers.isGameController(event.device)
-    val direct = experience.directForwardKey(event, gamepad)
+    val direct = experience.directShortcutKey(event, gamepad, rewindOnly = true)
+    val navigation = event.keyCode == KeyEvent.KEYCODE_BUTTON_A || event.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
+      event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
     return (gamepad || direct != null) &&
-      experience.onKey(event, rewindOnly = true, directKey = direct, gamepad = gamepad) { }
+      experience.onKey(event, rewindOnly = true, directKey = direct, gamepad = gamepad,
+        allowStandalone = !navigation) { }
   }
 
   private fun setLoupeHeld(deviceId: Int, held: Boolean) {
@@ -1550,12 +1558,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
       })
     }
-    val pins = quickSettings.getStringSet("pins", emptySet()).orEmpty()
+    val pins = getSharedPreferences("pause_pins", MODE_PRIVATE).getStringSet("pins", emptySet()).orEmpty()
     val quick = pauseSettings()
-    items += quick.filter { it.key in pins }.map { PauseMenu.Action(it.id, it.label, it.open) }
-    item(PauseActionId.QUICK_SETTINGS, R.string.interface_quick_settings, ::editPauseSettings)
-    if ("touch" !in pins && !touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
-      item(PauseActionId.TOUCH_PROFILE, R.string.game_touch_profile, ::showTouchProfiles)
+    item(PauseActionId.QUICK_SETTINGS, R.string.interface_quick_settings) {}
+    items += quick.map {
+      PauseMenu.Action(it.id, it.label, it.open, it.id == PauseActionId.TOUCH_PROFILE || it.key in pins)
     }
     if (!touchLightGun && touchControlProfile == TouchControlProfile.RACING) {
       items += PauseMenu.Action(PauseActionId.RACING_STEERING,
@@ -1590,7 +1597,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     item(PauseActionId.REPORT, R.string.problem_report_title, ::showProblemReport)
     val panel = PauseMenu(this, title, items)
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
-    panel.onAction = { action -> action(); dialog.dismiss() }
+    panel.onAction = { action ->
+      if (action.id == PauseActionId.QUICK_SETTINGS) showQuickSettings(quick, panel, dialog)
+      else {
+        action.run()
+        dialog.dismiss()
+      }
+    }
     panel.attach(dialog)
   }
 
@@ -1633,9 +1646,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
-  private data class PauseSetting(val key: String, val id: PauseActionId, val title: Int, val label: String, val open: () -> Unit)
-
-  private val quickSettings by lazy { getSharedPreferences("pause_pins", MODE_PRIVATE) }
+  private data class PauseSetting(val key: String, val id: PauseActionId, val label: String, val open: () -> Unit)
 
   private fun pauseSettings(): List<PauseSetting> {
     val aspect = launchSettings?.values?.get(GameSetting.ASPECT.key) ?: ASPECT_AUTO
@@ -1645,31 +1656,54 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       "$aspectLabel · ${getString(R.string.ux_value_next, getString(com.rfandango.haku_x.ui.settings.aspectLabel(nextAspect)))}"
     val session = getString(R.string.interface_session)
     return buildList {
-      add(PauseSetting("aspect", PauseActionId.ASPECT, R.string.settings_aspect, "${getString(R.string.settings_aspect)} · $aspectValue", ::showPauseAspect))
-      add(PauseSetting("volume", PauseActionId.VOLUME, R.string.exp_volume, "${getString(R.string.exp_volume)} · ${experience.volume}% · $session", ::showPauseVolume))
+      add(PauseSetting("aspect", PauseActionId.ASPECT, "${getString(R.string.settings_aspect)} · $aspectValue", ::showPauseAspect))
+      add(PauseSetting("volume", PauseActionId.VOLUME, "${getString(R.string.exp_volume)} · ${experience.volume}% · $session", ::showPauseVolume))
       val hud = getString(if (fpsOn) R.string.game_settings_on else R.string.game_settings_off)
-      add(PauseSetting("hud", PauseActionId.HUD, R.string.extra_hud, "${getString(R.string.extra_hud)} · $hud · $session", ::togglePauseHud))
+      add(PauseSetting("hud", PauseActionId.HUD, "${getString(R.string.pause_hud_toggle)} · $hud · $session", ::togglePauseHud))
       if (!touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
         val scope = if (sessionTouchProfile != null) " · $session" else ""
-        add(PauseSetting("touch", PauseActionId.TOUCH_PROFILE, R.string.game_touch_profile,
+        add(PauseSetting("touch", PauseActionId.TOUCH_PROFILE,
           "${getString(R.string.game_touch_profile)} · ${getString(touchControlProfile.labelRes)}$scope", ::showTouchProfiles))
+      }
+      if (BuildConfig.SLANG_PRESETS && nativeSlangAvailable()) {
+        val selected = ExperienceStore(this@NativeCoreActivity).slangPreset(gameKey())
+        val value = SlangPresets(this@NativeCoreActivity).find(selected)?.label
+          ?: getString(if (SlangPresets.isImported(selected)) R.string.slang_missing else R.string.slang_off)
+        add(PauseSetting("slang", PauseActionId.SLANG,
+          "${getString(R.string.slang_choose)} · $value", ::showSlangPresets))
       }
     }
   }
 
-  private fun editPauseSettings() {
-    val options = pauseSettings()
-    val pinned = quickSettings.getStringSet("pins", emptySet()).orEmpty().toMutableSet()
-    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.interface_quick_settings)
-      .setMultiChoiceItems(options.map { getString(it.title) }.toTypedArray(),
-        BooleanArray(options.size) { options[it].key in pinned }) { _, index, checked ->
-        if (checked) pinned.add(options[index].key) else pinned.remove(options[index].key)
+  private fun showQuickSettings(options: List<PauseSetting>, panel: PauseMenu, pause: AlertDialog) {
+    val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.interface_quick_settings)
+      .setItems(options.map { it.label }.toTypedArray()) { _, index ->
+        options[index].open()
+        pause.dismiss()
       }
       .setNegativeButton(android.R.string.cancel, null)
-      .setPositiveButton(android.R.string.ok) { _, _ ->
-        quickSettings.edit().putStringSet("pins", pinned).apply()
-        showMenu()
-      })
+      .setPositiveButton(R.string.pause_reorder) { _, _ -> panel.startEdit() })
+    dialog.listView.requestFocus()
+    dialog.listView.setSelection(0)
+    dialog.setOnKeyListener { _, key, event ->
+      when (key) {
+        KeyEvent.KEYCODE_BUTTON_A -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            val list = dialog.listView
+            val selected = list.selectedItemPosition
+            if (dialog.currentFocus === list && selected >= 0) {
+              list.performItemClick(list.selectedView, selected, list.getItemIdAtPosition(selected))
+            } else dialog.currentFocus?.performClick()
+          }
+          true
+        }
+        KeyEvent.KEYCODE_BUTTON_B -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.cancel()
+          true
+        }
+        else -> false
+      }
+    }
   }
 
   private fun showPauseAspect() {
@@ -1858,7 +1892,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   private fun showPostShaders() {
-    val store = com.rfandango.haku_x.data.ExperienceStore(this)
+    val store = ExperienceStore(this)
     val game = gameKey()
     val imported = if (BuildConfig.SLANG_PRESETS && nativeSlangAvailable()) SlangPresets(this) else null
     val preset = imported?.find(store.slangPreset(game))
@@ -1873,8 +1907,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     val panel = com.rfandango.haku_x.ui.settings.PostShaderPanel(
       this, store.effective(game), store.effective(), getString(status), ::nativeSetPostShaderControls,
-      imported?.let { library ->
-        (preset?.label ?: getString(R.string.slang_title)) to { chooseSlangPreset(store, library, game) }
+      imported?.let {
+        (preset?.label ?: getString(R.string.slang_title)) to ::showSlangPresets
       },
     )
     val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.shader_title)
@@ -1896,20 +1930,26 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
-  private fun chooseSlangPreset(store: com.rfandango.haku_x.data.ExperienceStore, library: SlangPresets, game: String) {
+  private fun showSlangPresets() {
+    val store = ExperienceStore(this)
+    val library = SlangPresets(this)
+    val game = gameKey()
     Thread {
       val selection = store.ownSlangPreset(game)
-      val loaded = runCatching { library.installed(selection) }
+      val loaded = runCatching { library.installed(store.slangPreset(game)) }
       runOnUiThread {
         if (isFinishing || isDestroyed) return@runOnUiThread
+        val presets = loaded.getOrElse {
+          Toast.makeText(this, R.string.slang_library_unavailable, Toast.LENGTH_LONG).show()
+          emptyList()
+        }
         val entries = listOf(null to getString(R.string.extra_picture_use_global_value),
-          SlangPresets.BUILTIN to getString(R.string.slang_builtin)) +
-          loaded.getOrDefault(emptyList()).map { it.id to it.label }
+          SlangPresets.BUILTIN to getString(R.string.slang_off)) + presets.map { it.id to it.label }
         val current = entries.indexOfFirst { it.first == selection }
         showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.slang_title)
           .setSingleChoiceItems(entries.map { it.second }.toTypedArray(), current) { dialog, index ->
             runCatching {
-              store.setSlangPreset(game, entries[index].first)
+              library.select(store, game, entries[index].first)
               nativeSetSlangPreset(library.find(store.slangPreset(game))?.file?.path)
             }.onFailure { Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
             dialog.dismiss()
@@ -2253,11 +2293,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val padRouter = router
     if (editorBar == null && menuDialogs == 0) {
       val gamepad = Controllers.isGameController(event.device)
-      val direct = experience.directForwardKey(event, gamepad)
-      if (direct != null) {
-        experience.onKey(event, directKey = direct, gamepad = gamepad) { padRouter?.onKey(it) }
-        return true
-      }
+      val direct = experience.directShortcutKey(event, gamepad)
+      if (direct != null &&
+        experience.onKey(event, directKey = direct, gamepad = gamepad) { padRouter?.onKey(it) }) return true
       if (padRouter?.bindsMacroKey(event) == true && padRouter.onKey(event)) return true
       if (gamepad && experience.onKey(event) { padRouter?.onKey(it) }) return true
     }

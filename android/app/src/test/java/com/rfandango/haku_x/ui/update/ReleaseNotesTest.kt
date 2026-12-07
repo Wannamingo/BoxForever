@@ -7,6 +7,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReleaseNotesTest {
+  @Test fun release317ShowsItsOwnNotesAfterAnUpgrade() {
+    assertEquals(R.array.release_317_changes, releaseNotesFor(61))
+    assertTrue(shouldShowReleaseNotes(61, 60, updatedInPlace = true))
+    assertFalse(shouldShowReleaseNotes(61, 61, updatedInPlace = true))
+  }
+
   @Test fun release316ShowsItsOwnNotesAfterAnUpgrade() {
     assertEquals(R.array.release_316_changes, releaseNotesFor(60))
     assertTrue(shouldShowReleaseNotes(60, 59, updatedInPlace = true))

@@ -9,4 +9,5 @@
   <string name="controller_macro_bind">Assign physical button</string>
   <string name="controller_macro_in_use">%1$s (used by a macro)</string>
   <string name="controller_macro_conflict">%1$s is already assigned to another macro. Press a different button.</string>
+  <string name="touch_toggle_buttons">Tap to hold buttons</string>
 </resources>

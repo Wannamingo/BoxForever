@@ -6,21 +6,42 @@ import com.rfandango.haku_x.overlay.ControlId
 /** Publish a single pad state per change, including chords and overlapping touches. */
 internal class TouchButtonState(private val send: (Set<Button>) -> Unit) {
   private val sources = mutableMapOf<ControlId, Set<Button>>()
+  private val latched = mutableSetOf<Button>()
   private var active = emptySet<Button>()
 
-  fun replace(source: ControlId, buttons: Set<Button>) {
+  fun isLatched(button: Button): Boolean = button in latched
+  val latchHash: Int get() = latched.hashCode()
+
+  fun replace(source: ControlId, buttons: Set<Button>, toggle: Set<Button> = emptySet(), latchNew: Boolean = true) {
+    if (latchNew && toggle.isNotEmpty()) {
+      val newlyPressed = (buttons - sources[source].orEmpty()).intersect(toggle)
+      if (newlyPressed.isNotEmpty()) {
+        if (latched.containsAll(newlyPressed)) latched.removeAll(newlyPressed)
+        else latched.addAll(newlyPressed)
+      }
+    }
     if (buttons.isEmpty()) sources.remove(source) else sources[source] = buttons
-    val next = sources.values.flatten().toSet()
+    val next = latched.toMutableSet()
+    for (held in sources.values) for (button in held) {
+      if (button !in toggle) next.add(button)
+    }
+    publish(next)
+  }
+
+  private fun publish(next: Set<Button>) {
     if (next != active) {
       active = next
       send(next)
     }
   }
 
-  fun clear() {
+  fun clearTouches() {
     sources.clear()
-    if (active.isEmpty()) return
-    active = emptySet()
-    send(active)
+    publish(latched.toSet())
+  }
+
+  fun clear() {
+    latched.clear()
+    clearTouches()
   }
 }

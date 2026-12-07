@@ -26,7 +26,7 @@
   <string name="fast_forward_200">2× (200%)</string>
   <string name="fast_forward_hint">Hold the assigned button during play to speed up. In the rewind timeline, it moves one point forward.</string>
   <string name="fast_forward_capture">Press a controller button</string>
-  <string name="fast_forward_capture_hint">Press and release the extra button you want to use for fast-forward.</string>
+  <string name="fast_forward_capture_hint">Press and release the controller button you want to assign.</string>
   <string name="fast_forward_button_number">Button %1$d</string>
   <string name="fast_forward_scan_code">Scan code %1$d</string>
   <string name="fast_forward_offline">Fast-forward is available with Xbox networking off.</string>

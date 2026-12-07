@@ -72,11 +72,13 @@
   <string name="game_patch_optional_checksum">SHA-1 или SHA-256 исходного файла (необязательно)</string>
   <string name="game_patch_unsupported">Выберите файл патча IPS, BPS или xdelta.</string>
   <string name="game_patch_apply">Установить</string>
-  <string name="pause_reorder">Изменить порядок</string>
-  <string name="pause_reorder_help">Удерживайте и перетаскивайте пункт. На геймпаде нажмите A, переместите пункт крестовиной и снова нажмите A.</string>
+  <string name="pause_reorder">Настроить меню паузы</string>
+  <string name="pause_reorder_help">Отметьте нужные пункты. Чтобы переместить пункт, удерживайте и тяните его или воспользуйтесь кнопкой A и крестовиной.</string>
   <string name="pause_reorder_done">Готово</string>
-  <string name="pause_reorder_reset">Сбросить порядок</string>
+  <string name="pause_reorder_reset">Сбросить меню</string>
+  <string name="pause_reorder_show">Показывать «%1$s»</string>
   <string name="pause_reorder_picked">%1$s, выбран для перемещения</string>
+  <string name="pause_hud_toggle">Однострочный HUD</string>
   <string name="game_dlc_install">Установить DLC для Xbox</string>
   <string name="game_dlc_pick_zip">Выберите ZIP с папками DLC из TDATA и файлами ContentMeta.xbx.</string>
   <string name="game_dlc_plan">%1$s (%2$s) · комплектов %3$d · файлов %4$d</string>

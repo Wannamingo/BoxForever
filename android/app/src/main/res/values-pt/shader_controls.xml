@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="slang_title">Predefinição Slang</string>
+  <string name="slang_choose">Escolher predefinição Slang</string>
+  <string name="slang_off">Slang desativado</string>
   <string name="slang_builtin">Shader integrado</string>
   <string name="slang_missing">Importe novamente a predefinição selecionada</string>
   <string name="slang_import_zip">Importar ZIP de predefinições</string>
