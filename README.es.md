@@ -6,15 +6,23 @@
 
 BoxForever es un emulador de la Xbox original para Android. Requiere un dispositivo ARM64 con Android 9 o posterior.
 
-**[Descargar APK 3.1.6](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.6/BoxForever-3.1.6-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.6) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
+**[Descargar APK 3.1.7](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.7/BoxForever-3.1.7-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.7) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
-[Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/) · [Jugar por Internet](https://wannamingo.github.io/BoxForever/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.6/BoxForever-Host-Windows.exe)
+[Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/) · [Jugar por Internet](https://wannamingo.github.io/BoxForever/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.7/BoxForever-Host-Windows.exe)
 
 ## Apoya a BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — apoyar en rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novedades de BoxForever 3.1.6
+## Novedades de BoxForever 3.1.7
+
+- Mantén los botones táctiles con un toque y suéltalos con otro. Una macro puede mantener LT y RT a la vez.
+- Se corrigieron el sonido de NFS Carbon, el arranque de Republic Commando y los gráficos de Legacy of Kain: Defiance. Ya se inician las dos ediciones de Prince of Persia de Akella probadas.
+- L1/R1 cambian de grupo en la biblioteca. Exporta portadas, personaliza las acciones de pausa y añade el control del HUD a los ajustes rápidos.
+
+[Notas completas de la versión (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.7#english)
+
+## Funciones añadidas en BoxForever 3.1.6
 
 - La barra compacta viene activada. La búsqueda ocupa el espacio libre. L1/R1 recorren la barra, los juegos o las secciones de ajustes según el foco.
 - BoxForever Host abre juegos XISO de tu PC mediante Tailscale. Los juegos de Host y SMB aparecen en Carpeta de red.
@@ -77,7 +85,7 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 ## Instalación
 
-1. Descarga el APK firmado. La versión 3.1.6 usa el paquete `io.github.wannamingo.boxforever`, por lo que Android la instala por separado de la versión pública 2.0.0. Conserva la instalación anterior hasta transferir y comprobar los datos que necesites. Las actualizaciones con el mismo identificador mantienen los datos de la aplicación.
+1. Descarga el APK firmado. La versión 3.1.7 usa el paquete `io.github.wannamingo.boxforever`, por lo que Android la instala por separado de la versión pública 2.0.0. Conserva la instalación anterior hasta transferir y comprobar los datos que necesites. Las actualizaciones con el mismo identificador mantienen los datos de la aplicación.
 2. En la biblioteca, selecciona la carpeta que contiene tus imágenes ISO, XISO, CCI, CHD o CSO. También puedes iniciar juegos desde carpetas con `default.xbe`.
 3. Selecciona un controlador general en Ajustes o uno específico en la ficha del juego. Opciones disponibles: Vulkan del sistema, MaliSX2 0.6.1, Unified 0.5.1, Unified 0.5.15 experimental e importación desde ZIP.
 
@@ -91,7 +99,7 @@ BoxForever es compatible con ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG 
 
 ## Compilación y código fuente
 
-El código de la versión 3.1.6 está en la etiqueta `boxforever-v3.1.6` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.6/android/README.md)
+El código de la versión 3.1.7 está en la etiqueta `boxforever-v3.1.7` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.7/android/README.md)
 
 ## Licencia y créditos
 
