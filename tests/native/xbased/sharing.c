@@ -36,3 +36,137 @@ unsigned test_sharing(NcKernel *k) {
     for(unsigned i=0;i<MAX_FILES;i++)if(g_files[i].used){if(g_files[i].fd>=0)close(g_files[i].fd);g_files[i].used=false;}
     unlink(path);rmdir(part);rmdir(dir);return 12;
 }
+/* FILE fixture with a real guest name, saved before the Android root changed. */
+void nc_movie_reset(void) {}
+
+static bool reload_files(unsigned version)
+{
+    NcBuf bytes = {0};
+    assert(nc_file_state_save(&bytes) && !bytes.fail);
+    /* No directory entries. FILE v2–v4 appended scalar fields at the end of
+     * the file record, so remove those suffix fields for older fixtures. */
+    size_t length = bytes.len;
+    for (unsigned i = 0; i < nc_rec_NcFile.nfields; i++) {
+        const NcField *field = &nc_rec_NcFile.fields[i];
+        if (field->since > version) length -= (size_t)field->esize * field->count;
+    }
+    NcRd record = {.p = bytes.p, .len = length};
+    const bool restored = nc_file_state_load(&record, version);
+    assert(!record.fail && record.pos == length);
+    nc_buf_free(&bytes);
+    return restored;
+}
+
+static bool restore_file(const char *saved_host, const char *guest, uint64_t position, unsigned version, int saved_partition)
+{
+    NcFile *file = file_new();
+    assert(file == &g_files[0]);
+    file->kind = F_HOST;
+    file->partition = saved_partition;
+    file->pos = position;
+    snprintf(file->path, sizeof(file->path), "%s", guest);
+    snprintf(file->host, sizeof(file->host), "%s", saved_host);
+
+    return reload_files(version);
+}
+
+static void expect_saved_file(const char *host, char expected)
+{
+    const NcFile *file = &g_files[0];
+    assert(file->fd >= 0 && !strcmp(file->host, host) && file->pos == 2);
+    char byte;
+    assert(pread(file->fd, &byte, 1, (off_t)file->pos) == 1 && byte == expected);
+    file_drop(&g_files[0]);
+}
+
+static void write_fixture(const char *path, const char *contents)
+{
+    const int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(fd >= 0);
+    assert(write(fd, contents, strlen(contents)) == (ssize_t)strlen(contents));
+    assert(close(fd) == 0);
+}
+
+unsigned test_file_reopen(void)
+{
+    char root[] = "/data/local/tmp/hakux-file-restore-XXXXXX";
+    assert(mkdtemp(root));
+    char previous[512], current[512], old_partition[512], current_partition[512];
+    snprintf(previous, sizeof(previous), "%s/com.old.boxforever", root);
+    snprintf(current, sizeof(current), "%s/com.new.boxforever", root);
+    snprintf(old_partition, sizeof(old_partition), "%s/Partition4", previous);
+    snprintf(current_partition, sizeof(current_partition), "%s/Partition4", current);
+    assert(!mkdir(previous, 0700) && !mkdir(current, 0700));
+    assert(!mkdir(old_partition, 0700) && !mkdir(current_partition, 0700));
+
+    char old_sounds[512], sounds[512], old_file[512], moved_file[512];
+    snprintf(old_sounds, sizeof(old_sounds), "%s/Sounds", old_partition);
+    snprintf(sounds, sizeof(sounds), "%s/sOuNdS", current_partition);
+    assert(!mkdir(old_sounds, 0700) && !mkdir(sounds, 0700));
+    snprintf(old_file, sizeof(old_file), "%s/UI_SOUND.xwb", old_sounds);
+    snprintf(moved_file, sizeof(moved_file), "%s/ui_sound.XWB", sounds);
+    write_fixture(old_file, "old-source");
+    write_fixture(moved_file, "current-hdd");
+
+    const char *guest = "\\Device\\Harddisk0\\Partition4\\Sounds\\UI_SOUND.xwb";
+    nc_io_set_hdd_root(previous);
+    assert(restore_file(old_file, guest, 2, 4, 4));
+    expect_saved_file(old_file, 'd');
+    puts("PASS FILE opens the original HDD on the same root");
+
+    nc_io_set_hdd_root(current);
+    assert(restore_file(old_file, guest, 2, 1, 4));
+    expect_saved_file(moved_file, 'r');
+    puts("PASS FILE resolves moved slot on current HDD with FATX case matching");
+
+    assert(!unlink(moved_file));
+    assert(!restore_file(old_file, guest, 2, 4, 4));
+    assert(g_files[0].fd == -1 && access(old_file, F_OK) == 0 && access(moved_file, F_OK) != 0);
+    file_drop(&g_files[0]);
+    puts("PASS FILE v4 rejects a missing cache file without using the previous root or creating a placeholder");
+
+    assert(restore_file(old_file, guest, 2, 1, 4));
+    struct stat created;
+    char placeholder[512];
+    snprintf(placeholder, sizeof(placeholder), "%s/UI_SOUND.xwb", sounds);
+    assert(g_files[0].del && !strcmp(g_files[0].host, placeholder));
+    assert(!fstat(g_files[0].fd, &created) && created.st_size == 0);
+    file_drop(&g_files[0]);
+    assert(!unlink(placeholder));
+    puts("PASS legacy FILE v1 keeps the existing deleted-open cache fallback on the current HDD");
+
+    char part7[512], renamed[512];
+    snprintf(part7, sizeof(part7), "%s/Partition7", current);
+    assert(!mkdir(part7, 0700));
+    snprintf(renamed, sizeof(renamed), "%s/Moved.bin", part7);
+    write_fixture(renamed, "file");
+    assert(restore_file(old_file, "\\Device\\Harddisk0\\Partition7\\moved.bin", 2, 4, 4));
+    expect_saved_file(renamed, 'l');
+    puts("PASS FILE accepts the current guest partition after a cross-partition rename");
+
+    NcFile *dir = file_new();
+    assert(dir == &g_files[0]);
+    dir->kind = F_HOST;
+    dir->is_dir = true;
+    dir->partition = 7;
+    strcpy(dir->path, "\\Device\\Harddisk0\\Partition7\\Missing\\Older");
+    snprintf(dir->host, sizeof(dir->host), "%s/Partition7/Missing/Older", previous);
+    dir->nlisting = dir->dir_next = 1;
+    dir->listing = calloc(1, sizeof(*dir->listing));
+    assert(dir->listing);
+    strcpy(dir->listing[0].name, "saved-entry");
+    assert(reload_files(4));
+    char restored_dir[512];
+    snprintf(restored_dir, sizeof(restored_dir), "%s/Missing/Older", part7);
+    assert(dir->is_dir && dir->fd < 0 && !strcmp(dir->host, restored_dir));
+    assert(dir->nlisting == 1 && dir->dir_next == 1 && !strcmp(dir->listing[0].name, "saved-entry"));
+    assert(access(restored_dir, F_OK) != 0);
+    file_drop(dir);
+    puts("PASS FILE restores cached directory listing with a missing parent");
+
+    assert(!unlink(renamed) && !rmdir(part7));
+    assert(!unlink(old_file) && !rmdir(old_sounds) && !rmdir(sounds));
+    assert(!rmdir(old_partition) && !rmdir(current_partition));
+    assert(!rmdir(previous) && !rmdir(current) && !rmdir(root));
+    return 6;
+}

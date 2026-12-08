@@ -37,6 +37,8 @@
 #include "hw/xbox/hle/vk/quirks.h"
 #include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/swapchain.h"
+#include "hw/xbox/hle/vk/frame_metrics.h"
+#include "hw/xbox/hle/vk/frame_trace.h"
 
 #include <android/native_window.h>
 #include <pthread.h>
@@ -115,6 +117,8 @@ static struct {
     bool shown;
     uint64_t shown_key;
     HlePendingPresent pending;
+    uint32_t unchanged_gen, timing_epoch, present_id;
+    uint64_t timing_poll_ns;
 } g_ps;
 
 /* Unique guest frames queued to the window, excluding shader-only redraws. */
@@ -828,6 +832,7 @@ static VkResult make_images(VkSwapchainKHR sc, VkFormat format)
 /* The window gone, or another: its swapchain and surface go. */
 static void drop_window(void)
 {
+    hle_frames_surface(false);
     g_ps.shown = false;
     if (g_ps.sc || g_ps.surf) {
         idle();
@@ -953,6 +958,12 @@ static bool make_swapchain(uint32_t w, uint32_t h)
         return false;
     }
     g_ps.fmt = fmt.format;
+    g_ps.present_id = 0;
+    g_ps.timing_poll_ns = 0;
+    hle_frames_swapchain(++g_ps.timing_epoch);
+    hle_frames_surface(true);
+    hle_frame_trace("swapchain", "epoch=%u size=%ux%u display_timing=%d",
+                    g_ps.timing_epoch, w, h, g_hvk.caps.display_timing);
     hle_log("hakuX-hle-back", "present: swapchain %ux%u (the window %ux%u, turned %u degrees), %u images, "
             "format %d", w, h, g_ps.wsize.width, g_ps.wsize.height, turn * 90, g_ps.nimg, fmt.format);
     return true;
@@ -1011,10 +1022,52 @@ static void lose_window(void)
     drop_window();
 }
 
+static HleFrameId presented_id(void)
+{
+    return g_ps.have ? (HleFrameId){g_ps.f.title_epoch, g_ps.f.swap_id} : (HleFrameId){0};
+}
+
+static int timing_order(const void *a, const void *b)
+{
+    const uint64_t x = ((const VkPastPresentationTimingGOOGLE *)a)->actualPresentTime;
+    const uint64_t y = ((const VkPastPresentationTimingGOOGLE *)b)->actualPresentTime;
+    return (x > y) - (x < y);
+}
+
+/* WSI returns completed timing records asynchronously; this path never waits for a present. */
+static void poll_display_timing(void)
+{
+    if (!g_ps.sc || !g_hvk.caps.display_timing || !T.vkGetPastPresentationTimingGOOGLE) return;
+    const uint64_t now = hle_now_ns();
+    if (now < g_ps.timing_poll_ns) return;
+    g_ps.timing_poll_ns = now + 25000000;
+    VkPastPresentationTimingGOOGLE timings[32];
+    uint32_t n = ARRAY_SIZE(timings);
+    const VkResult r = T.vkGetPastPresentationTimingGOOGLE(g_hvk.dev, g_ps.sc, &n, timings);
+    if (r != VK_SUCCESS && r != VK_INCOMPLETE) return;
+    qsort(timings, n, sizeof(*timings), timing_order);
+    for (uint32_t i = 0; i < n; i++) {
+        const VkPastPresentationTimingGOOGLE *sample = &timings[i];
+        if (!sample->actualPresentTime) continue;
+        hle_frames_displayed(g_ps.timing_epoch, sample->presentID, sample->actualPresentTime);
+        hle_frame_trace("displayed", "vk_epoch=%u id=%u actual=%llu",
+                        g_ps.timing_epoch, sample->presentID, (unsigned long long)sample->actualPresentTime);
+    }
+}
+
 static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, bool shader_fallback)
 {
+    const bool timed = g_hvk.caps.display_timing && T.vkGetPastPresentationTimingGOOGLE;
+    if (timed && !++g_ps.present_id) {
+        ++g_ps.present_id;
+        hle_frames_swapchain(++g_ps.timing_epoch);
+    }
+    const VkPresentTimeGOOGLE time = {.presentID = g_ps.present_id};
+    const VkPresentTimesInfoGOOGLE times = {.sType = VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE,
+                                         .swapchainCount = 1, .pTimes = &time};
+    const HleFrameId id = presented_id();
     const VkPresentInfoKHR pi = {
-        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = cpu_wait ? 0 : 1,
+        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = timed ? &times : NULL, .waitSemaphoreCount = cpu_wait ? 0 : 1,
         .pWaitSemaphores = &g_ps.drawn[g_ps.idx], .swapchainCount = 1,
         .pSwapchains = &g_ps.sc, .pImageIndices = &g_ps.idx };
     hle_vk_queue_lock();
@@ -1023,12 +1076,20 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
     const int64_t elapsed = hle_now_ns() - start;
     hle_vk_queue_unlock();
     g_present_ns += elapsed;
+    hle_frame_trace("vkQueuePresentKHR", "%u %u vk_epoch=%u id=%u start=%lld duration=%lld result=%d",
+                    id.epoch, id.swap, g_ps.timing_epoch, timed ? time.presentID : 0,
+                    (long long)start, (long long)elapsed, pr);
+    if (pr != VK_SUCCESS && pr != VK_SUBOPTIMAL_KHR) hle_frames_failure(id, HLE_FRAME_PRESENT);
     if (elapsed >= 100000000ll) {
         hle_log("hakuX-hle-back", "vkQueuePresentKHR: start=%lld ns duration=%.1f ms result=%d "
                 "submitted=%llu completed=%llu", (long long)start, elapsed / 1e6, pr,
                 (unsigned long long)g_ps.submitted, (unsigned long long)g_ps.completed);
     }
     if (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR) {
+        const bool shader_redraw = hle_present_shader_mode() == POST_TEMPORAL ||
+                                   shader_gen != g_shader_presented_gen;
+        hle_frames_queued(id, shader_redraw, g_ps.timing_epoch, timed ? time.presentID : 0,
+                          (uint64_t)(start + elapsed));
         g_window_present_ns = (uint64_t)start;
         g_ps.shown = true;
         g_ps.shown_key = key;
@@ -1062,12 +1123,14 @@ bool hle_present_flush_pending(void)
     if (g_ps.failed || hle_vk_lost()) {
         return false;
     }
+    poll_display_timing();
     if (!g_ps.pending.value) {
         return true;
     }
     const VkResult r = hle_present_wait_pending(&g_ps.pending, HLE_PRESENT_REFRESH_WAIT_NS,
                                                wait_value, present_submitted);
     if (r != VK_TIMEOUT && r != VK_SUCCESS) {
+        hle_frames_failure(presented_id(), HLE_FRAME_PRESENT);
         g_ps.failed = true;
     }
     return r == VK_SUCCESS && !g_ps.failed;
@@ -1085,7 +1148,13 @@ bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key)
     if (front != g_ps.have) {
         return false;
     }
+    g_ps.unchanged_gen = gen;
     return !front || (gen == g_ps.f.gen && swap_id == g_ps.f.swap_id);
+}
+
+bool hle_present_wait_for_front(uint64_t deadline_ns)
+{
+    return hle_disp_wait_for_front(g_ps.have, g_ps.unchanged_gen, g_ps.f.swap_id, deadline_ns);
 }
 
 bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h)
@@ -1134,10 +1203,15 @@ bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h)
         g_ps.failed = r != VK_TIMEOUT;
         return false;
     }
+    const HleFrameId attempted = hle_frames_acquire_start();
     const int64_t ta0 = hle_now_ns();
     r = hle_present_acquire_image(T.vkAcquireNextImageKHR, g_hvk.dev, g_ps.sc, f->acquired, &g_ps.idx);
     const int64_t acquire_elapsed = hle_now_ns() - ta0;
     g_acquire_ns += acquire_elapsed;
+    hle_frame_trace("acquire", "%u %u vk_epoch=%u start=%lld duration=%lld result=%d",
+                    attempted.epoch, attempted.swap, g_ps.timing_epoch, (long long)ta0,
+                    (long long)acquire_elapsed, r);
+    hle_frames_acquire_end(attempted, r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR);
     if (acquire_elapsed >= 50000000ll) {
         hle_log("hakuX-hle-back",
                 "vkAcquireNextImageKHR: start=%lld ns duration=%.1f ms result=%d submitted=%llu completed=%llu",
@@ -1179,7 +1253,7 @@ bool hle_present_frame(uint32_t *w, uint32_t *h, bool *horplus)
         g_ps.have = false;              /* the display was made again: its image is gone */
     }
     HleDispFrame f;
-    if (hle_disp_acquire(&f) && (!g_ps.have || f.slot != g_ps.f.slot)) {
+    if (hle_disp_acquire(&f, true) && (!g_ps.have || f.slot != g_ps.f.slot)) {
         /* a new frame: the one shown goes back (its reads are submitted, and
          * the render thread's next write of it comes after them) */
         if (g_ps.have) {
@@ -1606,6 +1680,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
         g_ps.submitted = value;
         f->value = value;
     } else {
+        hle_frames_failure(presented_id(), HLE_FRAME_SUBMIT);
         hle_vk_check(r, "vkQueueSubmit2 (present)");
         g_ps.failed = true;            /* no submit consumed this frame's acquire semaphore */
     }

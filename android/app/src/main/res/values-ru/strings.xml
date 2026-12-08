@@ -708,4 +708,7 @@
   <string name="insignia_ready_not">Чтобы закончить настройку, вернись к оставшимся шагам.</string>
   <string name="insignia_ready_tips">Обновления игр</string>
   <string name="insignia_ready_tips_text">Если игра предложит обновление, дождись установки. Для обновлений используй исходный образ своего диска. Для новой версии игры могут понадобиться совместимые моды.</string>
+    <string name="hud_guest_fps">Гость %1$.1f FPS</string>
+    <string name="hud_queued_fps">В очереди %1$.1f FPS</string>
+    <string name="hud_displayed_fps">На экране %1$.1f FPS</string>
 </resources>

@@ -11,14 +11,6 @@ void nc_log(const char *tag,const char *fmt,...) { (void)tag; (void)fmt; }
 void nc_kernel_request_stop(NcKernel *k,NcFrame *f,const char *fmt,...) { (void)k;(void)f;(void)fmt; abort(); }
 void nc_kernel_clock_arm(NcKernel *k) { (void)k; }
 void nc_context_set_gpr(NcCpuContext *c,int reg,uint32_t v) { c->blob[reg]=v; }
-void nc_buf_put(NcBuf *b,const void *v,size_t n) {
-    if(b->len+n>b->cap) { b->cap=(b->len+n)*2; b->p=realloc(b->p,b->cap); assert(b->p); }
-    memcpy(b->p+b->len,v,n);b->len+=n;
-}
-bool nc_rd_get(NcRd *r,void *p,size_t n) {
-    if(n>r->len-r->pos) {r->fail=true;memset(p,0,n);return false;}
-    memcpy(p,r->p+r->pos,n);r->pos+=n;return true;
-}
 bool nc_apc_pending(const NcThread *t) { (void)t;return false; }
 bool nc_apc_deliver(NcKernel *k,NcFrame *f) { (void)k;(void)f;return false; }
 uint32_t nc_ob_lookup(NcKernel *k,uint32_t h,enum NcObType *ty) {
@@ -26,6 +18,7 @@ uint32_t nc_ob_lookup(NcKernel *k,uint32_t h,enum NcObType *ty) {
     if(ty)*ty=k->handle_table[h/4].type;return k->handle_table[h/4].object;
 }
 extern unsigned test_sharing(NcKernel *k);
+extern unsigned test_file_reopen(void);
 int main(void) {
     NcKernel *k=calloc(1,sizeof(*k));NcVm vm={0};vm.base=calloc(1,1<<20);k->vm=&vm;
     NcThread *a=&k->threads[0],*b=&k->threads[1];k->current=a;k->threads_hi=2;
@@ -65,7 +58,7 @@ int main(void) {
     CHECK(nc_vm_rd32(&vm,0x30c)==45);CHECK(p->n==0);
     /* Truncation is rejected; no stale queue is retained by the next boot. */
     NcRd bad={.p=saved.p,.len=3};CHECK(!nc_ke_ports_load(&bad));nc_ke_ports_reset();CHECK(g_nports==0);
-    checks+=test_sharing(k);free(saved.p);free(vm.base);free(k);
+    checks+=test_sharing(k); checks+=test_file_reopen();free(saved.p);free(vm.base);free(k);
     printf("PASS xbased Android ARM64 CPU-only kernel/I-O regression: %u checks\n",checks);
     return 0;
 }

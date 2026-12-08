@@ -237,8 +237,9 @@ typedef struct HleDispFrame {
     VkImageView view;
     uint32_t signal_w, signal_h; /* guest dimensions before render/DRS scaling */
     bool horplus;               /* this slot holds a frame with expanded perspective */
+    uint32_t title_epoch;
 } HleDispFrame;
-bool hle_disp_acquire(HleDispFrame *f);
+bool hle_disp_acquire(HleDispFrame *f, bool for_present);
 /* The slots' generation (made again at a resize): inside use_begin/end. */
 uint32_t hle_disp_gen(void);
 void hle_disp_use_begin(void);

@@ -68,5 +68,7 @@ uint32_t hle_disp_gamma_seq(void);
 /* The front frame's generation and swap id, without taking it (the
  * presenter's look for a new frame); false: none. */
 bool hle_disp_front(uint32_t *gen, uint32_t *swap_id);
+/* Window thread only. Wait for a front different from the one it has shown. */
+bool hle_disp_wait_for_front(bool have, uint32_t gen, uint32_t swap_id, uint64_t deadline_ns);
 
 #endif

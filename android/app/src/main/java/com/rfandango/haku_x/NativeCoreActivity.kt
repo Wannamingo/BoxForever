@@ -67,6 +67,7 @@ import com.rfandango.haku_x.data.PlayerSlot
 import com.rfandango.haku_x.data.PostShaders
 import com.rfandango.haku_x.data.SlangPresets
 import com.rfandango.haku_x.data.ProblemReport
+import com.rfandango.haku_x.data.PresentationMetrics
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.XboxDisc
@@ -238,11 +239,15 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
               com.rfandango.haku_x.data.EmulationSpeed.percent(speed.framePercent), speed.referenceFps))
           }
         }.joinToString(" | ")
-        var text = if(speedText.isEmpty()) getString(R.string.ui_hud_format, s[0], s[1], s[2]) else
-          getString(R.string.ui_hud_speed_format, s[0], s[1], s[2], speedText)
-        if (s[1] > 0f && s[2] > 2f * s[1]) {
-          text += " *" /* the last frame took over twice the average */
+        val frames = PresentationMetrics.from(nativeGetPresentationStats())
+        val rates = buildList {
+          frames?.guest?.let { add(getString(R.string.hud_guest_fps, it.fps)) }
+          frames?.queued?.let { add(getString(R.string.hud_queued_fps, it.fps)) }
+          frames?.displayed?.let { add(getString(R.string.hud_displayed_fps, it.fps)) }
+          if (speedText.isNotEmpty()) add(speedText)
         }
+        var text = rates.joinToString(" | ")
+        if (listOfNotNull(frames?.guest, frames?.queued, frames?.displayed).any { it.hasHitch }) text += " *"
         fpsView?.text = text + temperatures.readings.hudText(hudOptions.cpu, hudOptions.gpu, hudOptions.battery)
       }
       hitchView?.takeIf { hitchesOn }?.let { v ->
@@ -332,10 +337,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
           .onFailure { Log.w(TAG,"Could not store renderer capabilities",it) } }.start()
       }
       val now = SystemClock.elapsedRealtime()
-      if (now - lastReportSampleAt >= 15_000L && nativeGetFrameShown()) {
+      if (now - lastReportSampleAt >= 5_000L && nativeGetFrameShown()) {
         lastReportSampleAt = now
         val values = launchSettings?.values
-        ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats()),
+        ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats()),
           values?.get(GameSetting.RENDER_SCALE.key), values?.get(GameSetting.RAM_MB.key))
       }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
@@ -933,7 +938,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     hideSystemBars()
     val prefs = getSharedPreferences("x1box_prefs", Context.MODE_PRIVATE)
     hudOptions = com.rfandango.haku_x.data.HudPreferences(this).read(prefs.getBoolean("show_fps", true))
-    sessionHud?.let { hudOptions = hudOptions.copy(enabled = it) }
     fpsOn = hudOptions.enabled
     applyHudStyle()
     val thermalWarning = experience.options.enabled(com.rfandango.haku_x.data.ExperienceSetting.THERMAL_WARNING)
@@ -1403,7 +1407,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var racingGyro = false
   private var racingSteering = RacingSteering.WHEEL
   private var racingBindings = RacingBindings.DEFAULT
-  private var sessionHud: Boolean? = null
 
   private var gunButtons: View? = null
   private var gunPointer = -1
@@ -1659,7 +1662,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       add(PauseSetting("aspect", PauseActionId.ASPECT, "${getString(R.string.settings_aspect)} · $aspectValue", ::showPauseAspect))
       add(PauseSetting("volume", PauseActionId.VOLUME, "${getString(R.string.exp_volume)} · ${experience.volume}% · $session", ::showPauseVolume))
       val hud = getString(if (fpsOn) R.string.game_settings_on else R.string.game_settings_off)
-      add(PauseSetting("hud", PauseActionId.HUD, "${getString(R.string.pause_hud_toggle)} · $hud · $session", ::togglePauseHud))
+      add(PauseSetting("hud", PauseActionId.HUD, "${getString(R.string.pause_hud_toggle)} · $hud", ::togglePauseHud))
       if (!touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
         val scope = if (sessionTouchProfile != null) " · $session" else ""
         add(PauseSetting("touch", PauseActionId.TOUCH_PROFILE,
@@ -1731,14 +1734,20 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   private fun togglePauseHud() {
-    fpsOn = !fpsOn
-    sessionHud = fpsOn
-    hudOptions = hudOptions.copy(enabled = fpsOn)
-    fpsView?.visibility = if (fpsOn) View.VISIBLE else View.GONE
-    if (fpsOn) {
-      if (hudOptions.temperatures) temperatures.start()
+    val store = com.rfandango.haku_x.data.HudPreferences(this)
+    val saved = store.read(fpsOn)
+    val next = saved.copy(enabled = !saved.enabled)
+    runCatching { store.write(next) }.onSuccess {
+      hudOptions = next
+      fpsOn = next.enabled
+      applyHudStyle()
+      fpsView?.visibility = if (fpsOn) View.VISIBLE else View.GONE
+      val thermalWarning = experience.options.enabled(com.rfandango.haku_x.data.ExperienceSetting.THERMAL_WARNING)
+      if ((fpsOn && hudOptions.temperatures) || thermalWarning) temperatures.start() else temperatures.stop()
       fpsHandler.removeCallbacks(fpsRunnable)
-      fpsHandler.post(fpsRunnable)
+      if (fpsOn || hitchesOn || thermalWarning) fpsHandler.post(fpsRunnable)
+    }.onFailure {
+      Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
     }
     showMenu()
   }
@@ -1850,7 +1859,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val uri = discUri
     val fullIso = reportFullIso
     val values = launchSettings?.values
-    val metrics = ProblemReport.Metrics.from(nativeGetProblemStats())
+    val metrics = ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats())
     val waiting = showMenuDialog(AlertDialog.Builder(this).setMessage(R.string.problem_report_preparing).setCancelable(false))
     Thread {
       val prepared = runCatching {
@@ -2475,6 +2484,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     @JvmStatic
     external fun nativeGetFrameStats(): FloatArray?
     @JvmStatic external fun nativeGetProblemStats(): LongArray?
+    @JvmStatic external fun nativeGetPresentationStats(): LongArray?
 
     @JvmStatic external fun nativeMeasureStart()
     @JvmStatic external fun nativeMeasureEnd(): DoubleArray

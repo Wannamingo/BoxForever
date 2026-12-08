@@ -72,4 +72,11 @@
     <item>Elige las acciones del menú de pausa y añade el control del HUD a los ajustes rápidos. Asigna los atajos compatibles a un botón del mando.</item>
     <item>Se corrigió un cierre al escanear la biblioteca y se mejoró la importación y la reactivación de preajustes Slang.</item>
   </string-array>
+  <string-array name="release_318_changes">
+    <item>Se corrigieron el bloqueo del primer patio en The Sands of Time y el brillo que persistía tras el primer Speed Kill en The Two Thrones.</item>
+    <item>Arctic Thunder llega a la carrera. Se corrigió la representación del público en Top Spin.</item>
+    <item>Los estados rápidos buscan los archivos abiertos en el disco Xbox actual. El menú de pausa guarda el ajuste del HUD de una línea.</item>
+    <item>La salida se activa al estar listo un fotograma. Las estadísticas distinguen fotogramas del juego, enviados y mostrados.</item>
+  </string-array>
+
 </resources>

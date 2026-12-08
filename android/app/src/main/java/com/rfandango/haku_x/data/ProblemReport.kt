@@ -24,12 +24,13 @@ internal object ProblemReport {
   private val sensitive = Regex("(?i)authorization|access.token|refresh.token|client.secret|bearer |oauth|password|cookie")
   private val locations = Regex("(?i)(?:https?://|content://|file://|/(?:storage|sdcard|mnt|data)/)\\S+")
 
-  data class Metrics(val count: Long, val p95Us: Long, val p99Us: Long, val audioShort: Long, val audioMissing: Long) {
+  data class Metrics(val count: Long, val p95Us: Long, val p99Us: Long, val audioShort: Long, val audioMissing: Long,
+    val presentation: PresentationMetrics? = null) {
     fun fields() = "$count $p95Us $p99Us $audioShort $audioMissing"
 
     companion object {
-      fun from(values: LongArray?): Metrics? = if (values?.size == 5) {
-        Metrics(values[0], values[1], values[2], values[3], values[4])
+      fun from(values: LongArray?, frames: LongArray? = null): Metrics? = if (values?.size == 5) {
+        Metrics(values[0], values[1], values[2], values[3], values[4], PresentationMetrics.from(frames))
       } else null
     }
   }
@@ -62,6 +63,7 @@ internal object ProblemReport {
 
   fun record(metrics: Metrics?, scale: String?, ram: String?) {
     if (metrics != null) android.util.Log.i(TAG, "metrics: ${metrics.fields()}")
+    metrics?.presentation?.let { android.util.Log.i(TAG, "frame-stats-v1: ${it.logFields()}") }
     if (scale != null || ram != null) android.util.Log.i(TAG, "display: ${scale ?: "unknown"} ${ram ?: "unknown"}")
   }
 
@@ -69,6 +71,7 @@ internal object ProblemReport {
     var device: String? = null
     var driver: String? = null
     var metrics: Metrics? = null
+    var presentation: PresentationMetrics? = null
     var scale: String? = null
     var ram: String? = null
     val errors = ArrayDeque<String>()
@@ -85,6 +88,10 @@ internal object ProblemReport {
         val values = message.removePrefix("metrics: ").split(' ').mapNotNull(String::toLongOrNull).toLongArray()
         Metrics.from(values)?.let { metrics = it }
       }
+      if (tag == TAG && raw.startsWith("frame-stats-v1: ") && raw.length <= 2048) {
+        val values = raw.removePrefix("frame-stats-v1: ").split(' ').mapNotNull(String::toLongOrNull).toLongArray()
+        PresentationMetrics.from(values)?.let { presentation = it }
+      }
       if (tag == TAG && message.startsWith("display: ")) {
         val display = message.removePrefix("display: ").split(' ')
         scale = display.firstOrNull()?.takeUnless { it == "unknown" }
@@ -95,7 +102,7 @@ internal object ProblemReport {
         errors.addLast("$time $level $tag: $message")
       }
     }
-    return Evidence(listOfNotNull(device, driver).joinToString(" · ").ifEmpty { null }, metrics, errors, scale, ram)
+    return Evidence(listOfNotNull(device, driver).joinToString(" · ").ifEmpty { null }, metrics?.copy(presentation = presentation), errors, scale, ram)
   }
 
   fun create(context: Context, run: Run): Draft {
@@ -114,8 +121,20 @@ internal object ProblemReport {
       appendLine()
       if (metrics != null) {
         if (metrics.count > 0) {
-          appendLine("Displayed frame intervals (latest ${metrics.count}): p95 ${metrics.p95Us / 1000.0} ms, p99 ${metrics.p99Us / 1000.0} ms")
-        } else appendLine("Displayed frame intervals: none measured")
+          appendLine("Guest front intervals (latest ${metrics.count}): p95 ${metrics.p95Us / 1000.0} ms, p99 ${metrics.p99Us / 1000.0} ms")
+        } else appendLine("Guest front intervals: none measured")
+        metrics.presentation?.let { sample ->
+          fun reportSeries(source: String, intervals: PresentationMetrics.Intervals?) {
+            if (intervals == null) return
+            appendLine("$source at ${sample.sampleUs} us monotonic: count ${intervals.count}, " +
+              "p95 ${intervals.p95Us / 1000.0} ms, p99 ${intervals.p99Us / 1000.0} ms, " +
+              "max ${intervals.maxUs / 1000.0} ms, long gaps ${intervals.longGaps}, age ${intervals.ageUs / 1000.0} ms")
+          }
+          reportSeries("Guest front", sample.guest)
+          reportSeries("Vulkan queued", sample.queued)
+          reportSeries("Displayed (Vulkan actualPresentTime)", sample.displayed)
+          appendLine("Frame counts: ${sample.lossSummary()}")
+        }
         appendLine("Audio output gaps since launch: ${metrics.audioShort} callbacks, ${metrics.audioMissing} missing PCM frames")
         if (run.metrics == null) appendLine("Timing and audio are from the last recorded sample.")
       } else appendLine("Frame intervals and audio gaps: not recorded")

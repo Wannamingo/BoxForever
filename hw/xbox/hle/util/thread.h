@@ -67,6 +67,11 @@ static inline void hle_cond_wait(HleCond *c, HleMutex *m)
 {
     pthread_cond_wait(&c->c, &m->m);
 }
+/* Absolute CLOCK_MONOTONIC deadline. False on timeout or error. */
+static inline bool hle_cond_wait_until(HleCond *c, HleMutex *m, const struct timespec *deadline)
+{
+    return pthread_cond_timedwait(&c->c, &m->m, deadline) == 0;
+}
 /* False on timeout. */
 bool hle_cond_timedwait(HleCond *c, HleMutex *m, int ms);
 

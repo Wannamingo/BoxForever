@@ -810,6 +810,11 @@ void nc_dev_nv2a_refresh(unsigned hz)
     }
 }
 
+uint32_t nc_dev_nv2a_av_mode(void)
+{
+    return __atomic_load_n(&g_av_mode, __ATOMIC_RELAXED);
+}
+
 void nc_dev_nv2a_display_mode(uint32_t pitch, uint32_t xfmt, uint32_t av_mode, uint32_t fb)
 {
     const unsigned hz = av_mode & 0x40000000u ? 50 : 60;

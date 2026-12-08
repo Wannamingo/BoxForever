@@ -796,13 +796,12 @@ static uint64_t KePulseEvent(NcKernel *k, NcFrame *f, const uint32_t *a)
 /* NtCreateEvent(EventHandle, ObjectAttributes, EventType, InitialState) */
 static uint64_t NtCreateEvent(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
-    uint32_t ev = nc_ob_create(k, NC_OB_EVENT, 0x10);
-    if (!ev) {
-        return NC_STATUS_INSUFFICIENT_RESOURCES;
+    uint32_t ev = 0;
+    const uint32_t status = nc_ob_event_create(k, a[1], a[0], &ev);
+    if (ev) {
+        init_header(k, ev, (uint8_t)a[2], 4, (int32_t)(a[3] & 0xff));
     }
-    init_header(k, ev, (uint8_t)a[2], 4, (int32_t)(a[3] & 0xff));
-    nc_vm_wr32(k->vm, a[0], nc_ob_handle(k, ev, NC_OB_EVENT));
-    return NC_STATUS_SUCCESS;
+    return status;
 }
 
 /* NtSetEvent(EventHandle, PreviousState) */

@@ -34,7 +34,7 @@ typedef struct VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR {
 #define HLE_PUSH_BYTES   256
 
 typedef struct HleCaps {
-    bool floor_ok;
+    bool floor_ok, display_timing;
     char missing[256];          /* floor features absent (comma list) */
     /* What the other vendors' drivers lack (Mali, Xclipse, PowerVR), each with a
      * substitute; all true on Adreno. debug.hakux.caps / HAKUX_HLE_CAPS turns them

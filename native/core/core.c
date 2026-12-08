@@ -207,6 +207,12 @@ bool nc_core_boot(NcCore *c, int disc_fd)
     nc_kernel_title_fixups(&c->kernel, &c->xbe.info);
     nc_dev_apu_title_loaded(c->xbe.info.title_id);
     c->kernel.race_clock_tsc = c->xbe.info.title_id == 0x53450088u; /* OutRun 2006 */
+    /* The Sands of Time uses about 1 MiB more Xbox RAM in the first
+     * level when reads complete at host speed. */
+    c->kernel.pace_reads = c->xbe.info.title_id == 0x5553001du;
+    if (c->kernel.pace_reads) {
+        nc_log("hakuX-native-io", "console read timing for %08x", c->xbe.info.title_id);
+    }
 
     NcCpuConfig cfg = {
         .membase = c->vm.base,

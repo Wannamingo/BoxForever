@@ -68,7 +68,7 @@ enum {
     TSS_BUMPENVMAT00 = 22,      /* 00, 01, 10, 11: SetTextureState_BumpEnv pushes types
                                    22..25 to BUMP_ENV_MAT 0..3 (Otogi 0xf5c50) */
     TSS_BUMPENVLSCALE = 26, TSS_BUMPENVLOFFSET,
-    TSS_TEXCOORDINDEX = 28, TSS_BORDERCOLOR = 29,
+    TSS_TEXCOORDINDEX = 28, TSS_BORDERCOLOR = 29, TSS_COLORKEYCOLOR = 30,
 };
 
 /* Two floats (bits) as IEEE halves, a in the low 16 bits (GLSL
@@ -3370,14 +3370,14 @@ static void psframe_log(const HleCmdDraw *c, const HleCmdState *s, const HlePshK
             continue;
         }
         hle_log("hakuX-hle-pipe", "  t%u %s xfmt=0x%x %ux%ux%u%s lv=%u f=%u%s addr=%u,%u,%u "
-                "filt=%u,%u,%u maxmip=%u bias=%08x tci=%x ttf=%x ckey=%u akill=%u", st, tx ? "tex" : "surf",
+                "filt=%u,%u,%u maxmip=%u bias=%08x tci=%x ttf=%x ckey=%u/%08x akill=%u", st, tx ? "tex" : "surf",
                 tx ? tx->xfmt : sf->d.xfmt, tx ? tx->w : sf->d.w, tx ? tx->h : sf->d.h,
                 tx ? tx->d : 1, tx && tx->vol ? " vol" : "",
                 tx ? tx->levels : sf->nlevels, tx ? tx->faces : sf->nfaces,
                 sf && sf->general ? " general" : "", t[TSS_ADDRESSU], t[TSS_ADDRESSV],
                 t[TSS_ADDRESSW], t[TSS_MAGFILTER], t[TSS_MINFILTER], t[TSS_MIPFILTER],
                 t[TSS_MAXMIPLEVEL], t[TSS_MIPMAPLODBIAS], t[TSS_TEXCOORDINDEX],
-                t[TSS_TEXTURETRANSFORMFLAGS], t[TSS_COLORKEYOP], t[TSS_ALPHAKILL]);
+                t[TSS_TEXTURETRANSFORMFLAGS], t[TSS_COLORKEYOP], t[TSS_COLORKEYCOLOR], t[TSS_ALPHAKILL]);
     }
 }
 
@@ -3964,16 +3964,26 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
          * shaders feed all four coordinate sets */
         memset(&k.ps, 0, sizeof(k.ps));
         pc.flags = 0;
+        uint8_t color_kill_zero = 0;
         for (unsigned st = 0; st < HLE_FF_STAGES; st++) {
             VkFormat format;
+            const uint32_t *t = s->tss[st];
             uint32_t slot = stage_slot(c, st, rt_id, &pc.flags, &format);
-            pc.tex[st] = slot | sampler_index(s->tss[st], stage_lod_down(c, st, rt_id),
+            pc.tex[st] = slot | sampler_index(t, stage_lod_down(c, st, rt_id),
                                              stage_anisotropy(c, st), format) << 16;
-            k.vs.texcoord[st] = s->tss[st][TSS_TEXCOORDINDEX] & 7;
+            k.vs.texcoord[st] = t[TSS_TEXCOORDINDEX] & 7;
+            /* In kill-texel mode a point sample from RGB565 can be compared
+             * after sampling. Top Spin uses a black key for the crowd cards. */
+            if (slot && format == VK_FORMAT_R5G6B5_UNORM_PACK16 && t[TSS_COLORKEYOP] == 3 &&
+                !(t[TSS_COLORKEYCOLOR] & 0x00FFFFFFu) && t[TSS_MINFILTER] == 1 &&
+                t[TSS_MAGFILTER] == 1 && !t[TSS_MIPFILTER]) {
+                color_kill_zero |= 1u << st;
+            }
         }
         k.vs.ntex = HLE_FF_STAGES;
         k.psh = 1;
         hle_psh_key(s->rs, &k.pk);
+        k.pk.color_kill_zero = color_kill_zero;
         k.pk.fbfetch = hle_draw_fb_stages(c, rt_id);
         k.pk.alpha_test = s->rs[RS_ALPHATESTENABLE] != 0;
         k.pk.alpha_func = s->rs[RS_ALPHAFUNC] >= 0x200 ? (s->rs[RS_ALPHAFUNC] - 0x200) & 7 : 7;

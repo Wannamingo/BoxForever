@@ -86,8 +86,11 @@ fun SettingsScreen(
   var showBasics by remember { mutableStateOf(prefs.showBasicSettings) }
   var showBasicsHelp by remember { mutableStateOf(false) }
   var layoutRevision by remember { mutableIntStateOf(0) }
+  val hudPreferences = remember { com.rfandango.haku_x.data.HudPreferences(context) }
+  var showFps by remember { mutableStateOf(hudPreferences.read(prefs.showFps).enabled) }
   androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
     layoutRevision++
+    showFps = hudPreferences.read(prefs.showFps).enabled
     onPauseOrDispose {}
   }
   val sound = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
@@ -102,8 +105,6 @@ fun SettingsScreen(
   var frameRateDialog by remember { mutableStateOf(false) }
   var asyncShaders by remember { mutableStateOf(prefs.asyncShaders) }
   var prebuildShaders by remember { mutableStateOf(prefs.prebuildShaders) }
-  val hudPreferences = remember { com.rfandango.haku_x.data.HudPreferences(context) }
-  var showFps by remember { mutableStateOf(hudPreferences.read(prefs.showFps).enabled) }
   var showHitches by remember { mutableStateOf(prefs.showHitches) }
   var scale by remember { mutableFloatStateOf(prefs.renderScale) }
   var aspect by remember { mutableStateOf(prefs.aspectRatio) }

@@ -267,11 +267,16 @@ static void shadow_sample(Buf *b, const HlePshKey *k, unsigned s, bool project3d
 /* D3DTSS_ALPHAKILL: a fetched texel with alpha 0 discards the fragment. A
  * shadow-buffer stage's result is its alpha too: projected shadow receivers
  * (PGR2's car shadow) draw only where the compare passed. */
-static void alpha_kill(Buf *b, const HlePshKey *k, unsigned s, unsigned m)
+static void texel_kill(Buf *b, const HlePshKey *k, unsigned s, unsigned m)
 {
-    if (((k->alpha_kill >> s) & 1) && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU &&
-        m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
+    if (m == HLE_PST_NONE || m == HLE_PST_PASSTHRU || m == HLE_PST_CLIPPLANE || m == HLE_PST_DOTPRODUCT) {
+        return;
+    }
+    if ((k->alpha_kill >> s) & 1) {
         put(b, "  if (t%u.a == 0.0) discard;\n", s);
+    }
+    if ((k->color_kill_zero >> s) & 1) {
+        put(b, "  if (all(equal(t%u.rgb, vec3(0.0)))) discard;\n", s);
     }
 }
 
@@ -405,12 +410,12 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             /* the target drawn into: this pixel as the earlier draws left it
              * (an 8-bit target holds blue: back to its colour) */
             put(&b, "  vec4 t%u = subpassLoad(uFb)%s;\n", s, k->out_bgra ? ".bgra" : "");
-            alpha_kill(&b, k, s, m);
+            texel_kill(&b, k, s, m);
             continue;
         }
         if (((k->shadow >> s) & 1) && (m == HLE_PST_PROJECT2D || m == HLE_PST_PROJECT3D)) {
             shadow_sample(&b, k, s, m == HLE_PST_PROJECT3D);
-            alpha_kill(&b, k, s, m);
+            texel_kill(&b, k, s, m);
             continue;
         }
         switch (m) {
@@ -531,7 +536,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
                 s, s, s, m);
             break;
         }
-        alpha_kill(&b, k, s, m);
+        texel_kill(&b, k, s, m);
     }
     put(&b, "  vec4 r0 = vec4(0.0, 0.0, 0.0, t0.a), r1 = vec4(0.0);\n"
             "  vec4 t0s = t0, t3s = t3;\n");      /* as sampled (debug views 15, 16) */

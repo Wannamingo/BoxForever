@@ -581,4 +581,7 @@
   <string name="mods_conflicts_active">Se usará %1$s</string>
   <string name="mods_conflicts_auto">Automático (%1$s)</string>
   <string name="mods_conflicts_none">No hay conflictos de archivos entre los mods habilitados.</string>
+    <string name="hud_guest_fps">Invitado %1$.1f FPS</string>
+    <string name="hud_queued_fps">En cola %1$.1f FPS</string>
+    <string name="hud_displayed_fps">En pantalla %1$.1f FPS</string>
 </resources>

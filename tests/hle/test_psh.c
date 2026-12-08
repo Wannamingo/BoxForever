@@ -311,8 +311,23 @@ static void test_signed_blend_copy(void)
     HT_CHECK(strstr(buf, "blendDst = subpassLoad(uFb)") != NULL);
 }
 
+static void test_color_key_kill(void)
+{
+    HlePshKey k = { 0 };
+    k.tex_modes = HLE_PST_PROJECT2D | (HLE_PST_PROJECT2D << 5) | (HLE_PST_PASSTHRU << 10);
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), NULL) > 0);
+    HT_CHECK(strstr(buf, "equal(t0.rgb") == NULL);
+    k.color_kill_zero = (1u << 0) | (1u << 2);
+    k.alpha_kill = 1u << 1;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), NULL) > 0);
+    HT_CHECK(strstr(buf, "if (all(equal(t0.rgb, vec3(0.0)))) discard;") != NULL);
+    HT_CHECK(strstr(buf, "if (t1.a == 0.0) discard;") != NULL);
+    HT_CHECK(strstr(buf, "equal(t1.rgb") == NULL && strstr(buf, "equal(t2.rgb") == NULL);
+}
+
 int main(void)
 {
+    HT_RUN(test_color_key_kill);
     HT_RUN(test_signed_blend_copy);
     HT_RUN(test_modulate);
     HT_RUN(test_final_fog);

@@ -10,12 +10,16 @@
 #include "native/app/app.h"
 #include "native/dev/dev.h"
 #include "hw/xbox/hle/vk/display.h"
+#include "hw/xbox/hle/vk/frame_metrics.h"
+#include "hw/xbox/hle/vk/frame_trace.h"
 #include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/swapchain.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "native/core/movie.h"
 
 #include <string.h>
+#include <errno.h>
+#include <stdlib.h>
 #include <sys/system_properties.h>
 #include "hw/xbox/hle/prop.h"
 #include <time.h>
@@ -56,6 +60,7 @@ static bool g_fxaa;
 static int g_upscale = NC_UPSCALE_BILINEAR;
 static bool g_shown;
 static uint64_t g_present_interval, g_next_present;
+static unsigned g_fps_limit;
 static int g_movie_mode;
 static bool g_movie_force;
 static uint32_t g_movie_w,g_movie_h;
@@ -148,6 +153,7 @@ bool nc_present_init(void)
 
 void nc_present_set_fps_limit(unsigned fps)
 {
+    g_fps_limit = fps;
     g_present_interval = fps ? 1000000000ull / fps : 0;
     g_next_present = 0;
 }
@@ -313,22 +319,54 @@ static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, bool expan
     }
 }
 
-/* With nothing new to show, the refresh goes by: the panel keeps the image,
- * and the loop waits for the next vsync, as acquiring an image paced it. */
+/* The panel keeps the current image until another one is submitted. */
 static void wait_until(uint64_t until)
 {
     const struct timespec ts = {(time_t)(until / 1000000000ull), (long)(until % 1000000000ull)};
-    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR) {}
 }
 
 static void wait_next_vsync(void)
 {
     const uint64_t now = now_ns(), next = nc_dev_nv2a_next_vsync(now);
-    wait_until(next ? next + 500000ull : now + 4000000ull);
+    const uint64_t deadline = next ? next + 500000ull : now + 4000000ull;
+    /* A new front may arrive just after the unchanged check. Let FIFO pace
+     * its submission instead of delaying pickup until the next vsync. */
+    const bool front = hle_present_wait_for_front(deadline);
+    if (!front) wait_until(deadline);
+    hle_frame_trace("wake", "front=%d deadline=%llu", front, (unsigned long long)deadline);
+}
+
+/* Change the property token to arm another eight-second capture. */
+static void poll_frame_trace(uint64_t now)
+{
+    static uint64_t next;
+    static int token;
+    if (now < next) return;
+    next = now + 250000000;
+    char value[PROP_VALUE_MAX] = "";
+    hle_prop_get("debug.hakux.frame_trace", value);
+    const int requested = atoi(value);
+    if (requested == token) return;
+    token = requested;
+    hle_frame_trace_arm(token > 0 ? now + 8000000000ull : 0);
+}
+
+static void trace_window(const char *event, uint64_t now, uint64_t tick, uint64_t next, bool pace)
+{
+    if (!hle_frame_trace_active()) return;
+    char uncap[PROP_VALUE_MAX] = "";
+    const bool effective_uncap = hle_prop_get("debug.hakux.uncap", uncap) > 0
+                                 ? atoi(uncap) != 0 : getenv("HAKUX_HLE_UNCAP") != NULL;
+    hle_frame_trace(event, "panel_ns=%llu pace=%d fpslimit=%u uncap=%d av=%08x",
+                    (unsigned long long)(tick > now && next > tick ? next - tick : 0),
+                    pace, g_fps_limit, effective_uncap, nc_dev_nv2a_av_mode());
 }
 
 bool nc_present_frame(struct ANativeWindow *win)
 {
+    if (!win) hle_frames_surface(false);
+    poll_frame_trace(now_ns());
     hle_present_prepare_shader();
     apply_framing();
     movie_layout();
@@ -353,21 +391,24 @@ bool nc_present_frame(struct ANativeWindow *win)
                          ((uint64_t)hle_present_shader_generation()*0x9e3779b97f4a7c15ull) ^ ((uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
                          (uint64_t)g_widescreen << 5 | (uint64_t)(uint32_t)g_aspect << 8 | (uint64_t)shader << 12 |
                          (uint64_t)g_movie_w<<24 | (uint64_t)g_movie_h<<40);
-    if (shader != 4 && hle_present_unchanged(win, key)) {
-        nc_dev_nv2a_display_pickup(now_ns()); /* it looked: the vblank keeps clear of it */
-        wait_next_vsync();
-        return true;
-    }
-    uint64_t deadline = 0, now = 0;
+    const uint64_t now = now_ns();
+    const bool tracing = hle_frame_trace_active();
+    const uint64_t tick = (g_present_interval && win) || tracing ? nc_dev_nv2a_next_vsync(now) : 0;
+    const uint64_t next_tick = tick ? nc_dev_nv2a_next_vsync(tick) : 0;
+    uint64_t deadline = 0;
     bool pace = false;
     if (g_present_interval && win) {
-        now = now_ns();
-        const uint64_t tick = nc_dev_nv2a_next_vsync(now);
-        const uint64_t next_tick = tick ? nc_dev_nv2a_next_vsync(tick) : 0;
         /* FIFO already enforces a limit at or above the panel's rate. A
          * second wait near that rate can make the presenter miss refreshes. */
         pace = next_tick <= tick || next_tick - tick + 500000ull < g_present_interval;
     }
+    if (shader != 4 && hle_present_unchanged(win, key)) {
+        trace_window("unchanged", now, tick, next_tick, pace);
+        nc_dev_nv2a_display_pickup(now_ns()); /* it looked: the vblank keeps clear of it */
+        wait_next_vsync();
+        return true;
+    }
+    trace_window("window", now, tick, next_tick, pace);
     if (pace) {
         const uint64_t last = hle_last_window_present_ns();
         deadline = g_next_present;
@@ -377,6 +418,7 @@ bool nc_present_frame(struct ANativeWindow *win)
             deadline = earliest;
         }
         if (now < deadline) {
+            hle_frames_limit();
             /* The next pass samples the newest guest frame on the window
              * thread without making the push-buffer decoder wait. */
             wait_until(deadline);

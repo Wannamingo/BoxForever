@@ -7,6 +7,8 @@
 #include "hw/xbox/hle/hle.h"
 #include "hw/xbox/hle/hitch.h"
 #include "hw/xbox/hle/vk/display.h"
+#include "hw/xbox/hle/vk/frame_metrics.h"
+#include "hw/xbox/hle/vk/frame_trace.h"
 #include "hw/xbox/hle/vk/back_int.h"
 
 #define T (g_hvk.t)
@@ -19,13 +21,14 @@ typedef struct HleDispSlot {
     VkDeviceMemory mem;
     int state;
     bool held, horplus;
-    uint32_t swap_id;
+    uint32_t swap_id, title_epoch;
     uint64_t value;
 } HleDispSlot;
 
 static struct {
     HleMutex lock;
     HleCond cond;
+    HleCond front_changed;
     HleMutex use;               /* hle_disp_use_begin/end */
     bool inited;
     uint32_t w, h, gen, signal_w, signal_h;
@@ -88,6 +91,7 @@ void hle_disp_setup(void)
     if (!g_disp.inited) {
         hle_mutex_init(&g_disp.lock);
         hle_cond_init(&g_disp.cond);
+        hle_cond_init(&g_disp.front_changed);
         hle_mutex_init(&g_disp.use);
         hle_smp_wmb();
         hle_atomic_set(&g_disp.inited, true);
@@ -130,6 +134,7 @@ int hle_disp_init(uint32_t w, uint32_t h, uint32_t signal_w, uint32_t signal_h)
     g_disp.signal_w = signal_w;
     g_disp.signal_h = signal_h;
     g_disp.gen++;
+    hle_cond_signal(&g_disp.front_changed);
     hle_mutex_unlock(&g_disp.lock);
     hle_mutex_unlock(&g_disp.use);
     hle_log("hakuX-hle-back", "display %ux%u gen %u (%d slots)", w, h, g_disp.gen, HLE_DISP_SLOTS);
@@ -248,6 +253,7 @@ void hle_disp_measure_end(double out[6])
 
 static void to_front(int i, uint32_t swap_id)
 {
+    const bool new_front = g_disp.s[i].state != SLOT_FRONT;
     for (int j = 0; j < HLE_DISP_SLOTS; j++) {
         HleDispSlot *o = &g_disp.s[j];
         if (j != i && (o->state == SLOT_FRONT ||
@@ -261,7 +267,9 @@ static void to_front(int i, uint32_t swap_id)
     g_disp.s[i].state = SLOT_FRONT;
     g_disp.st.presented++;
     const int64_t now = hle_now_ns();
-    if (!g_report.paused) {
+    hle_frames_front((HleFrameId){g_disp.s[i].title_epoch, swap_id}, now);
+    if (new_front) hle_frame_trace("front_ready", "%u %u %u", g_disp.s[i].title_epoch, swap_id, g_disp.gen);
+    if (!g_report.paused && new_front) {
         if (g_report.last) {
             g_report.ms[g_report.next] = (now - g_report.last) / 1e6;
             g_report.next = (g_report.next + 1) % REPORT_INTERVALS;
@@ -276,6 +284,9 @@ static void to_front(int i, uint32_t swap_id)
         g_measure.frames++;
     }
     hle_hitch_frame(swap_id, HLE_FR_FRONT);
+    if (new_front) {
+        hle_cond_signal(&g_disp.front_changed);
+    }
 }
 
 int hle_disp_begin_write(uint32_t swap_id, uint64_t value, bool horplus)
@@ -337,6 +348,7 @@ int hle_disp_begin_write(uint32_t swap_id, uint64_t value, bool horplus)
         HleDispSlot *s = &g_disp.s[pick];
         s->state = SLOT_PENDING;          /* reserved: nobody else picks it */
         s->swap_id = swap_id;
+        s->title_epoch = hle_frames_epoch();
         s->horplus = horplus;
         hle_hitch_frame(swap_id, HLE_FR_WRITE);
         s->value = value;
@@ -418,7 +430,7 @@ bool hle_disp_present(uint32_t swap_id)
     return found;
 }
 
-bool hle_disp_acquire(HleDispFrame *f)
+bool hle_disp_acquire(HleDispFrame *f, bool for_present)
 {
     bool found = false;
     uint32_t shown = 0;
@@ -436,14 +448,15 @@ bool hle_disp_acquire(HleDispFrame *f)
             }
             s->held = true;
             *f = (HleDispFrame){ i, g_disp.gen, s->swap_id, g_disp.w, g_disp.h, s->value,
-                                 s->img, s->view, g_disp.signal_w, g_disp.signal_h, s->horplus };
+                                 s->img, s->view, g_disp.signal_w, g_disp.signal_h, s->horplus, s->title_epoch };
+            if (for_present) hle_frames_acquired((HleFrameId){s->title_epoch, s->swap_id});
             found = true;
             break;
         }
     }
     hle_mutex_unlock(&g_disp.lock);
     if (shown) {
-        hle_hitch_frame(shown, HLE_FR_SHOWN);   /* a new frame on screen */
+        hle_hitch_frame(shown, HLE_FR_SHOWN);   /* the presenter picked up a new front */
     }
     return found;
 }
@@ -451,7 +464,7 @@ bool hle_disp_acquire(HleDispFrame *f)
 uint8_t *hle_disp_read_front(uint32_t *w, uint32_t *h)
 {
     HleDispFrame f;
-    if (!hle_vk_ready() || !hle_disp_acquire(&f)) {
+    if (!hle_vk_ready() || !hle_disp_acquire(&f, false)) {
         return NULL;
     }
     const VkDeviceSize size = (VkDeviceSize)f.w * f.h * 4;
@@ -581,23 +594,48 @@ uint32_t hle_disp_gamma_seq(void)
     return hle_atomic_load_acquire(&g_gamma.seq);
 }
 
+static bool front_locked(uint32_t *gen, uint32_t *swap_id)
+{
+    *gen = g_disp.gen;
+    *swap_id = 0;
+    for (int i = 0; i < HLE_DISP_SLOTS; i++) {
+        const HleDispSlot *s = &g_disp.s[i];
+        if (s->state == SLOT_FRONT && s->img) {
+            *swap_id = s->swap_id;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool hle_disp_front(uint32_t *gen, uint32_t *swap_id)
 {
-    bool found = false;
+    *gen = *swap_id = 0;
     if (!hle_atomic_load_acquire(&g_disp.inited)) {
         return false;
     }
     hle_mutex_lock(&g_disp.lock);
-    for (int i = 0; i < HLE_DISP_SLOTS && !found; i++) {
-        const HleDispSlot *s = &g_disp.s[i];
-        if (s->state == SLOT_FRONT && s->img) {
-            *gen = g_disp.gen;
-            *swap_id = s->swap_id;
-            found = true;
-        }
-    }
+    const bool found = front_locked(gen, swap_id);
     hle_mutex_unlock(&g_disp.lock);
     return found;
+}
+
+bool hle_disp_wait_for_front(bool have, uint32_t gen, uint32_t swap_id, uint64_t deadline_ns)
+{
+    if (!hle_atomic_load_acquire(&g_disp.inited)) {
+        return false;
+    }
+    const struct timespec deadline = {(time_t)(deadline_ns / 1000000000ull),
+                                      (long)(deadline_ns % 1000000000ull)};
+    hle_mutex_lock(&g_disp.lock);
+    bool changed;
+    do {
+        uint32_t current_gen, current_swap;
+        const bool front = front_locked(&current_gen, &current_swap);
+        changed = current_gen != gen || front != have || (front && current_swap != swap_id);
+    } while (!changed && hle_cond_wait_until(&g_disp.front_changed, &g_disp.lock, &deadline));
+    hle_mutex_unlock(&g_disp.lock);
+    return changed;
 }
 
 bool hle_disp_gamma(uint8_t rgb[3][256], bool *identity, uint32_t *gen)

@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.20)
+project(BoxForeverFrameTests C)
+set(CMAKE_C_STANDARD 11)
+get_filename_component(repo "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+find_package(Threads REQUIRED)
+set(metrics "${repo}/hw/xbox/hle/vk/frame_metrics.c")
+add_executable(test_frame_metrics test_frame_metrics.c "${metrics}")
+target_include_directories(test_frame_metrics PRIVATE "${repo}")
+target_link_libraries(test_frame_metrics PRIVATE Threads::Threads)
+enable_testing()
+add_test(NAME frame_metrics COMMAND test_frame_metrics)
+
+if(ANDROID)
+    set(NC_DEPS "" CACHE PATH "Native dependency bundle (volk)")
+    add_executable(test_present_front_wait test_present_front_wait.c "${metrics}"
+        "${repo}/hw/xbox/hle/util/thread.c" "${repo}/native/compat/glib/glib.c")
+    target_include_directories(test_present_front_wait PRIVATE "${repo}" "${repo}/native/compat/glib"
+        "${NC_DEPS}/volk")
+    target_compile_definitions(test_present_front_wait PRIVATE CONFIG_VULKAN=1 HAKUX_HLE_GPU=1
+        HAKUX_NATIVE_CORE=1 VK_NO_PROTOTYPES VK_USE_PLATFORM_ANDROID_KHR)
+    target_compile_options(test_present_front_wait PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(test_present_front_wait PRIVATE -Wl,--gc-sections)
+    target_link_libraries(test_present_front_wait PRIVATE Threads::Threads)
+    add_test(NAME present_front_wait COMMAND test_present_front_wait)
+endif()

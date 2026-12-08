@@ -555,6 +555,7 @@ int hle_vk_init(void)
     VkFormatProperties fp;
     vkGetPhysicalDeviceFormatProperties(v->phys, VK_FORMAT_R16G16_SSCALED, &fp);
     c->sscaled = fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT;
+    c->display_timing = c->swapchain && has_ext(ext, ne, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
     caps_override(c);
     /* RG476H: EDS1 state corrupts draws in these titles on the stock driver.
      * Use pipeline state and keep dynamic rendering available. */
@@ -727,6 +728,7 @@ int hle_vk_init(void)
     }
     if (c->swapchain) {
         exts[nx++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+        if (c->display_timing) exts[nx++] = VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME;
     }
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {

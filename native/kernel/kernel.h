@@ -194,6 +194,7 @@ struct NcKernel {
     int xbe_fd;                           /* or its host file (a hard disk partition's), else -1 */
     uint32_t xbe_base;
     bool race_clock_tsc, race_clock_seen;
+    bool pace_reads;                      /* a title that depends on console drive timing */
     uint32_t xbe_size;                    /* SizeOfImage */
     uint32_t game_region;                 /* from the XBE certificate: 1 NA, 2 JP, 4 elsewhere */
     uint32_t kprocess;                    /* the one KPROCESS, every thread's ApcState.Process */
@@ -337,6 +338,7 @@ void nc_ob_dereference(NcKernel *k, uint32_t object);
 uint32_t nc_ob_create(NcKernel *k, enum NcObType type, uint32_t body_size);
 uint32_t nc_ob_handle(NcKernel *k, uint32_t object, enum NcObType type);
 uint32_t nc_ob_lookup(NcKernel *k, uint32_t handle, enum NcObType *type);
+uint32_t nc_ob_event_create(NcKernel *k, uint32_t attrs, uint32_t out, uint32_t *new_object);
 bool nc_ob_close(NcKernel *k, uint32_t handle);
 void nc_ob_register(NcKernel *k);
 

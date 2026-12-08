@@ -1,5 +1,14 @@
 # Changelog
 
+## BoxForever 3.1.8
+
+Fixes the first-courtyard freeze in The Sands of Time, lingering Speed Kill
+glow in The Two Thrones, named events in Arctic Thunder and spectator
+rendering in Top Spin. Restores open files in transferred quick slots,
+persists the pause-menu HUD toggle and improves frame pacing diagnostics.
+
+[Release notes in Russian and English](releases/3.1.8.md)
+
 ## BoxForever 3.1.5
 
 Adds gameplay rewind and hold-to-fast-forward at 1.5× or 2×. Fixes the race clock

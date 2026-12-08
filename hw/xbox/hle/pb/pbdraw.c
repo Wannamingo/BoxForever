@@ -17,6 +17,8 @@
 #include "hw/xbox/hle/pb/pbstate.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "hw/xbox/hle/vk/display.h"
+#include "hw/xbox/hle/vk/frame_metrics.h"
+#include "hw/xbox/hle/vk/frame_trace.h"
 #include "hw/xbox/hle/vk/guest_ram.h"
 #include "hw/xbox/hle/pb/pbres.h"
 #include "hw/xbox/hle/tex/xdk.h"
@@ -325,6 +327,7 @@ static void ff_regs_init(void)
 
 bool hle_pbd_start(void)
 {
+    hle_frames_new_epoch();
     memset(&g_pd, 0, sizeof(g_pd));
     __atomic_store_n(&g_pd.last_swap_ns, hle_now_ns(), __ATOMIC_RELAXED);
     ff_regs_init();
@@ -1593,6 +1596,8 @@ static void swap(void)
     g_pd.vis_unsent = false;                /* a swap submits */
     c->surf = id;
     c->dump_off = HLE_SWAP_NO_DUMP;
+    hle_frames_producer(c->swap_id, HLE_FRAME_GUEST);
+    hle_frame_trace("guest_swap", "%u %u", hle_frames_epoch(), c->swap_id);
     hle_hitch_pb_swap(c->swap_id);          /* before the back end stamps its stages */
     hle_fe_commit();
     const uint32_t pa = fo ? fo->d.pa : 0;
@@ -1633,7 +1638,7 @@ static void shown_part(const PbObj *o, uint32_t ax, uint32_t ay, uint32_t *w, ui
 
 /* id goes on screen as it is now, with no flip: the display scans out the
  * memory it points at */
-static void present_now(uint32_t id)
+static void present_now(uint32_t id, HleFrameSource source)
 {
     const PbObj *o = obj_of(id);
     /* the frame shown again keeps its antialiasing (a swap's frame needn't be
@@ -1651,6 +1656,8 @@ static void present_now(uint32_t id)
     c->surf = id;
     c->dump_off = HLE_SWAP_NO_DUMP;
     shown_part(o, ax, ay, &c->src_w, &c->src_h);
+    hle_frames_producer(c->swap_id, source);
+    hle_frame_trace("scanout", "%u %u source=%d", hle_frames_epoch(), c->swap_id, source);
     hle_hitch_pb_swap(c->swap_id);
     hle_hitch_frame(c->swap_id, HLE_FR_FLIP);   /* shown as it is set */
     hle_fe_commit();
@@ -1706,7 +1713,7 @@ void hle_pbd_display(uint32_t pa, bool flip)
         hle_log("hakuX-hle-pb", "display %08x: shows %u after swap %llu (was %u)", pa, id,
                 (unsigned long long)g_pd.swaps, g_pd.shown_id);
     }
-    present_now(id);
+    present_now(id, HLE_FRAME_GUEST);
     g_pd.pcrtc_presents++;
 }
 
@@ -1733,6 +1740,7 @@ static bool present_flipped(void)
     } while (!__atomic_compare_exchange_n(&g_pd.pend_tail, &tail, take + 1, false, __ATOMIC_ACQ_REL,
                                           __ATOMIC_ACQUIRE));
     __atomic_store_n(&g_pd.shown_ns, hle_now_ns(), __ATOMIC_RELAXED);
+    hle_frame_trace("scanout_flipped", "%u %u", hle_frames_epoch(), id);
     hle_hitch_frame(id, HLE_FR_FLIP);
     hle_disp_present(id);
     if (g_pd.flipped_presents++ < 4) {
@@ -1805,7 +1813,7 @@ void hle_pbd_scanout(void)
         hle_log("hakuX-hle-pb", "scanout: the %s wrote the frame on screen (%u) and the title doesn't "
                 "flip: shown again (first 4 logged)", cpu ? "CPU" : "GPU", id);
     }
-    present_now(id);
+    present_now(id, HLE_FRAME_SCANOUT);
 }
 
 void hle_pbd_cpu_display(uint32_t pa)
@@ -1824,7 +1832,7 @@ void hle_pbd_cpu_display(uint32_t pa)
         const PbObj *shown = obj_of(g_pd.shown_id);
         if (o && shown && o->d.pa != shown->d.pa) {
             front_stale(rt_cpu_sync(id) ? NULL : o);
-            present_now(id);
+            present_now(id, HLE_FRAME_FORCED);
             hle_log("hakuX-hle-pb", "display mode: presenting framebuffer %08x (%ux%u)",
                     o->d.pa, o->d.w, o->d.h);
         }
@@ -1843,7 +1851,7 @@ void hle_pbd_cpu_display(uint32_t pa)
         return;
     }
     rt_upload(o, id, false);
-    present_now(id);
+    present_now(id, HLE_FRAME_FORCED);
     hle_log("hakuX-hle-pb", "frame buffer %08x %ux%u format %02x: the title draws it with the CPU (no GPU device), "
             "shown as written", pa, w, h, xfmt);
 }
@@ -1926,6 +1934,8 @@ void hle_pbd_overlay(bool show)
         s->surf = g_pd.shown_id;
         s->dump_off = HLE_SWAP_NO_DUMP;
         shown_part(obj_of(g_pd.shown_id), g_pd.shown_ax, g_pd.shown_ay, &s->src_w, &s->src_h);
+        hle_frames_producer(s->swap_id, HLE_FRAME_FORCED);
+        hle_frame_trace("overlay_scanout", "%u %u", hle_frames_epoch(), s->swap_id);
         hle_hitch_pb_swap(s->swap_id);      /* a frame to the monitor, not a gap */
         hle_hitch_frame(s->swap_id, HLE_FR_FLIP);
         hle_fe_commit();
@@ -1970,6 +1980,7 @@ void hle_pb_flipped(uint32_t start)
     } while (!__atomic_compare_exchange_n(&g_pd.pend_tail, &tail, tail + 1, false, __ATOMIC_ACQ_REL,
                                           __ATOMIC_ACQUIRE));
     __atomic_store_n(&g_pd.flipped_ns, hle_now_ns(), __ATOMIC_RELAXED);     /* once a frame */
+    hle_frame_trace("guest_flip", "%u %u", hle_frames_epoch(), id);
     hle_hitch_frame(id, HLE_FR_FLIP);
     hle_disp_present(id);
     g_pd.shown++;
@@ -2792,35 +2803,92 @@ static uint32_t target_part(uint32_t pa, uint32_t code, const HleFmtInfo *fi, ui
  * texture's border (Sands of Time: 40/20/10-wide bloom in 48/32/16-wide rows).
  * Keep the target intact; cache a GPU copy with the exact sampling bounds.
  * These copies never write guest RAM or supersede the original target. */
-static uint32_t texture_bounds(PbObj *src, HleTexView view)
+static uint32_t copy_texture_view(PbObj *src, HleTexView view, uint32_t pa, uint32_t x, uint32_t y,
+                                  uint64_t written)
 {
-    if (!src) return 0;
-    const HleFmtInfo *fi = hle_fmt_info(src->d.xfmt);
-    const HleTexView target = { src->d.pitch, src->d.w, src->d.h, fi ? fi->bpp : 0 };
-    if (!hle_tex_view_needs_crop(view, target)) return src->id;
-    g_pd.made = src->id;                     /* do not evict the source while making its copy */
-    const uint32_t id = object_sized(src->d.pa, src->d.xfmt, src->d.pitch, view.w, view.h, true);
+    const uint32_t src_id = src->id;
+    const uint32_t src_w = src->d.w, src_h = src->d.h;
+    const uint64_t bound = src->bound;
+    g_pd.made = src_id;                     /* do not evict the source while making its copy */
+    const uint32_t id = object_sized(pa, src->d.xfmt, view.pitch, view.w, view.h, true);
     PbObj *dst = obj_of(id);
-    if (!dst) return src->id;
+    if (!dst) return 0;
     dst->view_draw = g_pd.draws + 1;
-    dst->bound = src->bound;
-    if (dst->view_src != src->id || dst->view_seq != src->written) {
+    dst->bound = bound;
+    if (dst->view_src != src_id || dst->view_seq != written) {
         HleCmdCopy *c = begin(HLE_OP_COPY, sizeof(*c));
         memset(c, 0, sizeof(*c));
-        c->src = src->id;
+        c->src = src_id;
         c->dst = id;
         c->nrects = 1;
-        c->rect[0] = (HleRect){ 0, 0, (int32_t)view.w, (int32_t)view.h };
+        c->rect[0] = (HleRect){ (int32_t)x, (int32_t)y, (int32_t)(x + view.w), (int32_t)(y + view.h) };
         hle_fe_commit();
-        if (!dst->view_src) {
+        if (!x && !y && !dst->view_src) {
             static unsigned logged;
             if (logged++ < 8) {
                 hle_log("hakuX-hle-pb", "texture bounds: %u %ux%u -> %u %ux%u (pitch %u)",
-                        src->id, target.w, target.h, id, view.w, view.h, view.pitch);
+                        src_id, src_w, src_h, id, view.w, view.h, view.pitch);
             }
         }
-        dst->view_src = src->id;
-        dst->view_seq = src->written;
+        dst->view_src = src_id;
+        dst->view_seq = written;
+    }
+    return id;
+}
+
+static uint32_t texture_bounds(PbObj *src, HleTexView view)
+{
+    if (!src) return 0;
+    const uint32_t src_id = src->id;
+    const HleFmtInfo *fi = hle_fmt_info(src->d.xfmt);
+    const HleTexView target = { src->d.pitch, src->d.w, src->d.h, fi ? fi->bpp : 0 };
+    if (!hle_tex_view_needs_crop(view, target)) return src_id;
+    const uint32_t id = copy_texture_view(src, view, src->d.pa, 0, 0, src->written);
+    return id ? id : src_id;
+}
+
+/* The Two Thrones places its reduced glow images inside a colour target.
+ * Older full-size surfaces share their starting addresses. Take the small
+ * rectangle from the newer atlas before checking those surfaces for CPU
+ * uploads, including when the game switches targets to composite the glow. */
+static uint32_t two_thrones_glow_view(uint32_t pa, uint32_t format, HleTexView view, const PbObj *exact,
+                                      uint64_t written_before_draw, uint32_t rows_before_draw)
+{
+    if (g_hle.title.xbe.title_id != 0x55530058u || format != HLE_XFMT_LIN_A8R8G8B8 ||
+        !exact || exact->d.xfmt != format || view.pitch != 2560 || exact->d.pitch != view.pitch ||
+        exact->d.w != 640 || exact->d.h != 480) {
+        return 0;
+    }
+    const uint32_t row = view.w == 160 && view.h == 120 ? 240 : view.w == 80 && view.h == 60 ? 360 : 0;
+    const uint32_t offset = row * view.pitch;
+    if (!row || pa < offset) {
+        return 0;
+    }
+    PbObj *atlas = NULL;
+    uint64_t newest = exact->written;
+    for (unsigned i = 0; i < g_pd.nobjs; i++) {
+        PbObj *o = &g_pd.objs[i];
+        if (o->d.pa != pa - offset || o->d.xfmt != format || o->d.pitch != view.pitch ||
+            o->d.w != 640 || o->d.h != 480 || o->cube || o->tex_view || o->d.parent) {
+            continue;
+        }
+        const uint64_t written = o == g_pd.rt_obj ? written_before_draw : o->written;
+        const uint32_t rows = o == g_pd.rt_obj ? rows_before_draw : o->written_rows;
+        if (written > newest && rows >= row + view.h) {
+            atlas = o;
+            newest = written;
+        }
+    }
+    if (!atlas) return 0;
+    const bool compositing = atlas != g_pd.rt_obj;
+    const uint32_t id = copy_texture_view(atlas, view, pa, 0, row, newest);
+    if (id) {
+        static unsigned logged[2];
+        if (logged[compositing] < 4) {
+            logged[compositing]++;
+            hle_log("hakuX-hle-pb", "The Two Thrones: glow atlas row %u -> texture %u (%s)", row, id,
+                    compositing ? "composition target" : "atlas pass");
+        }
     }
     return id;
 }
@@ -2828,7 +2896,7 @@ static uint32_t texture_bounds(PbObj *src, HleTexView view)
 /* The texture stage s samples: the object id, 0 if it can't be drawn;
  * *unset when the stage has none (CONTROL0 disabled), *lin when its format
  * is linear (sampled by texel coordinates). */
-static uint32_t texture(unsigned s, bool *unset, bool *lin)
+static uint32_t texture(unsigned s, bool *unset, bool *lin, uint64_t rt_written, uint32_t rt_rows)
 {
     uint32_t b = 64 * s;
     *unset = false;
@@ -2931,6 +2999,10 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
             }
         }
     }
+    const uint32_t glow_view = two_thrones_glow_view(pa, code, view, best, rt_written, rt_rows);
+    if (glow_view) {
+        return glow_view;
+    }
     if (best) {
         rt_cpu_sync(best->id);
         touch_cube(best);
@@ -2958,7 +3030,7 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
     if (!t->id) {
         if (g_pd.ntex >= TEX_MAX) {
             tex_evict();
-            return texture(s, unset, lin);
+            return texture(s, unset, lin, rt_written, rt_rows);
         }
         memcpy(t->key, key, sizeof(key));
         t->id = g_pd.next_id++;
@@ -3451,6 +3523,9 @@ static void emit(HleCmdDraw *d)
         g_pd.blk_value = hle_fe_last_value();   /* after arena(): it may have kicked */
     }
     rt_first_write();
+    /* A feedback snapshot reads the target before the draw below is emitted. */
+    const uint64_t rt_written = g_pd.rt_obj ? g_pd.rt_obj->written : 0;
+    const uint32_t rt_rows = g_pd.rt_obj ? g_pd.rt_obj->written_rows : 0;
     if (g_pd.rt_obj) {
         g_pd.rt_obj->written = ++g_pd.wseq;
         const uint32_t clip = R(NV097_SET_SURFACE_CLIP_VERTICAL);
@@ -3462,7 +3537,7 @@ static void emit(HleCmdDraw *d)
     }
     for (unsigned s = 0; s < 4; s++) {
         bool unset, lin;
-        d->tex[s] = texture(s, &unset, &lin);
+        d->tex[s] = texture(s, &unset, &lin, rt_written, rt_rows);
         d->tex_unset |= (uint32_t)unset << s;
         d->tex_lin |= (uint32_t)lin << s;
         d->tex_ord |= tex_order(s, d->tex[s]) << 2 * s;

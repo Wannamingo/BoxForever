@@ -13,6 +13,7 @@
  * replaces what the boot made, and the guest CPU starts from the state's
  * context (nc_kstate_start_context).
  */
+#include "hw/xbox/hle/vk/frame_metrics.h"
 #include "native/state/save.h"
 #include "native/state/sections.h"
 #include "native/core/core.h"
@@ -371,6 +372,7 @@ const char *nc_state_load(const char *path)
     if (!nc_pause_quiesce(1000000000ull, &who)) {
         nc_log("hakuX-native-state", "load: the %s device did not stop", who ? who : "?");
     }
+    hle_frames_new_epoch();
     const char *err = nc_state_read(path, &info, k_sections, NSECTIONS);
     if (!err) {
         hle_host_mem_set_dirty(0, k->vm->ram_size);     /* every page new to the GPU */

@@ -21,11 +21,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
 
 #define STATUS_NO_MORE_FILES          0x80000006u
@@ -390,16 +392,22 @@ static bool mkdirs(const char *path)
 /* Host path for a path inside partition part, matching existing names
  * case-insensitively. Returns 1 if it exists, 0 if only the last component is
  * missing, -1 if a parent is missing. */
-static int host_path(int part, const char *rel, char *out, size_t cap)
+static int host_path_resolve(int part, const char *rel, char *out, size_t cap, bool missing_parents)
 {
-    size_t len = (size_t)snprintf(out, cap, "%s/Partition%d", g_hdd_root, part);
+    const int root_len = snprintf(out, cap, "%s/Partition%d", g_hdd_root, part);
+    if (root_len < 0 || (size_t)root_len >= cap) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    size_t len = (size_t)root_len;
     mkdirs(out);
     char tmp[512];
     snprintf(tmp, sizeof(tmp), "%s", rel);
     char *save = NULL;
+    bool missing = false;
     for (char *tok = strtok_r(tmp, "\\", &save); tok; tok = strtok_r(NULL, "\\", &save)) {
         const bool last = !save || !*save;
-        DIR *d = opendir(out);
+        DIR *d = missing ? NULL : opendir(out);
         const char *match = NULL;
         struct dirent *de;
         while (d && (de = readdir(d))) {
@@ -408,15 +416,26 @@ static int host_path(int part, const char *rel, char *out, size_t cap)
                 break;
             }
         }
-        len += (size_t)snprintf(out + len, cap - len, "/%s", match ? match : tok);
-        if (d) {
-            closedir(d);
+        const int added = snprintf(out + len, cap - len, "/%s", match ? match : tok);
+        if (d) closedir(d);
+        if (added < 0 || (size_t)added >= cap - len) {
+            errno = ENAMETOOLONG;
+            return -1;
         }
+        len += (size_t)added;
         if (!match) {
-            return last ? 0 : -1;
+            errno = ENOENT;
+            if (last) return 0;
+            if (!missing_parents) return -1;
+            missing = true;           /* complete the path of a restored directory handle */
         }
     }
     return 1;
+}
+
+static int host_path(int part, const char *rel, char *out, size_t cap)
+{
+    return host_path_resolve(part, rel, out, cap, false);
 }
 
 /* --------------------------------------------------------- file objects */
@@ -695,6 +714,18 @@ static void complete(NcKernel *k, const uint32_t *a)
  * reported dirty when the read completes (nc_vm_dma). */
 #define DISC_JOBS 64
 
+/* Preserve the minimum transfer time on the reader thread even when the
+ * backing file is cached by the host. Game threads can run during the wait. */
+static uint64_t paced_read_ns(const NcKernel *k, const NcFile *nf, uint32_t len)
+{
+    if (!k->pace_reads) {
+        return 0;
+    }
+    const uint32_t latency_us = nf->kind == F_DISC ? 500 : 200;
+    const uint32_t rate_kbps = nf->kind == F_DISC ? 6900 : 20000;
+    return (uint64_t)latency_us * 1000 + (uint64_t)len * 1000000 / rate_kbps;
+}
+
 typedef struct DiscJob {
     const NcDisc *disc;
     NcDiscFile file;
@@ -714,6 +745,7 @@ typedef struct DiscJob {
     bool sync;               /* a synchronous handle's: the thread waits for it (nc_ke_block) */
     bool ok;
     uint64_t movie;
+    uint64_t transfer_ns;
     uint64_t queued_ns, started_ns, ready_ns, finished_ns;
     int err;
     char path[64]; /* for the log */
@@ -741,6 +773,7 @@ static void *reader_thread(void *arg)
         g_reader.head = (g_reader.head + 1) % DISC_JOBS;
         g_reader.n--;
         pthread_mutex_unlock(&g_reader.mu);
+        const uint64_t due = j.transfer_ns ? nc_irq_now_ns() + j.transfer_ns : 0;
         if (j.queued_ns) {
             j.started_ns = nc_irq_now_ns();
         }
@@ -764,6 +797,11 @@ static void *reader_thread(void *arg)
             uint64_t offset=j.off;
             for(unsigned i=0;i<j.nseg && (i==0||offset<36);i++) {
                 nc_movie_read(j.movie,offset,j.seg[i].host,j.seg[i].len);offset+=j.seg[i].len;
+            }
+        }
+        if (j.ok && due) {
+            const struct timespec deadline = {due / 1000000000u, due % 1000000000u};
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, NULL) == EINTR) {
             }
         }
         pthread_mutex_lock(&g_reader.mu);
@@ -797,7 +835,7 @@ static void pin_read(NcKernel *k, const DiscJob *job, int lock)
  * and writable). False means it must happen in place. A synchronous caller
  * waits for completion while other guest threads continue running. */
 static bool disc_read_later(NcKernel *k, const NcFile *nf, const uint32_t *a, uint64_t off, uint32_t n,
-                            bool sync, const uint32_t *pages)
+                            bool sync, uint64_t transfer_ns, const uint32_t *pages)
 {
     static int in_place = -1; /* NC_DISC_SYNC: every disc read in place, as before */
     if (in_place < 0) {
@@ -821,7 +859,7 @@ static bool disc_read_later(NcKernel *k, const NcFile *nf, const uint32_t *a, ui
     }
     DiscJob j = {.disc = k->disc, .file = nf->disc, .fd = -1, .off = off, .va = a[5], .n = n, .iosb = a[4],
                  .event = event, .apc = a[2], .apc_ctx = a[3], .thread = k->current,
-                 .thread_id = k->current ? k->current->id : 0, .sync = sync};
+                 .thread_id = k->current ? k->current->id : 0, .sync = sync, .transfer_ns = transfer_ns};
     j.movie=nc_movie_begin(nf,nf->path);
     const NcFile *fp = file_port(k, a);
     if (fp) { j.port = fp->completion_port; j.port_key = fp->completion_key; }
@@ -1485,7 +1523,8 @@ static uint64_t NtReadFile(NcKernel *k, NcFrame *f, const uint32_t *a)
         }
     }
     const uint64_t size = file_size(nf);
-    const bool async = nf->async && !disc_cached(nf, off, a[6]);
+    const bool cached = disc_cached(nf, off, a[6]);
+    const bool async = nf->async && !cached;
     uint32_t st = NC_STATUS_SUCCESS, n = 0;
     if (!a[6]) {
         /* Zero bytes succeed, past the end too, as the file systems check
@@ -1498,9 +1537,10 @@ static uint64_t NtReadFile(NcKernel *k, NcFrame *f, const uint32_t *a)
         if (!nc_kernel_resident(k, a[5], n, true)) {
             return 0;
         }
-        const bool later = async || (n >= SYNC_LATER_MIN && can_block(k));
+        const uint64_t transfer_ns = cached ? 0 : paced_read_ns(k, nf, n);
+        const bool later = async || ((transfer_ns || n >= SYNC_LATER_MIN) && can_block(k));
         if ((nf->kind == F_DISC || (nf->kind == F_HOST && nf->fd >= 0)) && later &&
-            disc_read_later(k, nf, a, off, n, !async, NULL)) {
+            disc_read_later(k, nf, a, off, n, !async, transfer_ns, NULL)) {
             io_moved(k, nf, a[7], off + n);
             if (g_trace_io) {
                 nc_log("hakuX-native-io", "read %s +%llx %u into %08x %s%s%s", nf->path, (unsigned long long)off,
@@ -1594,7 +1634,7 @@ static uint64_t NtReadFileScatter(NcKernel *k, NcFrame *f, const uint32_t *a)
     }
 
     const bool later = async || (n >= SYNC_LATER_MIN && can_block(k));
-    if (later && disc_read_later(k, nf, a, off, n, !async, pages)) {
+    if (later && disc_read_later(k, nf, a, off, n, !async, 0, pages)) {
         free(pages);
         io_moved(k, nf, a[7], off + n);
         if (g_trace_io) {
@@ -2904,6 +2944,80 @@ static void file_drop(NcFile *nf)
     }
 }
 
+/* Saved Android paths are machine-local. Resolve the saved guest name with
+ * FATX case matching against this run's HDD before reopening a handle. */
+static bool state_path_in_hdd(const char *path, bool exists)
+{
+    char root[PATH_MAX], resolved[PATH_MAX], parent[PATH_MAX];
+    if (!realpath(g_hdd_root, root)) return false;
+    if (exists) {
+        if (!realpath(path, resolved)) return false;
+    } else {
+        const int n = snprintf(parent, sizeof(parent), "%s", path);
+        if (n < 0 || (size_t)n >= sizeof(parent)) {
+            errno = ENAMETOOLONG;
+            return false;
+        }
+        for (;;) {
+            char *slash = strrchr(parent, '/');
+            if (!slash || slash == parent) {
+                errno = EINVAL;
+                return false;
+            }
+            *slash = 0;
+            if (realpath(parent, resolved)) break;
+            if (errno != ENOENT && errno != ENOTDIR) return false;
+        }
+    }
+    const size_t len = strlen(root);
+    const bool child = !strncmp(root, resolved, len) && resolved[len] == '/';
+    if (!child && (exists || strcmp(root, resolved))) {
+        errno = EACCES;
+        return false;
+    }
+    return true;
+}
+
+static int state_resolve_host(NcFile *nf)
+{
+    char canonical[sizeof(nf->path)], host[sizeof(nf->host)];
+    const char *relative;
+    if (!canon(nf->path, canonical, sizeof(canonical)) || strcmp(canonical, nf->path)) {
+        errno = EINVAL;
+        return -1;
+    }
+    const int part = device_of(canonical, &relative);
+    /* Rename updates the guest name but older records may keep the partition
+     * used when the handle was first opened. The name is authoritative. */
+    if (part < 0 || (!nf->is_dir && !*relative)) {
+        errno = EINVAL;
+        return -1;
+    }
+    const int exists = host_path_resolve(part, relative, host, sizeof(host), nf->is_dir);
+    if (exists < 0 || !state_path_in_hdd(host, exists != 0)) return -1;
+    snprintf(nf->host, sizeof(nf->host), "%s", host);
+    return exists;
+}
+
+/* The optional overwrite side file has a generated name, outside FATX.
+ * Rebase just that name if those bytes came with the migrated HDD. */
+static bool state_resolve_overwrite(NcFile *nf)
+{
+    static const char directory[] = "/.overwrite";
+    const char *slash = strrchr(nf->old_path, '/');
+    const size_t prefix = sizeof(directory) - 1;
+    if (!slash || (size_t)(slash - nf->old_path) < prefix ||
+        memcmp(slash - prefix, directory, prefix) || !slash[1] ||
+        strspn(slash + 1, "0123456789-") != strlen(slash + 1)) return false;
+    char path[sizeof(nf->old_path)];
+    struct stat sb;
+    const int n = snprintf(path, sizeof(path), "%s%s%s", g_hdd_root, directory, slash);
+    if (n < 0 || (size_t)n >= sizeof(path) || lstat(path, &sb) || !S_ISREG(sb.st_mode) ||
+        !state_path_in_hdd(path, true)) return false;
+    snprintf(nf->old_path, sizeof(nf->old_path), "%s", path);
+    return true;
+}
+
 bool nc_file_state_load(NcRd *r, unsigned v)
 {
     nc_movie_reset();
@@ -2936,15 +3050,10 @@ bool nc_file_state_load(NcRd *r, unsigned v)
         }
         nf->fd = -1;
         if (v < 4) { nf->share_allowed = 7; nf->share_granted = 0; nf->completion_port = nf->completion_key = 0; }
-        if (nf->kind == F_HOST && !nf->is_dir) {
-            if (is_local_cache(nf)) {
-                char path[sizeof(nf->host)];
-                if (nc_io_local_cache_path(path, sizeof(path), false)) {
-                    snprintf(nf->host, sizeof(nf->host), "%s", path);
-                }
-            }
-            nf->fd = open(nf->host, O_RDWR | O_CLOEXEC);
-            if (nf->fd < 0 && errno == ENOENT && nf->partition >= 3 && v < 2) {
+        if (nf->kind == F_HOST) {
+            const int exists = state_resolve_host(nf);
+            if (exists >= 0 && !nf->is_dir) nf->fd = open(nf->host, O_RDWR | O_CLOEXEC);
+            if (exists == 0 && !nf->is_dir && nf->fd < 0 && errno == ENOENT && nf->partition >= 3 && v < 2) {
                 /* not on the drive as saved (CACHE, restored first): deleted
                  * with this handle open, in a state from before deletes waited
                  * for the last close (NcFile.del). Its bytes weren't kept:
@@ -2957,7 +3066,7 @@ bool nc_file_state_load(NcRd *r, unsigned v)
                            nf->path);
                 }
             }
-            if (nf->fd < 0) {
+            if (exists < 0 || (!nf->is_dir && nf->fd < 0)) {
                 nc_log("hakuX-native-state", "%s (%s) can't be opened again: %s", nf->path, nf->host,
                        strerror(errno));
                 if (nf->partition >= 3) {
@@ -2971,8 +3080,7 @@ bool nc_file_state_load(NcRd *r, unsigned v)
             }
         }
         if (nf->old_path[0]) {
-            struct stat sb;
-            if (stat(nf->old_path, &sb) != 0) {
+            if (!state_resolve_overwrite(nf)) {
                 nc_log("hakuX-native-state", "%s: its overwritten bytes (%s) are gone", nf->path, nf->old_path);
                 nf->old_path[0] = 0;
                 nf->old_size = 0;

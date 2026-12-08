@@ -49,6 +49,8 @@
 #include <sys/resource.h>
 #include <time.h>
 #include "hw/xbox/hle/vk/display.h"
+#include "hw/xbox/hle/vk/frame_metrics.h"
+#include "hw/xbox/hle/util/thread.h"
 #include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "hw/xbox/hle/vk/swapchain.h"
@@ -296,6 +298,7 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
     nc_kernel_set_paused(&g_core.kernel, on != JNI_FALSE);
     nc_audio_set_paused(on != JNI_FALSE);
     hle_disp_report_pause(on != JNI_FALSE);
+    hle_frames_pause(on != JNI_FALSE);
 }
 
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetGameSpeed(
@@ -307,13 +310,45 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetProblemStats(
     JNIEnv *env, jclass cls)
 {
-    double p95, p99;
-    const unsigned count = hle_disp_report_intervals(&p95, &p99);
+    const HleFrameSnapshot frames = hle_frames_snapshot(hle_now_ns());
+    const HleFrameIntervals guest = frames.series[HLE_FRAMES_GUEST];
     uint64_t callbacks, samples;
     nc_audio_report_gaps(&callbacks, &samples);
-    jlong fields[] = { count, (jlong)(p95 * 1000), (jlong)(p99 * 1000), (jlong)callbacks, (jlong)samples };
+    jlong fields[] = { (jlong)guest.count, (jlong)guest.p95_us, (jlong)guest.p99_us,
+                       (jlong)callbacks, (jlong)samples };
     jlongArray result = (*env)->NewLongArray(env, 5);
     if (result) (*env)->SetLongArrayRegion(env, result, 0, 5, fields);
+    return result;
+}
+
+/* v1: header and counters, then guest, queued and displayed (eight values each). */
+EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetPresentationStats(
+    JNIEnv *env, jclass cls)
+{
+    const HleFrameSnapshot s = hle_frames_snapshot(hle_now_ns());
+    jlong values[22 + 8 * HLE_FRAMES_SERIES] = {
+        1, (jlong)(s.sampled_ns / 1000), (jlong)s.producer, (jlong)s.guest, (jlong)s.queued,
+        (jlong)s.accepted, (jlong)s.displayed, (jlong)s.repeated, (jlong)s.shader, (jlong)s.no_front,
+        (jlong)s.fallback, (jlong)s.planned, (jlong)s.coalesced,
+        (jlong)s.failures[HLE_FRAME_ACQUIRE], (jlong)s.failures[HLE_FRAME_SUBMIT], (jlong)s.failures[HLE_FRAME_PRESENT],
+        (jlong)s.failed_frames[HLE_FRAME_ACQUIRE], (jlong)s.failed_frames[HLE_FRAME_SUBMIT],
+        (jlong)s.failed_frames[HLE_FRAME_PRESENT], (jlong)s.compositor_loss, (jlong)s.untimed, (jlong)s.overflow,
+    };
+    for (unsigned i = 0; i < HLE_FRAMES_SERIES; i++) {
+        const HleFrameIntervals *f = &s.series[i];
+        jlong *v = values + 22 + i * 8;
+        v[0] = f->valid;
+        v[1] = (jlong)f->count;
+        v[2] = (jlong)f->p95_us;
+        v[3] = (jlong)f->p99_us;
+        v[4] = (jlong)f->max_us;
+        v[5] = (jlong)f->long_gaps;
+        v[6] = (jlong)f->age_us;
+        v[7] = (jlong)f->fps_milli;
+    }
+    const jsize length = sizeof(values) / sizeof(*values);
+    jlongArray result = (*env)->NewLongArray(env, length);
+    if (result) (*env)->SetLongArrayRegion(env, result, 0, length, values);
     return result;
 }
 
@@ -898,7 +933,12 @@ EXPORT int SDL_main(int argc, char *argv[])
     }
     nc_present_set_aspect(aspect);
     nc_present_set_horplus(opt.horplus);
-    nc_options_apply(&opt, false);
+    char producer[PROP_VALUE_MAX] = "", trace[PROP_VALUE_MAX] = "";
+    hle_prop_get("debug.hakux.frame_trace", trace);
+    hle_prop_get("debug.hakux.frame_producer_pace", producer);
+    const bool diagnostic_producer = opt.fps_limit == 60 && atoi(trace) > 0 && !strcmp(producer, "1");
+    if (diagnostic_producer) nc_log("hakuX-frame-trace", "diagnostic: 60 FPS producer pacing");
+    nc_options_apply(&opt, diagnostic_producer);
     nc_present_set_fps_limit(opt.fps_limit);
     nc_present_set_widescreen(opt.video >= 0 && (opt.video & NC_VIDEO_WIDESCREEN));
     nc_log("hakuX-app", "native core: disc %s, hdd %s%s", disc, argv[2], opt.uncap ? ", frame rate uncapped" : "");
