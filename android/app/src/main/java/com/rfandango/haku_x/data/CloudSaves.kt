@@ -332,6 +332,14 @@ internal object CloudSaves {
     } ?: Result(inProgress = true)
   }
 
+  internal fun <T> withConnectedFolder(context: Context, action: (CloudSaveFolder, String, () -> Boolean) -> T): T? {
+    val settings = configuration(context) ?: return null
+    return withSyncLock(context) {
+      val current = { configuration(context) == settings }
+      if (!current()) null else destination(context, settings).let { action(it.folder, it.checkpointKey, current) }
+    }
+  }
+
   private fun <T> withSyncLock(context: Context, action: () -> T): T? =
     RandomAccessFile(File(context.filesDir, ".cloud-save-sync.lock"), "rw").use { lock ->
       val handle = try { lock.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
@@ -354,7 +362,7 @@ internal object CloudSaves {
   }
 
   @Synchronized
-  private fun deviceName(context: Context): String {
+  internal fun deviceName(context: Context): String {
     val file = AtomicFile(File(context.filesDir, "cloud-save-device"))
     val id = RandomAccessFile(File(context.filesDir, ".cloud-save-device.lock"), "rw").use { lock ->
       lock.channel.lock().use {

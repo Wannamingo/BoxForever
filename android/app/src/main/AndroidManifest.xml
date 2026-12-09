@@ -5,6 +5,7 @@
   <!-- hakuX's releases on GitHub: the check for a newer one and its APK
        (data/Updates.kt), installed by the system installer, which asks. -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <!-- The console's network (native/net, data/Network.kt): the local network's
        broadcast address, and the multicast lock its system link broadcasts
@@ -29,6 +30,11 @@
     android:appCategory="game"
     android:supportsRtl="true"
     android:theme="@style/Theme.HakuX">
+
+    <service
+      android:name=".data.CloudGameDataJob"
+      android:exported="true"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
 
     <provider
       android:name=".data.GameSettingsProvider"

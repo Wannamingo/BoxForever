@@ -425,6 +425,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
+  override fun main() {
+    val id = gameKey().substringBefore('.').uppercase(java.util.Locale.ROOT)
+    if (!intent.hasExtra(EXTRA_LOADSTATE) && !intent.getBooleanExtra(EXTRA_RELAUNCH, false)) {
+      com.rfandango.haku_x.data.CloudGameData.beforeLaunch(this, id)
+    }
+    try {
+      com.rfandango.haku_x.data.hdd.UserDataArchive.withGuest(this) { super.main() }
+    } finally {
+      com.rfandango.haku_x.data.CloudGameDataJob.schedule(this)
+    }
+  }
+
   override fun getArguments(): Array<String> {
     discUri?.takeIf(NetworkFolders::isNetwork)?.let { discArg = openNetwork(it) }
     val args = mutableListOf(discArg, hddDir().absolutePath)
@@ -2137,6 +2149,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (launchedExternally) ExitDestination.FRONTEND else ExitDestination.LIBRARY
 
   private fun exitGame(destination: ExitDestination = defaultExitDestination()) {
+    com.rfandango.haku_x.data.CloudGameDataJob.schedule(this)
     when (destination) {
       ExitDestination.LIBRARY -> {
         startActivity(

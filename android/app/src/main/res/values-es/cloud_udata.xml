@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="udata_cloud_title">Sincronizar partidas guardadas</string>
+  <string name="udata_cloud_hint">Sincroniza automáticamente las partidas de este juego con la nube conectada.</string>
+  <string name="udata_cloud_pending">Sincronización pendiente</string>
+  <string name="udata_cloud_current">Las partidas están al día</string>
+  <string name="udata_cloud_conflict">Hay cambios en varios dispositivos. Ambas versiones están en la nube.</string>
+  <string name="udata_cloud_sign_in">Vuelve a conectar la cuenta de la nube en los ajustes.</string>
+  <string name="udata_cloud_local">En este dispositivo</string>
+  <string name="udata_cloud_remote">De otro dispositivo</string>
+  <string name="udata_cloud_use">¿Usar esta versión?</string>
+  <string name="udata_cloud_keep_both">Los dispositivos sincronizados usarán esta versión. Las copias originales quedan en la nube.</string>
+</resources>

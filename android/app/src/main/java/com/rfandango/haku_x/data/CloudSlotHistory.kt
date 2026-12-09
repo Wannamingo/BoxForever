@@ -13,7 +13,7 @@ internal object CloudSlotHistory {
 
   data class Node(val id: String, val state: String, val parents: Set<String>)
 
-  class Graph(versions: List<Node>, choices: List<Node> = emptyList()) {
+  class Graph(private val versions: List<Node>, private val choices: List<Node> = emptyList()) {
     private val states = versions.mapTo(mutableSetOf()) { it.state }
     private val nodes = (versions + choices).groupBy(Node::id).mapValues { (id, copies) ->
       copies.first().copy(parents = copies.flatMapTo(mutableSetOf()) { it.parents } - id)
@@ -27,6 +27,8 @@ internal object CloudSlotHistory {
     val hasHistory get() = nodes.isNotEmpty()
     fun baseState(id: String): String = nodes[id]?.state ?: id
     fun hasState(sha: String) = sha in states
+    fun hasNode(id: String) = id in nodes
+    fun withVersion(node: Node) = Graph(versions + node, choices)
     fun headIds() = heads.mapTo(sortedSetOf()) { it.id }
   }
 

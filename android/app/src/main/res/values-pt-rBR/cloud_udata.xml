@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="udata_cloud_title">Sincronizar saves do jogo</string>
+  <string name="udata_cloud_hint">Sincroniza automaticamente os saves deste jogo com a nuvem conectada.</string>
+  <string name="udata_cloud_pending">Aguardando sincronização</string>
+  <string name="udata_cloud_current">Os saves estão atualizados</string>
+  <string name="udata_cloud_conflict">Há alterações em vários dispositivos. As duas versões estão na nuvem.</string>
+  <string name="udata_cloud_sign_in">Reconecte a conta da nuvem nos ajustes.</string>
+  <string name="udata_cloud_local">Neste dispositivo</string>
+  <string name="udata_cloud_remote">De outro dispositivo</string>
+  <string name="udata_cloud_use">Usar esta versão?</string>
+  <string name="udata_cloud_keep_both">Os dispositivos sincronizados usarão esta versão. As cópias originais ficarão na nuvem.</string>
+</resources>

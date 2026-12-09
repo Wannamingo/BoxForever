@@ -236,6 +236,9 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       ActionItem(stringResource(R.string.game_transfer_title), null, null, enabled = id != null) { transfer = true }
       ActionItem(stringResource(R.string.game_dlc_install), null, null, enabled = id != null) { dlc = true }
       Hint(stringResource(R.string.game_data_desc))
+      if (id != null && CloudSaves.isConnected(context)) {
+        CloudGameDataItem(id.uppercase(java.util.Locale.ROOT))
+      }
       if (id == null) Hint(stringResource(R.string.game_details_wait_id))
       ActionItem(stringResource(R.string.game_data_folder), folderName ?: stringResource(R.string.game_data_folder_desc), null,
         enabled = id != null && !busy) { chooseFolder.launch(folder?.let(Uri::parse)) }

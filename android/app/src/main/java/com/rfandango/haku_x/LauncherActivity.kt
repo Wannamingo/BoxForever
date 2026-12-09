@@ -150,6 +150,7 @@ class LauncherActivity : ComponentActivity() {
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
         while (isActive) {
+          com.rfandango.haku_x.data.CloudGameDataJob.schedule(this@LauncherActivity)
           withContext(Dispatchers.IO) {
             runCatching { com.rfandango.haku_x.data.CloudSaves.sync(this@LauncherActivity) }
               .onFailure { Log.w(TAG, "Cloud save check deferred", it) }

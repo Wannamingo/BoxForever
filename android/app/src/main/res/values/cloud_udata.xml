@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="udata_cloud_title">Sync in-game saves</string>
+  <string name="udata_cloud_hint">Automatically sync Xbox saves for this game using the connected cloud folder.</string>
+  <string name="udata_cloud_pending">Waiting to sync</string>
+  <string name="udata_cloud_current">In-game saves are up to date</string>
+  <string name="udata_cloud_conflict">Saves changed on multiple devices. Both versions are in the cloud.</string>
+  <string name="udata_cloud_sign_in">Reconnect the cloud account in settings.</string>
+  <string name="udata_cloud_local">On this device</string>
+  <string name="udata_cloud_remote">From another device</string>
+  <string name="udata_cloud_use">Use this version?</string>
+  <string name="udata_cloud_keep_both">This version will be used on synced devices. The original copies will remain in the cloud.</string>
+</resources>

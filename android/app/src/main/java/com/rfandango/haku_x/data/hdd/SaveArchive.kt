@@ -188,7 +188,8 @@ object SaveArchive {
   }
 
   /** The zip in input imported into E: (partition 1's folder); each of its saves replaces the disk's. */
-  fun extract(input: InputStream, e: File, titleId: String? = null, maxBytes: Long = Long.MAX_VALUE): Result {
+  fun extract(input: InputStream, e: File, titleId: String? = null, maxBytes: Long = Long.MAX_VALUE,
+    userDataOnly: Boolean = false): Result {
     require(titleId == null || TITLE.matches(titleId))
     var bytes = 0L
     val root = e.canonicalPath + File.separator
@@ -196,7 +197,14 @@ object SaveArchive {
     val dirTimes = HashMap<File, Long>()
     val skipped = ArrayList<String>()
     val written = ArrayList<File>()
+    val seen = HashSet<String>()
     entries(input, maxBytes) { z, en, p ->
+      if (userDataOnly) {
+        require(p != null && p.area == "UDATA" && p.title.equals(titleId, ignoreCase = true) &&
+          en.name.startsWith("UDATA/", ignoreCase = true) && seen.add(en.name.trimEnd('/').lowercase(java.util.Locale.ROOT))) {
+          "Unexpected or duplicate entry in UDATA archive"
+        }
+      }
       if (p == null || (titleId != null && !p.title.equals(titleId, ignoreCase = true))) {
         if (!en.isDirectory) skipped += en.name
         return@entries

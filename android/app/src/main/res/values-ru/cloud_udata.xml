@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="udata_cloud_title">Синхронизация сохранений игры</string>
+  <string name="udata_cloud_hint">Переносит внутриигровые сохранения этой игры через подключённое облако.</string>
+  <string name="udata_cloud_pending">Ожидает синхронизации</string>
+  <string name="udata_cloud_current">Сохранения синхронизированы</string>
+  <string name="udata_cloud_conflict">Сохранения изменились на нескольких устройствах. Обе версии сохранены в облаке.</string>
+  <string name="udata_cloud_sign_in">Подключите облако заново в настройках.</string>
+  <string name="udata_cloud_local">На этом устройстве</string>
+  <string name="udata_cloud_remote">С другого устройства</string>
+  <string name="udata_cloud_use">Использовать эту версию?</string>
+  <string name="udata_cloud_keep_both">Эта версия будет использоваться на подключённых устройствах. Исходные копии останутся в облаке.</string>
+</resources>
