@@ -12,7 +12,7 @@ internal object XboxMemory {
   fun parse(value: String?): Int? = value?.toIntOrNull()?.takeIf { it in values }
 
   /** Read only the HXS1 container metadata. Native loading still validates the entire state. */
-  fun savedRamMb(state: File): Int? = runCatching {
+  fun savedRamMb(state: File, expectedTitle: Long? = null): Int? = runCatching {
     // state.c: 12-byte prefix, title id, XBE path/SHA-1, disc length and disc hash.
     val offset = 12 + 4 + 128 + 20 + 8 + 4
     val bytes = ByteArray(offset + Int.SIZE_BYTES)
@@ -20,6 +20,7 @@ internal object XboxMemory {
     val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
     if (header.getInt(0) != 0x31535848 || header.getInt(4) != 1 ||
       header.getInt(8) !in offset - 8..4096 || state.length() < 12L + header.getInt(8)) return@runCatching null
+    if (expectedTitle != null && header.getInt(12).toUInt().toLong() != expectedTitle) return@runCatching null
     val size = header.getInt(offset)
     values.firstOrNull { it shl 20 == size }
   }.getOrNull()

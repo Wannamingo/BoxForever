@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="library_launch_ask">Game launch dialog</string>
-  <string name="library_launch_ask_desc">Ask whether to start a new game or continue from the latest save. When off, Play starts without loading a save state.</string>
+  <string name="library_launch_ask">When launching a game</string>
+  <string name="library_launch_ask_desc">Choose how Play handles the latest save state.</string>
+  <string name="library_launch_mode_ask">Ask every time</string>
+  <string name="library_launch_mode_resume">Resume from the latest save state</string>
+  <string name="library_launch_mode_start">Start without loading a save state</string>
+  <string name="library_launch_remember">Remember my choice for all games</string>
+  <string name="library_launch_auto_unavailable">This save state could not be resumed automatically.</string>
   <string name="library_launch_title">Launch game: %1$s</string>
   <string name="library_launch_message">Starting a new game opens it without loading an emulator state. Existing saves are kept.</string>
   <string name="library_launch_new">Start a new game</string>

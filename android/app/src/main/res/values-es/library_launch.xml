@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="library_launch_ask">Diálogo al iniciar un juego</string>
-  <string name="library_launch_ask_desc">Pregunta si quieres empezar una partida nueva o continuar desde el último estado guardado. Al desactivarlo, Jugar inicia el juego sin cargar un estado.</string>
+  <string name="library_launch_ask">Al iniciar un juego</string>
+  <string name="library_launch_ask_desc">Elige qué hacer con el último estado guardado al iniciar un juego.</string>
+  <string name="library_launch_mode_ask">Preguntar siempre</string>
+  <string name="library_launch_mode_resume">Continuar desde el último estado guardado</string>
+  <string name="library_launch_mode_start">Iniciar sin cargar un estado guardado</string>
+  <string name="library_launch_remember">Recordar mi elección para todos los juegos</string>
+  <string name="library_launch_auto_unavailable">No se pudo continuar automáticamente desde este estado guardado.</string>
   <string name="library_launch_title">Iniciar juego: %1$s</string>
   <string name="library_launch_message">Iniciar un nuevo juego lo abre sin cargar un estado de emulador. Se mantienen los guardados existentes.</string>
   <string name="library_launch_new">Iniciar un juego nuevo</string>

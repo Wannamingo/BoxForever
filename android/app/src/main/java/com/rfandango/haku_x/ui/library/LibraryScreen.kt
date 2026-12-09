@@ -126,6 +126,7 @@ import com.rfandango.haku_x.ui.theme.LocalAppFullscreen
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
+import com.rfandango.haku_x.data.LibraryLaunchMode
 import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.data.LibraryOrganization
 import com.rfandango.haku_x.data.LibraryView
@@ -707,7 +708,7 @@ private fun GameList(
   LaunchedEffect(activation) {
     val game = activation ?: return@LaunchedEffect
     feedback.confirm()
-    if (presentation.askOnLaunch) launchFor = game else onLaunch(game)
+    if (presentation.launchMode == LibraryLaunchMode.START) onLaunch(game) else launchFor = game
     feedback.selected = null
   }
   val carousel = libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE
@@ -752,6 +753,7 @@ private fun GameList(
       onLaunch = onLaunch,
       onLoadState = onLoadState,
       onDismiss = { launchFor = null },
+      autoResume = presentation.launchMode == LibraryLaunchMode.RESUME,
     )
   }
 }

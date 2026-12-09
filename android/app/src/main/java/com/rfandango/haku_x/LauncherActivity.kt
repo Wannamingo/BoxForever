@@ -42,6 +42,7 @@ import com.rfandango.haku_x.data.NetworkBoot
 import com.rfandango.haku_x.data.NetworkFolders
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.GameShortcuts
+import com.rfandango.haku_x.data.LibraryLaunchMode
 import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.data.XboxDisc
 import com.rfandango.haku_x.ui.library.GameLaunchDialog
@@ -83,8 +84,9 @@ class LauncherActivity : ComponentActivity() {
     val state: String? = null, val ramMb: Int? = null, val expectedGameKey: String? = null)
   private data class MemoryMismatch(val game: Game, val store: SaveStateStore, val slot: Int,
     val current: Int, val required: Int)
+  private data class ShortcutLaunch(val game: Game, val disc: DiscInfo, val mode: LibraryLaunchMode)
   private var memoryMismatch by mutableStateOf<MemoryMismatch?>(null)
-  private var shortcutLaunch by mutableStateOf<Pair<Game, DiscInfo>?>(null)
+  private var shortcutLaunch by mutableStateOf<ShortcutLaunch?>(null)
   private var shortcutJob: Job? = null
   private var preparing by mutableStateOf<GameSources.Progress?>(null)
   private var choices by mutableStateOf<List<GameSources.Choice>?>(null)
@@ -121,7 +123,9 @@ class LauncherActivity : ComponentActivity() {
           is GameSources.Result.Choose -> choices = result.choices
           is GameSources.Result.Ready -> {
             val network = NetworkBoot.decode(result.networkDisc)
-            if (network != null && request.expectedGameKey != null && network.key != request.expectedGameKey) {
+            if (request.state != null && !File(request.state).isFile) {
+              preparationError = getString(R.string.library_launch_no_state)
+            } else if (network != null && request.expectedGameKey != null && network.key != request.expectedGameKey) {
               preparationError = getString(R.string.network_disc_changed)
             } else {
               startCore(request.uri, request.path, request.title, request.external, request.state,
@@ -214,8 +218,9 @@ class LauncherActivity : ComponentActivity() {
             intent.data == null && !intent.hasExtra("rom_path") &&
             intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank(),
         )
-        shortcutLaunch?.let { (game, disc) ->
-          GameLaunchDialog(game, disc, ::startNewGame, ::chooseSavedGame, onDismiss = { shortcutLaunch = null })
+        shortcutLaunch?.let { (game, disc, mode) ->
+          GameLaunchDialog(game, disc, ::startNewGame, ::chooseSavedGame, onDismiss = { shortcutLaunch = null },
+            autoResume = mode == LibraryLaunchMode.RESUME)
         }
         memoryMismatch?.let { mismatch ->
           AlertDialog(
@@ -314,11 +319,16 @@ class LauncherActivity : ComponentActivity() {
   }
 
   private fun startSavedGame(game: Game, store: SaveStateStore, slot: Int, memory: Int) {
+    val state = store.state(slot)
+    if (!state.isFile) {
+      preparationError = getString(R.string.library_launch_no_state)
+      return
+    }
     Log.i(TAG, "launch: path=${game.relativePath} into savestate slot $slot at $memory MiB")
     Storage.persistPermission(this, game.uri)
     val held = RelaunchActivity.heldFrame(this)
     runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
-    prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, store.state(slot).absolutePath, memory,
+    prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, state.absolutePath, memory,
       store.gameKey))
   }
 
@@ -371,19 +381,20 @@ class LauncherActivity : ComponentActivity() {
     }
     shortcutJob?.cancel()
     shortcutLaunch = null
-    val askOnLaunch = LibraryPresentation(this).askOnLaunch
+    val mode = LibraryPresentation(this).launchMode
     shortcutJob = lifecycleScope.launch {
       val game = chosen.game
       val found = withContext(Dispatchers.IO) {
         val disc = XboxDisc.open(this@LauncherActivity, game.uri) {
           DiscInfo(it.titleName, it.titleId, it.version, it.regions, it.partitionOffset, null)
         }?.takeIf(chosen::matches) ?: return@withContext null
-        val showPrompt = askOnLaunch && SaveStateStore(this@LauncherActivity,
-          GameOverrides.gameKey(disc.titleId, disc.version, game.relativePath), game.uri.toString()).latest() != null
+        val showPrompt = mode == LibraryLaunchMode.RESUME || (mode == LibraryLaunchMode.ASK &&
+          SaveStateStore(this@LauncherActivity, GameOverrides.gameKey(disc.titleId, disc.version, game.relativePath),
+            game.uri.toString()).latest() != null)
         disc to showPrompt
       }
       if (found == null) preparationError = getString(R.string.game_pin_shortcut_unavailable)
-      else if (found.second) shortcutLaunch = game to found.first
+      else if (found.second) shortcutLaunch = ShortcutLaunch(game, found.first, mode)
       else startNewGame(game)
     }
     return true

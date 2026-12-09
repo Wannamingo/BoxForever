@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.AtomicFile
 import androidx.core.content.edit
+import com.rfandango.haku_x.R
 import org.json.JSONArray
 import java.io.File
 import java.io.IOException
@@ -13,6 +14,17 @@ import java.security.MessageDigest
 
 internal enum class LibraryView(val id: String) {
   LIST("list"), COVERS("covers"), BOXES("boxes"), PERSPECTIVE("perspective"), DETAILS("details")
+}
+
+internal enum class LibraryLaunchMode(val id: String, val labelRes: Int) {
+  ASK("ask", R.string.library_launch_mode_ask),
+  RESUME("resume", R.string.library_launch_mode_resume),
+  START("start", R.string.library_launch_mode_start);
+
+  companion object {
+    fun read(id: String?, legacyAsk: Boolean) = entries.firstOrNull { it.id == id }
+      ?: if (legacyAsk) ASK else START
+  }
 }
 
 /** UI-only preferences and bounded, app-owned cover copies; never writes to game folders. */
@@ -43,9 +55,17 @@ class LibraryPresentation(private val context: Context) {
   internal var libraryHaptics: Boolean
     get() = prefs.getBoolean(LIBRARY_HAPTICS, true)
     set(value) { prefs.edit { putBoolean(LIBRARY_HAPTICS, value) } }
-  internal var askOnLaunch: Boolean
-    get() = prefs.getBoolean(ASK_ON_LAUNCH, true)
-    set(value) { prefs.edit { putBoolean(ASK_ON_LAUNCH, value) } }
+  internal var launchMode: LibraryLaunchMode
+    get() {
+      val values = prefs.all
+      return LibraryLaunchMode.read(values[LAUNCH_MODE] as? String, values[ASK_ON_LAUNCH] as? Boolean ?: true)
+    }
+    set(value) {
+      prefs.edit {
+        putString(LAUNCH_MODE, value.id)
+        putBoolean(ASK_ON_LAUNCH, value != LibraryLaunchMode.START)
+      }
+    }
   val recent: List<String> get() = runCatching {
     val array = JSONArray(prefs.getString("recent", "[]"))
     (0 until minOf(array.length(), 12)).map { array.getString(it) }
@@ -94,6 +114,7 @@ class LibraryPresentation(private val context: Context) {
 
   internal companion object {
     const val ASK_ON_LAUNCH = "ask_on_launch"
+    const val LAUNCH_MODE = "launch_mode"
     const val CAROUSEL_COVER_SIZE = "carousel_cover_size"
     const val COMPACT_LIBRARY_BAR = "compact_library_bar"
     const val LIBRARY_HAPTICS = "library_haptics"

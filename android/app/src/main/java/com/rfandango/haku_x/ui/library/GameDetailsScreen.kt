@@ -193,7 +193,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       if (member != null) ActionItem(stringResource(R.string.library_collections),
         groups.collections.filter { member in it.titles }.joinToString { it.name }.ifBlank { null }, null) { collections = true }
       ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) {
-        if (presentation.askOnLaunch) launch = true else onLaunch(game)
+        if (presentation.launchMode == LibraryLaunchMode.START) onLaunch(game) else launch = true
       }
       ActionItem(stringResource(R.string.library_menu_settings), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings) { onSettings(game, disc) }
       if (knownDisc != null) key(knownDisc.titleId) {
@@ -307,7 +307,8 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       Spacer(Modifier.height(24.dp))
     }
   }
-  if (launch) GameLaunchDialog(game, disc, onLaunch, onLoadState, onDismiss = { launch = false })
+  if (launch) GameLaunchDialog(game, disc, onLaunch, onLoadState, onDismiss = { launch = false },
+    autoResume = presentation.launchMode == LibraryLaunchMode.RESUME)
   if (states) LoadStatesDialog(game.title, store, onLoad = { states = false; onLoadState(game, store, it) },
     onDismiss = { states = false; archiveRevision++ })
   pending?.let { item ->

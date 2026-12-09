@@ -47,6 +47,7 @@ internal object SettingsBackupFormat {
     "x1box_prefs" -> key in appKeys
     // Keep accepting cover_titles from backups made before card labels were removed.
     "library_ui" -> key in setOf("covers", "cover_size", "cover_titles", "show_recent", "view", LibraryPresentation.ASK_ON_LAUNCH,
+      LibraryPresentation.LAUNCH_MODE,
       LibraryPresentation.CAROUSEL_COVER_SIZE, LibraryPresentation.COMPACT_LIBRARY_BAR,
       LibraryPresentation.LIBRARY_HAPTICS)
     "per_game_settings" -> key.length <= 4096 && key.substringBeforeLast('/', "").isNotEmpty() &&

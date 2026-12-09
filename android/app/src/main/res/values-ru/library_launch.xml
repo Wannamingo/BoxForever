@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="library_launch_ask">Диалог при запуске игры</string>
-  <string name="library_launch_ask_desc">Спрашивать, начать новую игру или продолжить с последнего сохранения. Если выключить, игра запустится без загрузки слота.</string>
+  <string name="library_launch_ask">При запуске игры</string>
+  <string name="library_launch_ask_desc">Выбрать, что делать с последним сохранённым состоянием при запуске игры.</string>
+  <string name="library_launch_mode_ask">Спрашивать каждый раз</string>
+  <string name="library_launch_mode_resume">Продолжать с последнего слота</string>
+  <string name="library_launch_mode_start">Запускать без загрузки слота</string>
+  <string name="library_launch_remember">Запомнить выбор для всех игр</string>
+  <string name="library_launch_auto_unavailable">Не удалось автоматически продолжить с этого слота.</string>
   <string name="library_launch_title">Запуск игры: %1$s</string>
   <string name="library_launch_message">Новый запуск открывает игру без загрузки состояния эмулятора. Существующие сохранения не удаляются.</string>
   <string name="library_launch_new">Начать новую игру</string>

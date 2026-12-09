@@ -37,6 +37,7 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.ReplayBuffer
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.LibraryArtwork
+import com.rfandango.haku_x.data.LibraryLaunchMode
 import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.data.Logs
 import com.rfandango.haku_x.data.PreviousVersion
@@ -95,7 +96,8 @@ fun SettingsScreen(
   }
   val sound = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
   var folders by remember { mutableStateOf(prefs.gamesFolders) }
-  var askOnLaunch by remember { mutableStateOf(libraryUi.askOnLaunch) }
+  var launchMode by remember { mutableStateOf(libraryUi.launchMode) }
+  var launchModeDialog by remember { mutableStateOf(false) }
   var libraryHaptics by remember { mutableStateOf(libraryUi.libraryHaptics) }
   var fullscreen by remember { mutableStateOf(prefs.fullscreen) }
   var showLegacyMigration by rememberSaveable { mutableStateOf(false) }
@@ -209,7 +211,7 @@ fun SettingsScreen(
         R.string.settings_screen_format -> stringResource(formatLabel(format))
         R.string.settings_language -> languageLabel(language)
         R.string.settings_games_folder_add -> stringResource(R.string.ux_folder_count, folders.size)
-        R.string.library_launch_ask -> stringResource(if (askOnLaunch) R.string.game_settings_on else R.string.game_settings_off)
+        R.string.library_launch_ask -> stringResource(launchMode.labelRes)
         R.string.ui_library_haptics -> stringResource(if (libraryHaptics) R.string.game_settings_on else R.string.game_settings_off)
         R.string.replay_duration -> replayDurationLabel(replayDuration)
         R.string.extra_brightness -> "${prefs.picture(com.rfandango.haku_x.data.PictureControl.BRIGHTNESS)}%"
@@ -296,13 +298,19 @@ fun SettingsScreen(
     SettingsGroup(category == SettingsCategory.GAMES) {
       Section(stringResource(R.string.settings_section_games))
       SettingsTarget(R.string.library_launch_ask) {
-        SwitchItem(
-          title = stringResource(R.string.library_launch_ask),
-          summary = stringResource(R.string.library_launch_ask_desc),
-          checked = askOnLaunch,
-          onChange = { askOnLaunch = it; libraryUi.askOnLaunch = it },
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.library_launch_ask)) },
+          supportingContent = { Text(stringResource(launchMode.labelRes)) },
+          modifier = Modifier.clickable { launchModeDialog = true },
         )
       }
+      if (launchModeDialog) ChoiceDialog(
+        title = stringResource(R.string.library_launch_ask),
+        options = LibraryLaunchMode.entries.map { it to stringResource(it.labelRes) },
+        current = launchMode,
+        onPick = { launchMode = it; libraryUi.launchMode = it; launchModeDialog = false },
+        onDismiss = { launchModeDialog = false },
+      )
       SettingsTarget(R.string.ui_library_haptics) {
         SwitchItem(
           title = stringResource(R.string.ui_library_haptics),
