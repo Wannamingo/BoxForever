@@ -30,6 +30,8 @@
 #define USER_HI   0x7FFE0000u
 #define VA_GRAIN  0x10000u
 #define MAX_REGIONS 4096
+/* Leave the last MiB below the 16 MiB boundary for bounded allocations. */
+#define PGR_LOW_COMMIT_LIMIT (15u << 20)
 /* Each allocation owns at least one physical page. Track as many blocks
  * as fit in the largest supported Xbox RAM (128 MiB). Simpsons Road Rage
  * exceeds 4096 small D3D allocations with more than 13 MiB still free. */
@@ -234,7 +236,16 @@ static bool commit(NcKernel *k, uint32_t va, uint32_t size, bool zero)
         }
         /* Largest contiguous physical piece we can get for this run. */
         uint32_t piece = run, pa = UINT32_MAX;
-        while (piece >= NC_PAGE && (pa = nc_vm_alloc_phys(k->vm, piece, 0, k->vm->ram_size)) == UINT32_MAX) {
+        while (piece >= NC_PAGE) {
+            if (k->vm->prefer_low_commits) {
+                pa = nc_vm_alloc_phys_ex(k->vm, piece, 0, PGR_LOW_COMMIT_LIMIT, NC_PAGE, false);
+            }
+            if (pa == UINT32_MAX) {
+                pa = nc_vm_alloc_phys(k->vm, piece, 0, k->vm->ram_size);
+            }
+            if (pa != UINT32_MAX) {
+                break;
+            }
             piece = piece > NC_PAGE ? nc_align_up(piece / 2, NC_PAGE) : 0;
         }
         if (pa == UINT32_MAX) {

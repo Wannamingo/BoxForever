@@ -37,6 +37,7 @@ code = r'''
 #include <string.h>
 #include <assert.h>
 #define NC_PAGE 4096u
+#define PGR_LOW_COMMIT_LIMIT (15u << 20)
 #define MEM_COMMIT 0x1000u
 #define MEM_RESERVE 0x2000u
 #define MEM_TOP_DOWN 0x100000u
@@ -51,13 +52,15 @@ code = r'''
 typedef struct { uint32_t base,size,protect; bool image; } Region;
 static Region g_regions[MAX_REGIONS];
 static unsigned g_nregions;
-typedef struct { uint32_t ram_size; uint8_t *ram; } NcVm;
+typedef struct { uint32_t ram_size; uint8_t *ram; bool prefer_low_commits; } NcVm;
 typedef struct { NcVm *vm; uint64_t vm_commits,vm_decommits; } NcKernel;
 typedef struct { int unused; } NcFrame;
 typedef struct { bool async; uint64_t pos; } NcFile;
 static uint32_t maps[0x80000], words[256];
 static uint8_t ram[32*NC_PAGE], used[32];
 static unsigned maps_called, fail_map, alloc_called, fail_alloc_after;
+static unsigned low_alloc_called;
+static bool low_alloc_full;
 static uint32_t max_piece;
 static unsigned checks;
 #define CHECK(x) do { checks++; if(!(x)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x);return 42;} } while(0)
@@ -70,6 +73,11 @@ static uint32_t nc_vm_alloc_phys(NcVm *vm,uint32_t n,uint32_t lo,uint32_t hi){
   unsigned pages=n/NC_PAGE;
   for(unsigned i=0;i+pages<=32;i++){unsigned j=0;while(j<pages&&!used[i+j])j++;if(j==pages){memset(used+i,1,pages);return i*NC_PAGE;}}
   return UINT32_MAX;
+}
+static uint32_t nc_vm_alloc_phys_ex(NcVm *vm, uint32_t n, uint32_t lo, uint32_t hi, uint32_t align, bool top_down) {
+  assert(lo == 0 && hi == PGR_LOW_COMMIT_LIMIT && align == NC_PAGE && !top_down);
+  low_alloc_called++;
+  return low_alloc_full ? UINT32_MAX : nc_vm_alloc_phys(vm, n, lo, hi);
 }
 static bool nc_vm_map(NcVm *vm,uint32_t va,uint32_t pa,uint32_t n){
   if(++maps_called==fail_map)return false;
@@ -85,6 +93,7 @@ static void nc_kernel_frame_chain(NcKernel *k,NcFrame *f,char *p,size_t n){p[0]=
 static void reset(NcKernel *k){
   memset(maps,255,sizeof(maps));memset(used,0,sizeof(used));memset(words,0,sizeof(words));memset(ram,0xa5,sizeof(ram));
   g_nregions=maps_called=fail_map=alloc_called=fail_alloc_after=0;max_piece=sizeof(ram);k->vm_commits=k->vm_decommits=0;
+  k->vm->prefer_low_commits=false;low_alloc_called=0;low_alloc_full=false;
 }
 '''
 names = ['region_at', 'range_free', 'add_region', 'find_free', 'commit', 'NtAllocateVirtualMemory']
@@ -120,6 +129,18 @@ int main(int argc,char **argv){
   reset(&k);CHECK(commit(&k,0x11000,NC_PAGE,false));uint32_t pa=maps[0x11000/NC_PAGE];
   CHECK(ram[pa]==0xa5);CHECK(commit(&k,0x10000,3*NC_PAGE,true));
   CHECK(k.vm_commits==3 && ram[pa]==0xa5 && ram[maps[0x10000/NC_PAGE]]==0 && ram[maps[0x12000/NC_PAGE]]==0);
+#ifdef CHECK_LOW_COMMIT
+  CHECK(low_alloc_called==0);
+  /* The title's placement preference attempts a low allocation first.
+   * A full low range falls back to the usual allocator and rolls back on map failure. */
+  reset(&k);vm.prefer_low_commits=true;
+  CHECK(commit(&k,0x10000,NC_PAGE,true) && low_alloc_called==1 && alloc_called==1);
+  low_alloc_full=true;
+  CHECK(commit(&k,0x11000,NC_PAGE,true) && low_alloc_called==2 && alloc_called==2);
+  fail_map=3;
+  CHECK(!commit(&k,0x12000,NC_PAGE,true) && low_alloc_called==3 && alloc_called==3);
+  CHECK(k.vm_commits==2 && nc_vm_free_bytes(&vm)==30*NC_PAGE && maps[0x12000/NC_PAGE]==UINT32_MAX);
+#endif
   /* Async explicit offsets, synchronous offsets, current-position sentinel,
    * and 128 KiB traffic blocks with the title advancing its position. */
   for(unsigned async=0;async<2;async++)for(unsigned kind=0;kind<4;kind++){
@@ -140,6 +161,8 @@ if args.target:
     cmd += ['--target=' + args.target]
 if args.sysroot:
     cmd += ['--sysroot=' + args.sysroot]
+if not args.original_mm:
+    cmd += ['-DCHECK_LOW_COMMIT']
 cmd += ['-O2', '-Wall', '-Werror', '-Wno-unused-function', '-fPIE', '-pie', str(O / 'checks.c'), '-o', str(O / 'checks')]
 subprocess.run(cmd, check=True, env=dict(os.environ, TEMP=str(O), TMP=str(O)))
 (O / 'build.json').write_text(json.dumps(dict(production_functions=names + ['io_moved'], scope='Actual extracted allocator and file-position functions with VM fault injection; full game checks are separate.', original_mm=args.original_mm), indent=2))

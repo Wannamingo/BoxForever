@@ -206,6 +206,9 @@ bool nc_core_boot(NcCore *c, int disc_fd)
     }
     nc_kernel_title_fixups(&c->kernel, &c->xbe.info);
     nc_dev_apu_title_loaded(c->xbe.info.title_id);
+    /* Project Gotham Racing pins ordinary heap pages for DMA. Keep those
+     * pages below the contiguous range used to load a track (#59). */
+    c->vm.prefer_low_commits = c->xbe.info.title_id == 0x4d530003u && c->vm.ram_size == NC_RAM_RETAIL;
     c->kernel.race_clock_tsc = c->xbe.info.title_id == 0x53450088u; /* OutRun 2006 */
     /* The Sands of Time uses about 1 MiB more Xbox RAM in the first
      * level when reads complete at host speed. */

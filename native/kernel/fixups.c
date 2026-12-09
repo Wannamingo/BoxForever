@@ -130,9 +130,51 @@ static void akella_bink_fixup(NcKernel *k, uint32_t title_id)
     }
 }
 
+/* PGR's DirectSound idle interrupt can outlive its voice handle during race
+ * teardown. The callback has no object to process when that table slot is
+ * null. Verify the USA XBE's lookup and first dereference before guarding it. */
+static void pgr_idle_voice_fixup(NcKernel *k, uint32_t title_id)
+{
+    const uint32_t lookup = 0x000fd0ffu, site = lookup + 8;
+    static const uint8_t expected[] = {
+        0x8b, 0x84, 0x91, 0xcc, 0x01, 0x00, 0x00, /* mov eax,[ecx+edx*4+1cch] */
+        0x56,                                     /* push esi */
+        0x8b, 0xb0, 0xe0, 0x00, 0x00, 0x00,       /* mov esi,[eax+0e0h] */
+    };
+    if (title_id != 0x4d530003u || !section_mapped(k->vm, lookup, sizeof(expected)) ||
+        memcmp(nc_vm_host(k->vm, lookup), expected, sizeof(expected)) != 0) {
+        return;
+    }
+
+    uint8_t code[] = {
+        0x9c, 0x85, 0xc0, 0x74, 0x0c,       /* pushfd; test eax,eax; jz orphan */
+        0x9d,                               /* popfd */
+        0x8b, 0xb0, 0xe0, 0x00, 0x00, 0x00, /* original load */
+        0xe9, 0x00, 0x00, 0x00, 0x00,       /* jump past the original load */
+        0x9d, 0x5e, 0xc2, 0x04, 0x00,       /* orphan: popfd; pop esi; ret 4 */
+    };
+    const uint32_t stub = nc_kernel_code_alloc(k, sizeof(code));
+    if (!stub) {
+        return;
+    }
+    const uint32_t back = site + 6 - (stub + 17);
+    memcpy(code + 13, &back, sizeof(back));
+    memcpy(nc_vm_host(k->vm, stub), code, sizeof(code));
+
+    uint8_t jump[] = {0xe9, 0x00, 0x00, 0x00, 0x00, 0x90};
+    const uint32_t out = stub - (site + 5);
+    memcpy(jump + 1, &out, sizeof(out));
+    memcpy(nc_vm_host(k->vm, site), jump, sizeof(jump));
+    if (k->cpu) {
+        nc_cpu_invalidate(k->cpu, site, sizeof(jump));
+    }
+    nc_log("hakuX-native", "fixups: ignore orphan DirectSound idle callbacks for %08x", title_id);
+}
+
 void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
 {
     akella_bink_fixup(k, xbe->title_id);
+    pgr_idle_voice_fixup(k, xbe->title_id);
     for (unsigned i = 0; i < xbe->nsections; i++) {
         const HleXbeSection *s = &xbe->sections[i];
         if (s->vsize && section_mapped(k->vm, s->va, s->vsize)) {
@@ -322,6 +364,7 @@ void nc_kernel_section_fixups(NcKernel *k, uint32_t va, uint32_t len, const char
 void nc_kernel_loaded_fixups(NcKernel *k, uint32_t title_id)
 {
     akella_bink_fixup(k, title_id);
+    pgr_idle_voice_fixup(k, title_id);
     const uint32_t base = k->xbe_base;
     const uint32_t header_size = nc_vm_rd32(k->vm, base + 0x108);
     const uint32_t nsec = nc_vm_rd32(k->vm, base + 0x11C), secs = nc_vm_rd32(k->vm, base + 0x120);
