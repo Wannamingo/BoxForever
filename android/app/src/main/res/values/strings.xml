@@ -203,6 +203,8 @@
   <string name="settings_section_games">Games</string>
   <string name="settings_section_display">Display</string>
   <string name="settings_theme">App theme</string>
+  <string name="settings_fullscreen">Fullscreen</string>
+  <string name="settings_fullscreen_desc">Hide the Android status and navigation bars in the library and settings.</string>
   <string name="settings_theme_system">Same as the phone</string>
   <string name="settings_theme_light">Light</string>
   <string name="settings_theme_dark">Dark</string>
@@ -323,6 +325,7 @@
   <string name="overlay_menu_hide">Hide on-screen controls</string>
   <string name="overlay_menu_show">Show on-screen controls</string>
   <string name="overlay_menu_exit">Exit to library</string>
+  <string name="exp_key_exit_app">Exit app</string>
   <string name="overlay_menu_exit_frontend">Exit</string>
   <string name="overlay_menu_resume">Resume</string>
   <string name="overlay_editor_hint">Drag a control to move it. Pinch, or drag the corner of the selected one, to resize it.</string>

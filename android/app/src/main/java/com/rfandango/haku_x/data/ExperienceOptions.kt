@@ -89,7 +89,7 @@ object StickTransform {
 
 enum class HotkeyAction {
   MENU, SCREENSHOT, QUICK_SAVE, QUICK_LOAD, SAVE_MENU, LOAD_MENU, MOVIE_ASPECT, SAVE_VIDEO_REPLAY, LOUPE,
-  REWIND_BACK, REWIND_FORWARD;
+  REWIND_BACK, REWIND_FORWARD, EXIT_LIBRARY, EXIT_APP;
 
   val rewind get() = this == REWIND_BACK || this == REWIND_FORWARD
   val held get() = this == LOUPE || this == REWIND_FORWARD

@@ -23,7 +23,7 @@ typedef struct HleFrameSnapshot {
 
 uint32_t hle_frames_epoch(void);
 void hle_frames_new_epoch(void);
-void hle_frames_pause(bool paused);
+void hle_frames_pause(bool paused, uint64_t now);
 void hle_frames_surface(bool available);
 void hle_frames_producer(uint32_t swap, HleFrameSource source);
 void hle_frames_front(HleFrameId id, uint64_t now);
@@ -38,5 +38,7 @@ void hle_frames_displayed(uint32_t vk_epoch, uint32_t present_id, uint64_t actua
 /* Explicit drop evidence only. An absent Vulkan timestamp stays unresolved. */
 void hle_frames_compositor_drop(uint32_t vk_epoch, uint32_t present_id);
 HleFrameSnapshot hle_frames_snapshot(uint64_t now);
+/* Report intervals are measured at the pause boundary until emulation resumes. */
+HleFrameSnapshot hle_frames_report_snapshot(uint64_t now);
 
 #endif

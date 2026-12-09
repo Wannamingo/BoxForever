@@ -129,6 +129,8 @@
   <string name="settings_section_games">Игры</string>
   <string name="settings_section_display">Экран</string>
   <string name="settings_theme">Тема приложения</string>
+  <string name="settings_fullscreen">Полноэкранный режим</string>
+  <string name="settings_fullscreen_desc">Скрывать строку состояния и панель навигации Android в библиотеке и настройках.</string>
   <string name="settings_theme_system">Как в системе</string>
   <string name="settings_theme_light">Светлая</string>
   <string name="settings_theme_dark">Тёмная</string>
@@ -239,6 +241,7 @@
   <string name="overlay_menu_hide">Скрыть экранные кнопки</string>
   <string name="overlay_menu_show">Показать экранные кнопки</string>
   <string name="overlay_menu_exit">Выйти в библиотеку</string>
+  <string name="exp_key_exit_app">Закрыть приложение</string>
   <string name="overlay_menu_exit_frontend">Выйти</string>
   <string name="overlay_menu_resume">Продолжить</string>
   <string name="overlay_editor_hint">Перетаскивайте кнопки. Для изменения размера сведите пальцы или потяните угол выбранной кнопки.</string>

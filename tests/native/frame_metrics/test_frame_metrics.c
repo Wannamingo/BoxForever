@@ -13,7 +13,7 @@ static uint32_t vk_epoch;
 static void start(void)
 {
     hle_frames_new_epoch();
-    hle_frames_pause(false);
+    hle_frames_pause(false, 0);
     hle_frames_surface(true);
     hle_frames_swapchain(++vk_epoch);
 }
@@ -137,9 +137,9 @@ static void resets_and_age(void)
     CHECK(s.guest == 1 && s.queued == 1 && s.repeated == 1);
     CHECK(s.series[HLE_FRAMES_GUEST].age_us == 20000);
     CHECK(hle_frames_snapshot(121 * MS).series[HLE_FRAMES_GUEST].age_us == 21000);
-    hle_frames_pause(true);
+    hle_frames_pause(true, 122 * MS);
     CHECK(!hle_frames_snapshot(2000 * MS).series[HLE_FRAMES_GUEST].valid);
-    hle_frames_pause(false);
+    hle_frames_pause(false, 2001 * MS);
     front(8, HLE_FRAME_GUEST, 2100 * MS);
     CHECK(hle_frames_snapshot(2090 * MS).series[HLE_FRAMES_GUEST].age_us == 0);
     CHECK(hle_frames_snapshot(2101 * MS).series[HLE_FRAMES_GUEST].count == 0);
@@ -176,6 +176,46 @@ static void sparse_hitch(void)
     puts("PASS sparse hitch survives the HUD poll, bounded burst wraps the ring");
 }
 
+static void report_preserves_intervals_at_pause(void)
+{
+    start();
+    const unsigned at[] = {100, 133, 166, 299};
+    for (unsigned i = 0; i < sizeof(at) / sizeof(*at); i++) {
+        const uint64_t now = at[i] * MS;
+        HleFrameId id = front(i + 1, HLE_FRAME_GUEST, now);
+        queue(id, i + 1, now + MS);
+        hle_frames_displayed(vk_epoch, i + 1, now + 2 * MS);
+    }
+
+    hle_frames_pause(true, 310 * MS);
+    hle_frames_pause(true, 400 * MS);
+    hle_frames_surface(false);
+    hle_frames_surface(true);
+    hle_frames_swapchain(++vk_epoch);
+    const uint64_t resumed = 10000 * MS;
+    const HleFrameSnapshot live = hle_frames_snapshot(resumed);
+    const HleFrameSnapshot report = hle_frames_report_snapshot(resumed);
+    CHECK(report.sampled_ns == 310 * MS && report.displayed == 4);
+    for (unsigned i = 0; i < HLE_FRAMES_SERIES; i++) {
+        CHECK(!live.series[i].valid);
+        CHECK(report.series[i].count == 3 && report.series[i].max_us == 133000);
+        CHECK(report.series[i].long_gaps == 1);
+    }
+
+    hle_frames_pause(false, resumed);
+    front(5, HLE_FRAME_GUEST, resumed + MS);
+    front(6, HLE_FRAME_GUEST, resumed + 34 * MS);
+    HleFrameSnapshot next = hle_frames_report_snapshot(resumed + 35 * MS);
+    CHECK(next.series[HLE_FRAMES_GUEST].count == 1 && next.series[HLE_FRAMES_GUEST].max_us == 33000);
+    CHECK(!next.series[HLE_FRAMES_DISPLAYED].valid);
+
+    hle_frames_pause(true, resumed + 36 * MS);
+    hle_frames_new_epoch();
+    next = hle_frames_report_snapshot(resumed + 37 * MS);
+    CHECK(next.guest == 0 && !next.series[HLE_FRAMES_GUEST].valid);
+    puts("PASS report preserves pre-pause intervals without adding pause time or crossing epochs");
+}
+
 int main(void)
 {
     sixty_to_fifty();
@@ -185,5 +225,6 @@ int main(void)
     actual_display();
     resets_and_age();
     sparse_hitch();
+    report_preserves_intervals_at_pause();
     return 0;
 }

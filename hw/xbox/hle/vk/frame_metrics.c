@@ -37,6 +37,8 @@ static struct {
     Presentation presents[PRESENT_SLOTS];
     Series series[HLE_FRAMES_SERIES];
     HleFrameSnapshot totals;
+    HleFrameSnapshot paused_totals;
+    Series paused_series[HLE_FRAMES_SERIES];
 } m = {.epoch = 1};
 
 static bool same(HleFrameId a, HleFrameId b)
@@ -121,15 +123,19 @@ void hle_frames_new_epoch(void)
     reset_intervals();
     memset(m.frames, 0, sizeof(m.frames));
     memset(&m.totals, 0, sizeof(m.totals));
+    m.paused_totals.sampled_ns = 0;
     pthread_mutex_unlock(&lock);
 }
 
-void hle_frames_pause(bool paused)
+void hle_frames_pause(bool paused, uint64_t now)
 {
     pthread_mutex_lock(&lock);
     if (m.paused != paused) {
+        if (paused) memcpy(m.paused_series, m.series, sizeof(m.paused_series));
         m.paused = paused;
         reset_intervals();
+        if (paused) m.paused_totals = m.totals;
+        m.paused_totals.sampled_ns = paused ? now : 0;
     }
     pthread_mutex_unlock(&lock);
 }
@@ -345,14 +351,27 @@ static HleFrameIntervals intervals(const Series *series, uint64_t now)
     return out;
 }
 
-HleFrameSnapshot hle_frames_snapshot(uint64_t now)
+static HleFrameSnapshot snapshot(uint64_t now, bool for_report)
 {
     Series copy[HLE_FRAMES_SERIES];
     pthread_mutex_lock(&lock);
-    HleFrameSnapshot result = m.totals;
-    memcpy(copy, m.series, sizeof(copy));
+    const bool use_paused = for_report && m.paused_totals.sampled_ns;
+    HleFrameSnapshot result = use_paused ? m.paused_totals : m.totals;
+    memcpy(copy, use_paused ? m.paused_series : m.series, sizeof(copy));
     pthread_mutex_unlock(&lock);
+
+    if (use_paused) now = result.sampled_ns;
     result.sampled_ns = now;
     for (unsigned i = 0; i < HLE_FRAMES_SERIES; i++) result.series[i] = intervals(&copy[i], now);
     return result;
+}
+
+HleFrameSnapshot hle_frames_snapshot(uint64_t now)
+{
+    return snapshot(now, false);
+}
+
+HleFrameSnapshot hle_frames_report_snapshot(uint64_t now)
+{
+    return snapshot(now, true);
 }

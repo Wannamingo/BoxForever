@@ -30,7 +30,10 @@ internal object ProblemReport {
 
     companion object {
       fun from(values: LongArray?, frames: LongArray? = null): Metrics? = if (values?.size == 5) {
-        Metrics(values[0], values[1], values[2], values[3], values[4], PresentationMetrics.from(frames))
+        val presentation = PresentationMetrics.from(frames)
+        val guest = presentation?.guest
+        Metrics(guest?.count ?: values[0], guest?.p95Us ?: values[1], guest?.p99Us ?: values[2],
+          values[3], values[4], presentation)
       } else null
     }
   }

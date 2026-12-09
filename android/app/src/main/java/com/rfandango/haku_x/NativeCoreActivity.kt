@@ -239,7 +239,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
               com.rfandango.haku_x.data.EmulationSpeed.percent(speed.framePercent), speed.referenceFps))
           }
         }.joinToString(" | ")
-        val frames = PresentationMetrics.from(nativeGetPresentationStats())
+        val frames = PresentationMetrics.from(nativeGetPresentationStats(false))
         val rates = buildList {
           frames?.guest?.let { add(getString(R.string.hud_guest_fps, it.fps)) }
           frames?.queued?.let { add(getString(R.string.hud_queued_fps, it.fps)) }
@@ -340,7 +340,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       if (now - lastReportSampleAt >= 5_000L && nativeGetFrameShown()) {
         lastReportSampleAt = now
         val values = launchSettings?.values
-        ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats()),
+        ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats(false)),
           values?.get(GameSetting.RENDER_SCALE.key), values?.get(GameSetting.RAM_MB.key))
       }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
@@ -1544,7 +1544,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     fun item(id: PauseActionId, label: Int, run: () -> Unit) {
       items += PauseMenu.Action(id, getString(label), run)
     }
-    item(PauseActionId.EXIT, exit, ::requestExitGame)
+    item(PauseActionId.EXIT, exit) { requestExitGame() }
     item(PauseActionId.RESUME, R.string.overlay_menu_resume) {}
     item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
     if (states) {
@@ -1859,7 +1859,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val uri = discUri
     val fullIso = reportFullIso
     val values = launchSettings?.values
-    val metrics = ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats())
+    val metrics = ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats(true))
     val waiting = showMenuDialog(AlertDialog.Builder(this).setMessage(R.string.problem_report_preparing).setCancelable(false))
     Thread {
       val prepared = runCatching {
@@ -2077,21 +2077,21 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * The core keeps its state in this process for one run, so the process
    * goes with the game.
    */
-  private fun requestExitGame() {
+  private fun requestExitGame(destination: ExitDestination = defaultExitDestination()) {
     if (exitSaving) return
     val options = com.rfandango.haku_x.data.ExperienceStore(this).effective(gameKey())
     if (!fatalShown && nativeStatesAvailable() && nativeGetFrameShown() && options.enabled(com.rfandango.haku_x.data.ExperienceSetting.AUTO_SAVE)) {
       exitSaving = true
       saveStates.save(SaveStateStore.AUTO_SLOT) { saved ->
-        if (saved) exitGame() else {
+        if (saved) exitGame(destination) else {
           exitSaving = false
           showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.state_save_failed_title)
             .setMessage(R.string.exp_auto_failed)
-            .setPositiveButton(R.string.exp_exit_without_save) { _, _ -> exitGame() }
+            .setPositiveButton(R.string.exp_exit_without_save) { _, _ -> exitGame(destination) }
             .setNegativeButton(android.R.string.cancel, null))
         }
       }
-    } else exitGame()
+    } else exitGame(destination)
   }
 
   private fun runHotkey(action: com.rfandango.haku_x.data.HotkeyAction) {
@@ -2109,6 +2109,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         if (saveStates.state(SaveStateStore.QUICK_SLOT).isFile) saveStates.load(SaveStateStore.QUICK_SLOT)
         else Toast.makeText(this, R.string.exp_quick_empty, Toast.LENGTH_SHORT).show()
       }
+      com.rfandango.haku_x.data.HotkeyAction.EXIT_LIBRARY -> requestExitGame(ExitDestination.LIBRARY)
+      com.rfandango.haku_x.data.HotkeyAction.EXIT_APP -> requestExitGame(ExitDestination.APP)
       com.rfandango.haku_x.data.HotkeyAction.SAVE_MENU -> if (nativeStatesAvailable()) saveStates.showSlots(save = true)
       com.rfandango.haku_x.data.HotkeyAction.LOAD_MENU -> if (nativeStatesAvailable()) saveStates.showSlots(save = false)
       com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT -> Toast.makeText(this,
@@ -2116,14 +2118,23 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
-  private fun exitGame() {
-    if (!launchedExternally) {
-      startActivity(
-        Intent(this, LauncherActivity::class.java)
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-      )
+  private enum class ExitDestination { LIBRARY, APP, FRONTEND }
+
+  private fun defaultExitDestination() =
+    if (launchedExternally) ExitDestination.FRONTEND else ExitDestination.LIBRARY
+
+  private fun exitGame(destination: ExitDestination = defaultExitDestination()) {
+    when (destination) {
+      ExitDestination.LIBRARY -> {
+        startActivity(
+          Intent(this, LauncherActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        )
+        finish()
+      }
+      ExitDestination.APP -> finishAndRemoveTask()
+      ExitDestination.FRONTEND -> finish()
     }
-    finish()
     android.os.Process.killProcess(android.os.Process.myPid())
   }
 
@@ -2484,7 +2495,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     @JvmStatic
     external fun nativeGetFrameStats(): FloatArray?
     @JvmStatic external fun nativeGetProblemStats(): LongArray?
-    @JvmStatic external fun nativeGetPresentationStats(): LongArray?
+    @JvmStatic external fun nativeGetPresentationStats(forReport: Boolean): LongArray?
 
     @JvmStatic external fun nativeMeasureStart()
     @JvmStatic external fun nativeMeasureEnd(): DoubleArray

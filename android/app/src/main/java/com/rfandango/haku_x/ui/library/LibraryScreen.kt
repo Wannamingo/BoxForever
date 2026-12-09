@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
@@ -119,6 +121,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rfandango.haku_x.R
+import com.rfandango.haku_x.ui.theme.LocalAppFullscreen
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
@@ -308,7 +311,9 @@ fun LibraryScreen(
     onPauseOrDispose {}
   }
 
-  Scaffold(contentWindowInsets = WindowInsets.safeDrawing.union(WindowInsets.tappableElement)) { padding ->
+  val contentInsets = if (LocalAppFullscreen.current) WindowInsets.displayCutout.union(WindowInsets.ime)
+    else WindowInsets.safeDrawing.union(WindowInsets.tappableElement)
+  Scaffold(contentWindowInsets = contentInsets) { padding ->
     @Composable
     fun LibraryOptions(modifier: Modifier = Modifier) {
       Box {

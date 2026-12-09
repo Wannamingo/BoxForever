@@ -263,6 +263,8 @@ internal fun hotkeyLabel(action: HotkeyAction) = when (action) {
   HotkeyAction.SAVE_MENU -> R.string.overlay_menu_save_state
   HotkeyAction.LOAD_MENU -> R.string.overlay_menu_load_state
   HotkeyAction.MOVIE_ASPECT -> R.string.renderer_movie_toggle
+  HotkeyAction.EXIT_LIBRARY -> R.string.overlay_menu_exit
+  HotkeyAction.EXIT_APP -> R.string.exp_key_exit_app
 }
 
 @Composable private fun shortcutLabel(code: Int): String {

@@ -38,6 +38,10 @@ class AppPrefs(context: Context) {
       gamesFolders = listOfNotNull(value) + gamesFolders.drop(1)
     }
 
+  var fullscreen: Boolean
+    get() = sp.getBoolean(KEY_FULLSCREEN, false)
+    set(value) = sp.edit { putBoolean(KEY_FULLSCREEN, value) }
+
   var showBasicSettings: Boolean
     get() = sp.getBoolean("show_basic_settings", true)
     set(value) = sp.edit { putBoolean("show_basic_settings", value) }
@@ -278,6 +282,7 @@ class AppPrefs(context: Context) {
     private const val KEY_PREVIOUS_MIGRATED = "previous_version_migrated"
     private const val KEY_SHOW_FPS = "show_fps"
     private const val KEY_THEME = "app_theme"
+    internal const val KEY_FULLSCREEN = "app_fullscreen"
     private const val KEY_TURNIP_NOTE = "turnip_note_shown"
     const val THEME_SYSTEM = "system"
     const val THEME_LIGHT = "light"

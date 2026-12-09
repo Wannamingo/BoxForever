@@ -21,6 +21,7 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.settings_overlay, SettingsCategory.CONTROLS, "touch controls overlay экранные кнопки"),
   SettingsEntry(R.string.controllers_title, SettingsCategory.CONTROLS, "gamepad controller mapping геймпад кнопки управление"),
   SettingsEntry(R.string.settings_theme, SettingsCategory.APP, "dark light theme тема темная светлая"),
+  SettingsEntry(R.string.settings_fullscreen, SettingsCategory.APP, "immersive system bars полноэкранный системные панели"),
   SettingsEntry(R.string.settings_fps_limit, SettingsCategory.GRAPHICS, "fps 30 60 90 120 limit фпс кадры ограничение"),
   SettingsEntry(R.string.settings_uncap, SettingsCategory.GRAPHICS, "uncapped vsync frame rate вертикальная синхронизация"),
   SettingsEntry(R.string.settings_aspect, SettingsCategory.DISPLAY, "4:3 3:2 16:10 16:9 20:9 21:9 stretch aspect ratio экран пропорции растянуть"),

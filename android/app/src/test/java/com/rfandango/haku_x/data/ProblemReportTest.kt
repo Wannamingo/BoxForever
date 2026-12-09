@@ -15,6 +15,18 @@ class ProblemReportTest {
     assertNotEquals(ProblemReport.logId("4D4A0012.1"), ProblemReport.logId("4D4A0012.2"))
   }
 
+  @Test fun liveReportUsesCapturedGuestIntervalsWhenTheLiveSeriesIsEmpty() {
+    val frames = LongArray(46).apply {
+      this[0] = 1
+      this[22] = 1
+      this[23] = 3
+      this[24] = 133000
+      this[25] = 133000
+    }
+    val metrics = requireNotNull(ProblemReport.Metrics.from(longArrayOf(0, 0, 0, 4, 56), frames))
+    assertEquals("3 133000 133000 4 56", metrics.fields())
+  }
+
   @Test fun exportsLatestObservationsAndFiltersPrivateWarnings() {
     val log = """
       12-02 10:00:00.001 100 101 I hakuX-hle-back: vk: device "Mali-G615" api 1.3.247 driver 0x42 floor=ok

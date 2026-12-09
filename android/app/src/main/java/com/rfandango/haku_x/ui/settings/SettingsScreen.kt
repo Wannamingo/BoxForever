@@ -97,6 +97,7 @@ fun SettingsScreen(
   var folders by remember { mutableStateOf(prefs.gamesFolders) }
   var askOnLaunch by remember { mutableStateOf(libraryUi.askOnLaunch) }
   var libraryHaptics by remember { mutableStateOf(libraryUi.libraryHaptics) }
+  var fullscreen by remember { mutableStateOf(prefs.fullscreen) }
   var showLegacyMigration by rememberSaveable { mutableStateOf(false) }
   var replacing by remember { mutableStateOf<Uri?>(null) }     /* the folder a pick replaces; null: adds */
   var removing by remember { mutableStateOf<Uri?>(null) }
@@ -268,6 +269,14 @@ fun SettingsScreen(
           headlineContent = { Text(stringResource(R.string.settings_theme)) },
           supportingContent = { Text(stringResource(themeLabel(theme))) },
           modifier = Modifier.clickable { themeDialog = true },
+        )
+      }
+      SettingsTarget(R.string.settings_fullscreen) {
+        SwitchItem(
+          title = stringResource(R.string.settings_fullscreen),
+          summary = stringResource(R.string.settings_fullscreen_desc),
+          checked = fullscreen,
+          onChange = { fullscreen = it; prefs.fullscreen = it },
         )
       }
       SettingsTarget(R.string.ui_app_language) {

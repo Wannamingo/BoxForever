@@ -298,7 +298,7 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
     nc_kernel_set_paused(&g_core.kernel, on != JNI_FALSE);
     nc_audio_set_paused(on != JNI_FALSE);
     hle_disp_report_pause(on != JNI_FALSE);
-    hle_frames_pause(on != JNI_FALSE);
+    hle_frames_pause(on != JNI_FALSE, hle_now_ns());
 }
 
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetGameSpeed(
@@ -323,9 +323,10 @@ EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivit
 
 /* v1: header and counters, then guest, queued and displayed (eight values each). */
 EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetPresentationStats(
-    JNIEnv *env, jclass cls)
+    JNIEnv *env, jclass cls, jboolean for_report)
 {
-    const HleFrameSnapshot s = hle_frames_snapshot(hle_now_ns());
+    const uint64_t now = hle_now_ns();
+    const HleFrameSnapshot s = for_report ? hle_frames_report_snapshot(now) : hle_frames_snapshot(now);
     jlong values[22 + 8 * HLE_FRAMES_SERIES] = {
         1, (jlong)(s.sampled_ns / 1000), (jlong)s.producer, (jlong)s.guest, (jlong)s.queued,
         (jlong)s.accepted, (jlong)s.displayed, (jlong)s.repeated, (jlong)s.shader, (jlong)s.no_front,

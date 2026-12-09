@@ -129,6 +129,8 @@
   <string name="settings_section_games">Juegos</string>
   <string name="settings_section_display">Pantalla</string>
   <string name="settings_theme">Tema de la aplicación</string>
+  <string name="settings_fullscreen">Pantalla completa</string>
+  <string name="settings_fullscreen_desc">Oculta la barra de estado y la barra de navegación de Android en la biblioteca y los ajustes.</string>
   <string name="settings_theme_system">Igual que el teléfono</string>
   <string name="settings_theme_light">Claro</string>
   <string name="settings_theme_dark">Oscuro</string>
@@ -239,6 +241,7 @@
   <string name="overlay_menu_hide">Ocultar los controles en pantalla</string>
   <string name="overlay_menu_show">Mostrar controles en pantalla</string>
   <string name="overlay_menu_exit">Salir a la biblioteca</string>
+  <string name="exp_key_exit_app">Cerrar la aplicación</string>
   <string name="overlay_menu_exit_frontend">Salir</string>
   <string name="overlay_menu_resume">Continuación</string>
   <string name="overlay_editor_hint">Arrastra un control para moverlo. Pellizca o arrastra su esquina para cambiar su tamaño.</string>

@@ -1,6 +1,7 @@
 package com.rfandango.haku_x
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -28,6 +29,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -87,6 +91,10 @@ class LauncherActivity : ComponentActivity() {
   private var preparationError by mutableStateOf<String?>(null)
   private var pending: Launch? = null
   private var preparationJob: Job? = null
+  private var appFullscreen by mutableStateOf(false)
+  private val fullscreenListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    if (key == null || key == AppPrefs.KEY_FULLSCREEN) applyFullscreen()
+  }
 
   private fun prepareLaunch(request: Launch, selection: String? = null) {
     if (preparationJob?.isActive == true) return
@@ -147,6 +155,7 @@ class LauncherActivity : ComponentActivity() {
       }
     }
     val prefs = AppPrefs(this)
+    appFullscreen = prefs.fullscreen
 
     val usableFolders = prefs.gamesFolders.filter { Storage.hasReadPermission(this, it) }
     val folderReady = usableFolders.isNotEmpty() || hasNetworkSources()
@@ -170,9 +179,10 @@ class LauncherActivity : ComponentActivity() {
         SideEffect {
           windowDark = dark
           windowTheme(dark)
+          applyFullscreen()
         }
       }
-      HakuXTheme(dark) {
+      HakuXTheme(dark, appFullscreen) {
         HakuXApp(
           initialSettingsGameKey = intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY),
           initialSettingsGameTitle = intent.getStringExtra(EXTRA_SETTINGS_GAME_TITLE),
@@ -256,6 +266,30 @@ class LauncherActivity : ComponentActivity() {
       }
     }
     if (!launchPinned() && folderReady) launchExternal()
+  }
+
+  override fun onStart() {
+    super.onStart()
+    getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(fullscreenListener)
+    applyFullscreen()
+  }
+
+  override fun onStop() {
+    getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(fullscreenListener)
+    super.onStop()
+  }
+
+  private fun applyFullscreen() {
+    val insets = WindowCompat.getInsetsController(window, window.decorView)
+    val bars = WindowInsetsCompat.Type.systemBars()
+    appFullscreen = AppPrefs(this).fullscreen
+    if (appFullscreen) {
+      insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      insets.hide(bars)
+    } else {
+      insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+      insets.show(bars)
+    }
   }
 
   /** The system bars' icons and the window behind Compose, light or dark as the app's theme is. */

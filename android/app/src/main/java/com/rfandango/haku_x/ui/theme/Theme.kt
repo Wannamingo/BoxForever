@@ -14,6 +14,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import com.rfandango.haku_x.data.AppPrefs
@@ -123,10 +124,14 @@ private val FocusRipple = RippleDefaults.RippleAlpha.let {
   )
 }
 
+internal val LocalAppFullscreen = compositionLocalOf { false }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HakuXTheme(dark: Boolean = appInDarkTheme(), content: @Composable () -> Unit) {
+fun HakuXTheme(dark: Boolean = appInDarkTheme(), fullscreen: Boolean = false, content: @Composable () -> Unit) {
   MaterialTheme(colorScheme = if (dark) HakuXDarkColors else HakuXColors) {
-    CompositionLocalProvider(LocalRippleConfiguration provides FocusRipple, content = content)
+    CompositionLocalProvider(
+      LocalRippleConfiguration provides FocusRipple, LocalAppFullscreen provides fullscreen, content = content,
+    )
   }
 }

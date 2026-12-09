@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.rfandango.haku_x.OnScreenController
+import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.overlay.OverlayEditorBar
 
 /**
@@ -34,7 +35,10 @@ fun ControlsEditorScreen(onClose: () -> Unit) {
     insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     insets?.hide(WindowInsetsCompat.Type.systemBars())
     onDispose {
-      insets?.show(WindowInsetsCompat.Type.systemBars())
+      if (activity != null && !AppPrefs(activity).fullscreen) {
+        insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        insets?.show(WindowInsetsCompat.Type.systemBars())
+      }
       activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
     }
   }
