@@ -14,6 +14,9 @@
   <string name="ux_media_empty">Для этой игры ещё нет снимков и клипов.</string>
   <string name="ux_media_open">Открыть</string>
   <string name="ux_media_share">Поделиться</string>
+  <string name="ux_media_delete">Удалить снимок или клип</string>
+  <string name="ux_media_delete_confirm">Удалить этот снимок или видеоклип без возможности восстановления?</string>
+  <string name="ux_media_delete_failed">Не удалось удалить снимок или клип.</string>
   <string name="ux_media_unavailable">Этот файл больше недоступен.</string>
   <string name="ux_media_clip">Видеоклип</string>
   <string name="ux_media_screen">Снимок экрана</string>

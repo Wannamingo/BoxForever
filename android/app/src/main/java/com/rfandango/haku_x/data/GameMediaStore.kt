@@ -14,6 +14,7 @@ internal class GameMediaStore(context: Context) : SQLiteOpenHelper(
   context.applicationContext, "game-media.db", null, 1,
 ) {
   private val resolver = context.contentResolver
+  private val privateAuthority = context.packageName + ".game-media"
 
   data class Item(val uri: Uri, val mime: String, val created: Long)
 
@@ -45,6 +46,13 @@ internal class GameMediaStore(context: Context) : SQLiteOpenHelper(
     }
   }
 
+  fun delete(game: String, uri: Uri) {
+    require(uri.authority == privateAuthority || isMediaStoreItem(uri))
+    val count = resolver.delete(uri, null, null)
+    check(count > 0 || !isAvailable(uri)) { "Capture could not be deleted" }
+    writableDatabase.delete("media", "game = ? AND uri = ?", arrayOf(game, uri.toString()))
+  }
+
   private fun isAvailable(uri: Uri): Boolean = runCatching {
     if (Build.VERSION.SDK_INT >= 30 && uri.authority == MediaStore.AUTHORITY) {
       val options = Bundle().apply {
@@ -56,4 +64,9 @@ internal class GameMediaStore(context: Context) : SQLiteOpenHelper(
     }
     resolver.openFileDescriptor(uri, "r")?.use { true } == true
   }.getOrDefault(false)
+
+  companion object {
+    fun isMediaStoreItem(uri: Uri): Boolean = uri.authority == MediaStore.AUTHORITY &&
+      uri.lastPathSegment?.toLongOrNull() != null
+  }
 }

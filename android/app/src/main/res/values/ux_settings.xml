@@ -14,6 +14,9 @@
   <string name="ux_media_empty">No screenshots or clips saved for this game.</string>
   <string name="ux_media_open">Open</string>
   <string name="ux_media_share">Share</string>
+  <string name="ux_media_delete">Delete capture</string>
+  <string name="ux_media_delete_confirm">Permanently delete this screenshot or video clip?</string>
+  <string name="ux_media_delete_failed">Could not delete the capture.</string>
   <string name="ux_media_unavailable">This file is no longer available.</string>
   <string name="ux_media_clip">Video clip</string>
   <string name="ux_media_screen">Screenshot</string>
