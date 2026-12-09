@@ -405,6 +405,8 @@ void hle_pbd_draw_counts(uint64_t *draws, uint64_t *ff, uint64_t *skipped, uint6
 
 static uint32_t tile_pitch(uint32_t bytes);
 
+#define ARCTIC_THUNDER_TITLE_ID 0x4D570002u
+
 /* The display AvSetDisplayMode set (hle_pb_display_mode): as wide as its
  * frame buffer's rows (exactly, or in their tile pitch), and as tall as the
  * modes of that width are (640 / 720: 480 lines, 576 at 50 Hz; 1280: 720;
@@ -440,6 +442,13 @@ static bool mode_size(uint32_t cur, uint32_t *w, uint32_t *h, uint32_t *seq)
     *seq = hle_pb_display_mode_get(&pitch, &xfmt, &hz);
     const HleFmtInfo *fi = pitch ? hle_fmt_info(xfmt) : NULL;
     const uint32_t bytes = fi && !(fi->flags & (HLE_FI_DEPTH | HLE_FI_DXT)) ? fi->bpp / 8 : 0;
+    /* Arctic Thunder draws 640 pixels per row in its RGB565 scanout with
+     * 1536-byte rows. Keep the guest pitch and use the active display width. */
+    if (g_hle.title.xbe.title_id == ARCTIC_THUNDER_TITLE_ID && xfmt == HLE_XFMT_LIN_R5G6B5 && pitch == 1536) {
+        *w = 640;
+        *h = sd_height(cur, hz);
+        return true;
+    }
     /* Kung Fu Chaos halves the SD pitch passed to AvSetDisplayMode when it
      * switches to gameplay. The displayed color target still has 640 pixels
      * per row, but uses only half the SD mode's lines. */
@@ -4507,5 +4516,11 @@ bool hle_pbd_state_set(const HlePbdState *s, const float *imm, const uint32_t *i
     g_saved_disp.w = ok ? s->disp_w : 0;
     g_saved_disp.h = ok ? s->disp_h : 0;
     g_saved_disp.moded = ok && s->disp_moded;
+    /* Older Arctic Thunder states can carry the inferred 720-pixel SD
+     * width even when the game never sets the scanout mode again. */
+    if (g_hle.title.xbe.title_id == ARCTIC_THUNDER_TITLE_ID && g_saved_disp.moded &&
+        g_saved_disp.w == 720 && (g_saved_disp.h == 480 || g_saved_disp.h == 576)) {
+        g_saved_disp.w = 640;
+    }
     return true;
 }
