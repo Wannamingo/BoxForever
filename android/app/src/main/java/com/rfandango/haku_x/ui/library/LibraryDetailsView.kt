@@ -70,6 +70,9 @@ internal fun LibraryDetailsView(
   openGame: (Game, DiscInfo?) -> Unit,
   returningGame: String?,
   haptics: Boolean,
+  gamepad: LibraryGamepad,
+  navigationEnabled: Boolean,
+  feedback: LibraryCardFeedback,
 ) {
   var selection by rememberSaveable { mutableStateOf<String?>(null) }
   val feed = games
@@ -85,6 +88,15 @@ internal fun LibraryDetailsView(
   val returnFocus = rememberLibraryReturnFocus(returnIndex >= 0)
   LaunchedEffect(returnIndex, pager) { if (returnIndex >= 0) pager.scrollToPage(loopStart + returnIndex) }
   val scope = rememberCoroutineScope()
+  LibraryLetterNavigation(gamepad, feed, navigationEnabled && !recentOnly, current = { pager.targetPage % feed.size }) { target ->
+    returnFocus.requestFocus()
+    pager.requestScrollToPage(loopStart + target)
+  }
+  LibraryStickSteps(gamepad, navigationEnabled && feed.size > 1) { direction ->
+    returnFocus.requestFocus()
+    val target = (pager.targetPage + direction).coerceIn(0, pages - 1)
+    if (target != pager.targetPage) scope.launch { pager.scrollToPage(target) }
+  }
   LaunchedEffect(pager, pager.settledPage) {
     val index = pager.settledPage % feed.size
     selection = feed[index].uri.toString()
@@ -101,7 +113,7 @@ internal fun LibraryDetailsView(
 
   fun handleGameActionKey(event: KeyEvent): Boolean = when (event.key) {
     Key.ButtonA, Key.DirectionCenter, Key.Enter -> {
-      if (event.type == KeyEventType.KeyUp) launchGame(selected)
+      if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) launchGame(selected)
       true
     }
     Key.ButtonY, Key.Menu -> {
@@ -176,7 +188,9 @@ internal fun LibraryDetailsView(
                 scaleY = scaleX
                 translationX = size.width * (.095f - .18f * depth * depth)
                 alpha = 1f - .69f * depth
-              }.padding(horizontal = maxWidth * .18f).focusProperties { canFocus = false }
+              }.padding(horizontal = maxWidth * .18f)
+                .libraryCardFeedback(game, feedback, active && focused, 1.035f)
+                .focusProperties { canFocus = false }
                 .semantics { this.selected = active }
                 .combinedClickable(
                   hapticFeedbackEnabled = haptics,
@@ -212,8 +226,9 @@ internal fun LibraryDetailsView(
         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
           horizontalAlignment = Alignment.CenterHorizontally) {
           GameCover(selected, disc, icons[selected.uri], presentation, coverRevision,
-            Modifier.width(artworkWidth).aspectRatio(2f / 3f).clip(coverShape)
-              .then(if (focused) Modifier.border(2.dp, colors.primary, coverShape) else Modifier)
+            Modifier.width(artworkWidth).aspectRatio(2f / 3f)
+              .libraryCardFeedback(selected, feedback, focused, 1.035f).clip(coverShape)
+              .then(if (focused) Modifier.border(3.dp, colors.primary, coverShape) else Modifier)
               .onFocusChanged { focused = it.isFocused }
               .onPreviewKeyEvent(::handleGameActionKey)
               .semantics { contentDescription = selected.title }

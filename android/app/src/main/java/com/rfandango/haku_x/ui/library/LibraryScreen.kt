@@ -1,6 +1,7 @@
 package com.rfandango.haku_x.ui.library
 
 import android.content.res.Configuration
+import android.hardware.input.InputManager
 import android.net.Uri
 import android.view.KeyEvent
 import android.text.format.Formatter
@@ -73,13 +74,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -103,10 +102,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -157,6 +158,7 @@ fun LibraryScreen(
   val state by vm.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val presentation = remember { LibraryPresentation(context) }
+  val gamepad = remember { LibraryGamepad() }
   var libraryView by remember { mutableStateOf(presentation.view) }
   val covers = libraryView == LibraryView.COVERS
   val carousel = libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE
@@ -252,6 +254,9 @@ fun LibraryScreen(
     LibraryAction.entries.associateWith { if (it == LibraryAction.SETTINGS) settingsFocus else FocusRequester() }
   }
   val inputMode = LocalInputModeManager.current
+  val controlsAvailable = LocalWindowInfo.current.isWindowFocused && WindowInsets.ime.getBottom(LocalDensity.current) == 0 &&
+    !libraryMenu && !filterMenu && !themeMenu && !showCollections && !showCoverSize && !addNetwork && !manageNetwork &&
+    !updateDialog && !dashboardAsk && state.conversion == null
   val filterPages = buildList {
     add(LibraryFilter.ALL to null)
     add(LibraryFilter.RECENT to null)
@@ -268,22 +273,32 @@ fun LibraryScreen(
     selectFilter(next, group)
   }
   // Launcher dispatch works even before Compose focuses the first library control.
-  val handleShoulders by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
-    val step = when (event.keyCode) {
+  val handleInput by rememberUpdatedState<(android.view.InputEvent) -> Boolean> { event ->
+    val step = when ((event as? KeyEvent)?.keyCode) {
       KeyEvent.KEYCODE_BUTTON_L1 -> -1
       KeyEvent.KEYCODE_BUTTON_R1 -> 1
       else -> 0
     }
-    if (step == 0 || libraryMenu || filterMenu || themeMenu) false
-    else {
+    if (!controlsAvailable) false
+    else if (step != 0 && event is KeyEvent) {
       if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) changeFilterPage(step)
       true
-    }
+    } else gamepad.dispatch(event)
   }
-  DisposableEffect(Unit) {
-    val handler: (android.view.InputEvent) -> Boolean = { it is KeyEvent && handleShoulders(it) }
+  DisposableEffect(gamepad, context) {
+    val handler: (android.view.InputEvent) -> Boolean = { handleInput(it) }
+    val inputManager = context.getSystemService(InputManager::class.java)
+    val listener = object : InputManager.InputDeviceListener {
+      override fun onInputDeviceAdded(deviceId: Int) = Unit
+      override fun onInputDeviceChanged(deviceId: Int) = gamepad.removeDevice(deviceId)
+      override fun onInputDeviceRemoved(deviceId: Int) = gamepad.removeDevice(deviceId)
+    }
     InputCapture.listener = handler
-    onDispose { if (InputCapture.listener === handler) InputCapture.listener = null }
+    inputManager?.registerInputDeviceListener(listener, null)
+    onDispose {
+      if (InputCapture.listener === handler) InputCapture.listener = null
+      inputManager?.unregisterInputDeviceListener(listener)
+    }
   }
   fun toolbarTarget(action: LibraryAction, activate: (() -> Unit)? = null): Modifier =
     Modifier.focusRequester(toolbarFocus.getValue(action)).onPreviewKeyEvent { event ->
@@ -308,7 +323,7 @@ fun LibraryScreen(
     vm.onResume()
     recentUris = presentation.recent
     coverRevision++
-    onPauseOrDispose {}
+    onPauseOrDispose { gamepad.reset() }
   }
 
   val contentInsets = if (LocalAppFullscreen.current) WindowInsets.displayCutout.union(WindowInsets.ime)
@@ -558,6 +573,7 @@ fun LibraryScreen(
               }
             }, onLoadState, vm::resolveDisc, libraryView, coverSize, presentation, coverRevision,
             gridState, state.query, recentOnly, returningGame, carouselCoverSize, presentation.libraryHaptics,
+            gamepad, controlsAvailable,
           ) }
           state.loading -> Unit
           activeFilter == LibraryFilter.NETWORK && state.networkFolders.isEmpty() ->
@@ -677,35 +693,85 @@ private fun GameList(
   returningGame: String?,
   carouselCoverSize: Int,
   libraryHaptics: Boolean,
+  gamepad: LibraryGamepad,
+  controlsAvailable: Boolean,
 ) {
   var launchFor by remember { mutableStateOf<Game?>(null) }
   var unavailableGame by remember { mutableStateOf<Game?>(null) }
+  val feedback = remember { LibraryCardFeedback() }
   fun launchGame(game: Game) {
-    when {
-      game.uri in unavailable -> unavailableGame = game
-      presentation.askOnLaunch -> launchFor = game
-      else -> onLaunch(game)
+    if (game.uri in unavailable) unavailableGame = game
+    else if (feedback.selected == null && launchFor == null) feedback.selected = game
+  }
+  val activation = feedback.selected
+  LaunchedEffect(activation) {
+    val game = activation ?: return@LaunchedEffect
+    feedback.confirm()
+    if (presentation.askOnLaunch) launchFor = game else onLaunch(game)
+    feedback.selected = null
+  }
+  val carousel = libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE
+  val navigationEnabled = controlsAvailable && launchFor == null && unavailableGame == null && activation == null
+  DisposableEffect(gamepad, navigationEnabled, carousel, recentOnly) {
+    gamepad.enabled = navigationEnabled
+    gamepad.horizontal = carousel
+    onDispose {
+      gamepad.enabled = false
+      gamepad.reset()
     }
   }
-  // One column in portrait, two side by side in landscape.
+  Box(Modifier.fillMaxSize()) {
+    if (carousel) {
+      key(libraryView, recentOnly) {
+        GameBoxCarousel(games, info, icons, unavailable, presentation, coverRevision, query, recentOnly,
+          perspective = libraryView == LibraryView.PERSPECTIVE, launchGame = ::launchGame, openGame = onOpenGame,
+          returningGame = returningGame, coverSize = carouselCoverSize, haptics = libraryHaptics,
+          gamepad = gamepad, navigationEnabled = navigationEnabled, feedback = feedback)
+      }
+    } else if (libraryView == LibraryView.DETAILS) {
+      LibraryDetailsView(games, info, icons, unavailable, presentation, coverRevision,
+        query, recentOnly, ::launchGame, onOpenGame, returningGame, haptics = libraryHaptics,
+        gamepad = gamepad, navigationEnabled = navigationEnabled, feedback = feedback)
+    } else {
+      val gridFocus = rememberLibraryGridFocus(gamepad, gridState, games, navigationEnabled, recentOnly)
+      LibraryGrid(games, info, icons, unavailable, ::launchGame, onOpenGame, coverSize, presentation, coverRevision,
+        gridState, returningGame, libraryHaptics, libraryView == LibraryView.COVERS, gridFocus, feedback)
+    }
+    if (navigationEnabled) LibraryLetterHint(gamepad, Modifier.align(Alignment.Center))
+  }
+  unavailableGame?.let { game ->
+    AlertDialog(onDismissRequest = { unavailableGame = null }, title = { Text(game.title) },
+      text = { Text(stringResource(R.string.library_source_offline_hint)) },
+      confirmButton = { TextButton(onClick = { unavailableGame = null }) { Text(stringResource(android.R.string.ok)) } })
+  }
+  launchFor?.let { game ->
+    GameLaunchDialog(
+      game = game,
+      disc = info[game.uri],
+      resolveDisc = resolveDisc,
+      onLaunch = onLaunch,
+      onLoadState = onLoadState,
+      onDismiss = { launchFor = null },
+    )
+  }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryGrid(
+  games: List<Game>, info: Map<Uri, DiscInfo>, icons: Map<Uri, ImageBitmap>, unavailable: Set<Uri>,
+  launchGame: (Game) -> Unit, onOpenGame: (Game, DiscInfo?) -> Unit, coverSize: Int,
+  presentation: LibraryPresentation, coverRevision: Int, gridState: LazyGridState, returningGame: String?,
+  libraryHaptics: Boolean, covers: Boolean, gridFocus: LibraryGridFocus, feedback: LibraryCardFeedback,
+) {
   val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
   val colors = MaterialTheme.colorScheme
   val shape = remember { RoundedCornerShape(12.dp) }
-  val covers = libraryView == LibraryView.COVERS
-  if (libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE) {
-    key(libraryView, recentOnly) {
-      GameBoxCarousel(games, info, icons, unavailable, presentation, coverRevision, query, recentOnly,
-        perspective = libraryView == LibraryView.PERSPECTIVE, launchGame = ::launchGame, openGame = onOpenGame,
-        returningGame = returningGame, coverSize = carouselCoverSize, haptics = libraryHaptics)
-    }
-  } else if (libraryView == LibraryView.DETAILS) {
-    LibraryDetailsView(games, info, icons, unavailable, presentation, coverRevision,
-      query, recentOnly, ::launchGame, onOpenGame, returningGame, haptics = libraryHaptics)
-  } else LazyVerticalGrid(
+  LazyVerticalGrid(
     columns = if (covers) GridCells.Adaptive(listOf(112, 144, 184)[coverSize].dp) else GridCells.Fixed(if (landscape) 2 else 1),
     state = gridState,
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+    contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
@@ -713,14 +779,20 @@ private fun GameList(
       val disc = info[game.uri]
       var focused by remember { mutableStateOf(false) }
       val returnFocus = rememberLibraryReturnFocus(returningGame == game.uri.toString())
+      gridFocus.register(game.uri, returnFocus)
       Column(
         Modifier
           .focusRequester(returnFocus)
           .fillMaxWidth()
+          .libraryCardFeedback(game, feedback, focused, if (covers) 1.055f else 1.035f)
           .clip(shape)
-          .background(colors.surface)
-          .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
-          .onFocusChanged { focused = it.isFocused }
+          .background(if (focused) colors.surfaceContainerHigh else colors.surface)
+          .border(if (focused) 3.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
+          .onFocusChanged {
+            focused = it.isFocused
+            if (focused) gridFocus.current = game.uri
+            else if (gridFocus.current == game.uri) gridFocus.current = null
+          }
           .then(if (covers) Modifier.semantics { contentDescription = game.title } else Modifier)
           // A controller's Y or Select (sent as Menu) opens the game details.
           .onKeyEvent { e ->
@@ -754,22 +826,6 @@ private fun GameList(
       }
     }
   }
-  unavailableGame?.let { game ->
-    AlertDialog(onDismissRequest = { unavailableGame = null }, title = { Text(game.title) },
-      text = { Text(stringResource(R.string.library_source_offline_hint)) },
-      confirmButton = { TextButton(onClick = { unavailableGame = null }) { Text(stringResource(android.R.string.ok)) } })
-  }
-  launchFor?.let { game ->
-    GameLaunchDialog(
-      game = game,
-      disc = info[game.uri],
-      resolveDisc = resolveDisc,
-      onLaunch = onLaunch,
-      onLoadState = onLoadState,
-      onDismiss = { launchFor = null },
-    )
-  }
-
 }
 
 /** Converting a dump to an XISO: the question, the progress, the outcome. */

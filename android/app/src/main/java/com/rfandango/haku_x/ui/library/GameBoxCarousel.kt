@@ -71,6 +71,9 @@ internal fun GameBoxCarousel(
   returningGame: String?,
   coverSize: Int,
   haptics: Boolean,
+  gamepad: LibraryGamepad,
+  navigationEnabled: Boolean,
+  feedback: LibraryCardFeedback,
 ) {
   var pageAnchor by key(query, recentOnly) { rememberSaveable { mutableIntStateOf(0) } }
   val returnIndex = feed.indexOfFirst { it.uri.toString() == returningGame }
@@ -100,6 +103,15 @@ internal fun GameBoxCarousel(
       bufferBefore = 1
       bufferAfter = 1
     }
+  }
+  LibraryLetterNavigation(gamepad, feed, navigationEnabled && !recentOnly,
+      current = { Math.floorMod(pageAnchor, feed.size) }) { target ->
+    returnFocus.requestFocus()
+    moveBy(target - Math.floorMod(pageAnchor, feed.size))
+  }
+  LibraryStickSteps(gamepad, navigationEnabled && feed.size > 1) { direction ->
+    returnFocus.requestFocus()
+    moveBy(direction * stepDirection)
   }
 
   val colors = MaterialTheme.colorScheme
@@ -137,7 +149,7 @@ internal fun GameBoxCarousel(
               true
             }
             Key.DirectionCenter, Key.ButtonA, Key.Enter -> {
-              if (event.type == KeyEventType.KeyUp) launchGame(game)
+              if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) launchGame(game)
               true
             }
             Key.ButtonY, Key.Menu -> {
@@ -158,7 +170,7 @@ internal fun GameBoxCarousel(
       val item = feed[Math.floorMod(pageAnchor + step, feed.size)]
       CarouselCase(item, info[item.uri], icons[item.uri], presentation, coverRevision, depth == 0, focused,
         caseModifier, onClick = { if (depth == 0) launchGame(item) else moveBy(step) },
-        onDetails = { openGame(item, info[item.uri]) }, haptics = haptics)
+        onDetails = { openGame(item, info[item.uri]) }, haptics = haptics, feedback = feedback)
     }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -187,12 +199,13 @@ private fun CarouselPosition(offline: Boolean, page: Int, total: Int) {
 private fun CarouselCase(
   game: Game, disc: DiscInfo?, icon: ImageBitmap?, presentation: LibraryPresentation, revision: Int,
   selected: Boolean, focused: Boolean, modifier: Modifier, onClick: () -> Unit, onDetails: () -> Unit,
-  haptics: Boolean,
+  haptics: Boolean, feedback: LibraryCardFeedback,
 ) {
-  val highlight = if (selected) Modifier.border(if (focused) 2.dp else 1.dp, MaterialTheme.colorScheme.primary,
+  val highlight = if (selected) Modifier.border(if (focused) 3.dp else 1.dp, MaterialTheme.colorScheme.primary,
     RoundedCornerShape(5.dp)) else Modifier
   GameCover(game, disc, icon, presentation, revision,
-    modifier.then(highlight).focusProperties { canFocus = false }
+    modifier.libraryCardFeedback(game, feedback, selected && focused, 1.025f)
+      .then(highlight).focusProperties { canFocus = false }
       .semantics {
         contentDescription = game.title
         this.selected = selected
