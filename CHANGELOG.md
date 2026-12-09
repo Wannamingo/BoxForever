@@ -1,5 +1,14 @@
 # Changelog
 
+## BoxForever 3.1.9
+
+Adds experimental per-game Xbox refresh settings, assignable exit shortcuts
+and fullscreen mode for the library and settings. Problem reports retain
+frame intervals across pause. Fixes Arctic Thunder's right black bar and
+the green haze in the tested Psychonauts scenes.
+
+[Release notes in Russian and English](releases/3.1.9.md)
+
 ## BoxForever 3.1.8
 
 Fixes the first-courtyard freeze in The Sands of Time, lingering Speed Kill

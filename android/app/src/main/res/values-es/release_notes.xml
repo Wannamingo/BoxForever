@@ -79,4 +79,11 @@
     <item>La salida se activa al estar listo un fotograma. Las estadísticas distinguen fotogramas del juego, enviados y mostrados.</item>
   </string-array>
 
+  <string-array name="release_319_changes">
+    <item>Ajuste experimental de la frecuencia de Xbox por juego para los modos de 50 Hz y 60 Hz. Puede afectar a la velocidad del juego y al sonido.</item>
+    <item>Los informes conservan los intervalos de los fotogramas del juego, enviados y mostrados al pausar.</item>
+    <item>Asigna atajos para volver a la biblioteca o cerrar la aplicación. Ambos respetan el guardado automático.</item>
+    <item>La pantalla completa se aplica al instante en la biblioteca y los ajustes.</item>
+    <item>Se corrigieron la franja negra a la derecha en Arctic Thunder y el velo verde en las escenas probadas de Psychonauts.</item>
+  </string-array>
 </resources>

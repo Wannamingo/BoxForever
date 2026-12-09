@@ -79,4 +79,11 @@
     <item>The presenter wakes when a new frame is ready. Statistics distinguish guest, queued and displayed frames.</item>
   </string-array>
 
+  <string-array name="release_319_changes">
+    <item>Experimental per-game Xbox refresh settings for 50 Hz and 60 Hz video modes. Manual rates can affect game speed or sound.</item>
+    <item>Problem reports keep guest, queued and displayed frame intervals when you pause the game.</item>
+    <item>Assign shortcuts to return to the library or close the app. Both honor autosave.</item>
+    <item>Switch the library and settings to fullscreen without restarting the app.</item>
+    <item>Fixed the right black bar in Arctic Thunder and the green haze in the tested Psychonauts scenes.</item>
+  </string-array>
 </resources>

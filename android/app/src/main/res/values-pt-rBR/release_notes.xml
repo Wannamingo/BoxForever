@@ -79,4 +79,11 @@
     <item>A apresentação é retomada quando há um quadro pronto. As estatísticas distinguem quadros do Xbox, enviados e exibidos.</item>
   </string-array>
 
+  <string-array name="release_319_changes">
+    <item>Ajuste experimental da frequência do Xbox por jogo nos modos de 50 Hz e 60 Hz. Pode afetar a velocidade do jogo e o áudio.</item>
+    <item>Os relatórios preservam os intervalos dos quadros do Xbox, enviados e exibidos quando o jogo é pausado.</item>
+    <item>Atribua atalhos para voltar à biblioteca ou fechar o aplicativo. Ambos respeitam o salvamento automático.</item>
+    <item>O modo de tela cheia é aplicado imediatamente na biblioteca e nas configurações.</item>
+    <item>Corrigimos a faixa preta à direita em Arctic Thunder e a névoa verde nas cenas testadas de Psychonauts.</item>
+  </string-array>
 </resources>
