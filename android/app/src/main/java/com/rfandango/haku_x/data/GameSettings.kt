@@ -28,6 +28,8 @@ enum class GameSetting(val key: String) {
   VIDEO_720P("720p"),
   VIDEO_1080I("1080i"),
   PAL60("pal60"),
+  VBLANK_50("vblank50"),
+  VBLANK_60("vblank60"),
   AV_PACK("av_pack"),
   TOUCH_LIGHT_GUN("touch_light_gun"),
   TOUCH_PROFILE("touch_profile"),
@@ -195,6 +197,13 @@ class GameOverrides(context: Context, val game: String) {
   }
 }
 
+internal object XboxVblank {
+  val manualRange = 30..120
+  const val AUTO = 0
+
+  fun parse(value: String?): Int? = value?.toIntOrNull()?.takeIf { it == AUTO || it in manualRange }
+}
+
 /** What a run uses: the app's settings with the game's overrides on top. */
 class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
   private fun bool(s: GameSetting, global: Boolean) = game?.get(s)?.toBooleanStrictOrNull() ?: global
@@ -224,6 +233,8 @@ class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
   val video720p get() = bool(GameSetting.VIDEO_720P, app.video720p)
   val video1080i get() = bool(GameSetting.VIDEO_1080I, app.video1080i)
   val pal60 get() = bool(GameSetting.PAL60, app.pal60)
+  val vblank50 get() = XboxVblank.parse(game?.get(GameSetting.VBLANK_50)) ?: XboxVblank.AUTO
+  val vblank60 get() = XboxVblank.parse(game?.get(GameSetting.VBLANK_60)) ?: XboxVblank.AUTO
   val avPack get() = text(GameSetting.AV_PACK, app.avPack)
 
   fun videoFlags(): Int = AppPrefs.videoFlags(screenFormat, video480p, video720p, video1080i, pal60)

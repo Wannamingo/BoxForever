@@ -3,12 +3,15 @@ package com.rfandango.haku_x.ui.settings
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -30,6 +33,7 @@ import com.rfandango.haku_x.data.GyroscopeMode
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.data.RenderScale
+import com.rfandango.haku_x.data.XboxVblank
 import com.rfandango.haku_x.data.PictureControl
 import com.rfandango.haku_x.ui.common.ChoiceDialog
 import com.rfandango.haku_x.ui.common.ConfirmDialog
@@ -55,6 +59,14 @@ private class Overridable(
 )
 
 private val ON_OFF = listOf("true", "false")
+private val VBLANK_SETTINGS = setOf(GameSetting.VBLANK_50, GameSetting.VBLANK_60)
+
+@Composable
+private fun vblankLabel(value: Int) = if (value == XboxVblank.AUTO) {
+  stringResource(R.string.settings_vblank_auto)
+} else {
+  stringResource(R.string.settings_vblank_value, value)
+}
 
 @Composable
 private fun onOff(value: String) =
@@ -89,6 +101,10 @@ private val SECTIONS: List<Pair<Int, List<Overridable>>> = listOf(
     Overridable(GameSetting.VIDEO_720P, R.string.settings_720p, ON_OFF, { it.video720p.toString() }, { onOff(it) }),
     Overridable(GameSetting.VIDEO_1080I, R.string.settings_1080i, ON_OFF, { it.video1080i.toString() }, { onOff(it) }),
     Overridable(GameSetting.PAL60, R.string.settings_pal60, ON_OFF, { it.pal60.toString() }, { onOff(it) }),
+    Overridable(GameSetting.VBLANK_50, R.string.settings_vblank_50, emptyList(),
+      { XboxVblank.AUTO.toString() }, { vblankLabel(XboxVblank.parse(it) ?: XboxVblank.AUTO) }),
+    Overridable(GameSetting.VBLANK_60, R.string.settings_vblank_60, emptyList(),
+      { XboxVblank.AUTO.toString() }, { vblankLabel(XboxVblank.parse(it) ?: XboxVblank.AUTO) }),
     Overridable(GameSetting.AV_PACK, R.string.settings_av_cable, CABLES, { it.avPack }, { stringResource(cableLabel(it)) }),
   ),
 )
@@ -324,8 +340,9 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
               supportingContent = {
                 val chosen = own ?: item.global(prefs)
                 val live = session?.values?.get(item.setting.key)
-                val description = stringResource(if (own == null) R.string.game_settings_global else
-                  R.string.game_settings_this_game, item.label(chosen))
+                val description = if (item.setting in VBLANK_SETTINGS) item.label(chosen) else
+                  stringResource(if (own == null) R.string.game_settings_global else
+                    R.string.game_settings_this_game, item.label(chosen))
                 androidx.compose.foundation.layout.Column {
                   Text(description)
                   if (live != null && live != chosen) {
@@ -394,18 +411,40 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
   )
 
   editing?.let { item ->
-    val useGlobal = stringResource(R.string.game_settings_use_global, item.label(item.global(prefs)))
-    ChoiceDialog(
-      title = stringResource(item.title),
-      options = listOf<String?>(null).map { it to useGlobal } + item.values.map { it to item.label(it) },
-      current = values[item.setting],
-      onPick = { v ->
-        overrides[item.setting] = v
-        values[item.setting] = v
-        editing = null
-      },
-      onDismiss = { editing = null },
-    )
+    val title = stringResource(item.title)
+    val save: (String?) -> Unit = { value ->
+      overrides[item.setting] = value
+      values[item.setting] = value
+      editing = null
+    }
+    if (item.setting in VBLANK_SETTINGS) {
+      val original = XboxVblank.parse(values[item.setting]) ?: XboxVblank.AUTO
+      val nominal = if (item.setting == GameSetting.VBLANK_50) 50 else 60
+      var draft by remember(item.setting) { mutableIntStateOf(if (original == XboxVblank.AUTO) nominal else original) }
+      AlertDialog(
+        title = { Text(title) },
+        text = {
+          Column {
+            Text(stringResource(R.string.settings_vblank_desc))
+            IntSettingSlider(stringResource(R.string.settings_vblank_manual), draft, XboxVblank.manualRange,
+              { context.getString(R.string.settings_vblank_value, it) }) { draft = it }
+            TextButton(onClick = { save(null) }) { Text(stringResource(R.string.settings_vblank_auto)) }
+          }
+        },
+        confirmButton = { TextButton(onClick = { save(draft.toString()) }) { Text(stringResource(R.string.overlay_editor_done)) } },
+        dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.overlay_editor_cancel)) } },
+        onDismissRequest = { editing = null },
+      )
+    } else {
+      val useGlobal = stringResource(R.string.game_settings_use_global, item.label(item.global(prefs)))
+      ChoiceDialog(
+        title = title,
+        options = listOf<String?>(null).map { it to useGlobal } + item.values.map { it to item.label(it) },
+        current = values[item.setting],
+        onPick = save,
+        onDismiss = { editing = null },
+      )
+    }
   }
 }
 

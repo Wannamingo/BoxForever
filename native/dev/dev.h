@@ -15,6 +15,7 @@ void nc_dev_nv2a_init(void);
 uint64_t nc_dev_nv2a_vblanks(void);
 /* The video mode's refresh rate (50 or 60 Hz): the vblank clock's. */
 void nc_dev_nv2a_refresh(unsigned hz);
+void nc_dev_nv2a_set_refresh_override(unsigned hz50, unsigned hz60);
 /* The video mode's frame buffer pitch and format (AvSetDisplayMode): the
  * push-buffer decoder's display size; fb, the frame buffer it shows (a title
  * drawing it with the CPU). */

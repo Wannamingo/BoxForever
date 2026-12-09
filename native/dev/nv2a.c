@@ -91,6 +91,7 @@
 static uint8_t *g_regs;
 static uint64_t g_vblanks;
 static uint64_t g_frame_ns = FRAME_NS;
+static bool g_manual_vblank;
 static uint64_t g_last_vblank_ns;     /* when the last vblank came (the raster counts from it) */
 static uint32_t g_av_mode;           /* last AvSetDisplayMode selection */
 
@@ -682,6 +683,9 @@ static uint64_t next_vblank(uint64_t prev)
     const uint64_t frame = __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED);
     const unsigned rate = nc_ke_speed();
     if (rate != 100) return prev + frame * 100 / rate;
+    if (__atomic_load_n(&g_manual_vblank, __ATOMIC_RELAXED)) {
+        return prev + frame;                /* keep the entered rate on any panel */
+    }
     const uint64_t vs = __atomic_load_n(&g_disp_vsync_ns, __ATOMIC_ACQUIRE);
     const uint64_t pd = __atomic_load_n(&g_disp_period_ns, __ATOMIC_RELAXED);
     if (!vs || !pd || now_ns() - vs > VSYNC_STALE) {
@@ -799,15 +803,27 @@ void nc_dev_nv2a_init(void)
  * times this; a frame-locked title paced by vblanks then runs that much
  * faster unless the mod halves its steps. */
 static unsigned g_mode_hz = 60, g_vblank_mul = 1;
+static unsigned g_vblank50, g_vblank60;
 
 void nc_dev_nv2a_refresh(unsigned hz)
 {
     g_mode_hz = hz == 50 ? 50 : 60;
-    const uint64_t f = (hz == 50 ? 20000000ull : FRAME_NS) / g_vblank_mul;
+    const unsigned manual = hz == 50 ? g_vblank50 : g_vblank60;
+    const uint64_t nominal = hz == 50 ? 20000000ull : FRAME_NS;
+    /* A manual value is absolute, even when a mod also supplies a multiplier. */
+    const uint64_t f = manual ? (1000000000ull + manual / 2) / manual : nominal / g_vblank_mul;
+    __atomic_store_n(&g_manual_vblank, manual != 0, __ATOMIC_RELAXED);
     if (__atomic_exchange_n(&g_frame_ns, f, __ATOMIC_RELAXED) != f) {
-        nc_log("hakuX-native", "nv2a: vblank at %u Hz (the video mode%s)", g_mode_hz * g_vblank_mul,
-               g_vblank_mul > 1 ? ", a mod's rate" : "");
+        nc_log("hakuX-native", "nv2a: mode %u Hz, vblank %.3f Hz (%s)", g_mode_hz,
+               1000000000.0 / f, manual ? "manual" : g_vblank_mul > 1 ? "mod" : "auto");
     }
+}
+
+void nc_dev_nv2a_set_refresh_override(unsigned hz50, unsigned hz60)
+{
+    g_vblank50 = hz50;
+    g_vblank60 = hz60;
+    nc_dev_nv2a_refresh(g_mode_hz);
 }
 
 uint32_t nc_dev_nv2a_av_mode(void)
@@ -973,11 +989,14 @@ static bool pages_get(NcRd *r, uint8_t *base, uint32_t size, uint32_t n)
 
 bool nc_nv2a_state_save(NcBuf *b)
 {
+    const uint32_t av_mode = __atomic_load_n(&g_av_mode, __ATOMIC_RELAXED);
     const NcNv2aState st = {
         .vblanks = __atomic_load_n(&g_vblanks, __ATOMIC_RELAXED),
-        .frame_ns = __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED),
+        /* With no AV mode yet, old loaders infer it from this field. */
+        .frame_ns = av_mode ? __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED)
+                            : (g_mode_hz == 50 ? 20000000ull : FRAME_NS),
         .npages = pages_put(NULL, g_regs, NV2A_SIZE, true),
-        .av_mode = __atomic_load_n(&g_av_mode, __ATOMIC_RELAXED),
+        .av_mode = av_mode,
     };
     nc_rec_put(b, &nc_rec_NcNv2aState, &st);
     pages_put(b, g_regs, NV2A_SIZE, false);
@@ -993,8 +1012,7 @@ bool nc_nv2a_state_load(NcRd *r, unsigned v)
     }
     __atomic_store_n(&g_vblanks, st.vblanks, __ATOMIC_RELAXED);
     __atomic_store_n(&g_av_mode, st.av_mode, __ATOMIC_RELAXED);
-    /* the state's video mode (50 Hz: a 20 ms frame), at this run's rate (the
-     * mods on now: a state saved with or without them) */
+    /* The state's video mode at the rate set by this run's profile and mods. */
     const bool pal = st.av_mode ? (st.av_mode & 0x40000000u) != 0 : st.frame_ns >= 18000000ull;
     nc_dev_nv2a_refresh(pal ? 50 : 60);
     g_last_vblank_ns = now_ns();

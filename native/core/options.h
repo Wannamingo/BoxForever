@@ -16,6 +16,8 @@
  *   pads=MASK        the players with a controller plugged in (hex, bit n
  *                    player n + 1; default player 1)
  *   video=FLAGS      the console's video settings (XC_VIDEO_FLAGS, hex)
+ *   vblank50=N      vblank Hz in a 50 Hz Xbox mode (0 uses the original rate)
+ *   vblank60=N      vblank Hz in a 60 Hz Xbox mode (0 uses the original rate)
  *   horplus=0|1      experimental wider field of view for 4:3 titles
  *   avpack=hdtv|standard|svideo|scart|vga   its AV cable
  *   lang=N           its language (XC_LANGUAGE: 1 English ... 9 Portuguese)
@@ -37,6 +39,7 @@ typedef struct NcOptions {
     bool uncap, async_pipe, prebuild, horplus;
     float horplus_scale;       /* original 4:3 divided by the output ratio */
     unsigned fps_limit;
+    unsigned vblank50, vblank60;
     int64_t video;              /* -1: the core's default */
     int av_pack;                /* NC_AV_PACK_* */
 } NcOptions;

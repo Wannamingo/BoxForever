@@ -6,6 +6,7 @@
 #include "native/core/core.h"
 #include "native/core/mods.h"
 #include "native/core/xcheat.h"
+#include "native/dev/dev.h"
 #include "native/hle/hle_native.h"
 #include "native/kernel/kernel.h"
 #include "native/net/net.h"
@@ -29,6 +30,13 @@ static const char *value(const char *arg, const char *name)
 {
     const size_t n = strlen(name);
     return !strncmp(arg, name, n) ? arg + n : NULL;
+}
+
+static unsigned parse_vblank_hz(const char *text)
+{
+    char *end;
+    const unsigned long hz = strtoul(text, &end, 10);
+    return *end == '\0' && hz >= 30 && hz <= 120 ? (unsigned)hz : 0;
 }
 
 bool nc_option(NcOptions *o, const char *arg)
@@ -79,6 +87,10 @@ bool nc_option(NcOptions *o, const char *arg)
         setenv("NC_PAD_MASK", v, 1);            /* read by the USB at boot (ohci.c) */
     } else if ((v = value(arg, "video="))) {
         o->video = (int64_t)strtoul(v, NULL, 16);
+    } else if ((v = value(arg, "vblank50="))) {
+        o->vblank50 = parse_vblank_hz(v);
+    } else if ((v = value(arg, "vblank60="))) {
+        o->vblank60 = parse_vblank_hz(v);
     } else if ((v = value(arg, "horplus="))) {
         o->horplus = !strcmp(v, "1");
     } else if ((v = value(arg, "avpack="))) {
@@ -105,6 +117,7 @@ void nc_options_apply(const NcOptions *o, bool pace_producer)
     /* The console's video settings: what the title may show (widescreen,
      * 480p/720p/1080i) and the cable it finds (HD modes need component). */
     nc_kernel_set_video(o->video, o->av_pack);
+    nc_dev_nv2a_set_refresh_override(o->vblank50, o->vblank60);
     nc_hle_set_horplus(o->horplus ? o->horplus_scale : 0.0f);
     if (o->horplus) {
         nc_log("hakuX-app", "widescreen: experimental Hor+ enabled (horizontal scale %.6f)",

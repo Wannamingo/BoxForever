@@ -316,6 +316,12 @@
   <string name="settings_1080i_desc">1920x1080 in the few games that offer it. Much heavier: use resolution scale 1x.</string>
   <string name="settings_pal60">PAL 60 Hz</string>
   <string name="settings_pal60_desc">European games run at 60 Hz instead of 50 Hz where they offer it.</string>
+  <string name="settings_vblank_50">Xbox refresh in 50 Hz modes</string>
+  <string name="settings_vblank_60">Xbox refresh in 60 Hz modes</string>
+  <string name="settings_vblank_auto">Auto</string>
+  <string name="settings_vblank_value">%1$d Hz</string>
+  <string name="settings_vblank_manual">Manual frequency</string>
+  <string name="settings_vblank_desc">Experimental. Applies at the next game start and can change game speed or audio.</string>
   <string name="settings_av_cable">Video cable</string>
   <string name="settings_av_hdtv">HDTV (component): all modes</string>
   <string name="settings_av_standard">Standard AV (composite): 480i only</string>

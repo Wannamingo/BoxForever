@@ -482,6 +482,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /* The console's video settings (widescreen, 480p/720p/1080i, the cable)
      * and its language. */
     args += "video=%x".format(settings.videoFlags())
+    args += "vblank50=${settings.vblank50}"
+    args += "vblank60=${settings.vblank60}"
     args += "avpack=${settings.avPack}"
     args += "lang=${settings.xboxLanguage()}"
     /* The console's clock (the phone's time, or as set in the settings) and
@@ -563,6 +565,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         GameSetting.VIDEO_720P.key to settings.video720p.toString(),
         GameSetting.VIDEO_1080I.key to settings.video1080i.toString(),
         GameSetting.PAL60.key to settings.pal60.toString(),
+        GameSetting.VBLANK_50.key to settings.vblank50.toString(),
+        GameSetting.VBLANK_60.key to settings.vblank60.toString(),
         GameSetting.TOUCH_LIGHT_GUN.key to touchLightGun.toString(),
         GameSetting.TOUCH_PROFILE.key to touchControlProfile.id,
         GameSetting.RACING_GYRO.key to racingGyro.toString(),

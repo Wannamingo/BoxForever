@@ -233,6 +233,12 @@
   <string name="settings_1080i_desc">1920×1080 в немногих поддерживающих играх. Значительно выше нагрузка; используйте масштаб разрешения 1×.</string>
   <string name="settings_pal60">PAL 60 Гц</string>
   <string name="settings_pal60_desc">60 Гц вместо 50 Гц в поддерживающих европейских играх.</string>
+  <string name="settings_vblank_50">Частота Xbox для режима 50 Гц</string>
+  <string name="settings_vblank_60">Частота Xbox для режима 60 Гц</string>
+  <string name="settings_vblank_auto">Авто</string>
+  <string name="settings_vblank_value">%1$d Гц</string>
+  <string name="settings_vblank_manual">Ручная частота</string>
+  <string name="settings_vblank_desc">Экспериментальная настройка. Применяется при следующем запуске. Может повлиять на скорость игры и звук.</string>
   <string name="settings_av_cable">Видеокабель Xbox</string>
   <string name="settings_av_hdtv">HDTV (компонентный): все режимы</string>
   <string name="settings_av_standard">Стандартный AV (композитный): только 480i</string>

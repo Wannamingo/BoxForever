@@ -32,6 +32,8 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.VIDEO_720P -> run.video720p.toString()
       GameSetting.VIDEO_1080I -> run.video1080i.toString()
       GameSetting.PAL60 -> run.pal60.toString()
+      GameSetting.VBLANK_50 -> run.vblank50.toString()
+      GameSetting.VBLANK_60 -> run.vblank60.toString()
       GameSetting.AV_PACK -> run.avPack
       else -> run.picture(PictureControl.entries.first { it.setting == field }).toString()
     })
@@ -73,6 +75,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.FXAA -> app.fxaa = value.toBoolean()
       GameSetting.UPSCALE -> app.upscaleFilter = value
       GameSetting.RAM_MB, GameSetting.TOUCH_LIGHT_GUN, GameSetting.TOUCH_PROFILE,
+      GameSetting.VBLANK_50, GameSetting.VBLANK_60,
       GameSetting.RACING_GYRO, GameSetting.RACING_STEERING, GameSetting.RACING_BINDINGS -> Unit
       GameSetting.LANGUAGE -> app.language = value
       GameSetting.SCREEN_FORMAT -> app.screenFormat = value
@@ -93,6 +96,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.VIDEO_480P, GameSetting.VIDEO_720P, GameSetting.VIDEO_1080I, GameSetting.PAL60,
       GameSetting.TOUCH_LIGHT_GUN, GameSetting.RACING_GYRO -> value in listOf("true", "false")
       GameSetting.FPS_LIMIT -> value.toIntOrNull()?.let { it in 0..240 } == true
+      GameSetting.VBLANK_50, GameSetting.VBLANK_60 -> XboxVblank.parse(value) != null
       GameSetting.RENDER_SCALE -> RenderScale.parse(value) != null
       GameSetting.RAM_MB -> XboxMemory.parse(value) != null
       GameSetting.ASPECT -> value in AppPrefs.ASPECTS
