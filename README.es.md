@@ -6,15 +6,23 @@
 
 BoxForever es un emulador de la Xbox original para Android. Requiere un dispositivo ARM64 con Android 9 o posterior.
 
-**[Descargar APK 3.1.8](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.8/BoxForever-3.1.8-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.8) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
+**[Descargar APK 3.1.9](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-3.1.9-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.9) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
-[Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/) · [Jugar por Internet](https://wannamingo.github.io/BoxForever/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.8/BoxForever-Host-Windows.exe)
+[Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/) · [Jugar por Internet](https://wannamingo.github.io/BoxForever/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-Host-Windows.exe)
 
 ## Apoya a BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — apoyar en rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novedades de BoxForever 3.1.8
+## Novedades de BoxForever 3.1.9
+
+- Ajuste experimental de la frecuencia de Xbox por juego para los modos de 50 Hz y 60 Hz.
+- Atajos para salir, biblioteca y ajustes a pantalla completa e informes que conservan los intervalos de fotogramas al pausar.
+- Se corrigieron la franja negra a la derecha en Arctic Thunder y el velo verde en las escenas probadas de Psychonauts.
+
+[Notas completas de la versión (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.9#english)
+
+## De BoxForever 3.1.8
 
 - Se corrigieron el bloqueo del primer patio en The Sands of Time y el brillo que persistía tras el primer Speed Kill en The Two Thrones.
 - Arctic Thunder llega a la carrera. Se corrigió la representación del público en Top Spin.
@@ -107,7 +115,7 @@ BoxForever es compatible con ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG 
 
 ## Compilación y código fuente
 
-El código de la versión 3.1.8 está en la etiqueta `boxforever-v3.1.8` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.8/android/README.md)
+El código de la versión 3.1.9 está en la etiqueta `boxforever-v3.1.9` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.9/android/README.md)
 
 ## Licencia y créditos
 

@@ -6,15 +6,23 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.1.8](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.8/BoxForever-3.1.8-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.8) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.1.9](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-3.1.9-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.9) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-[Official BoxForever website](https://wannamingo.github.io/BoxForever/) · [Play over the internet](https://wannamingo.github.io/BoxForever/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.8/BoxForever-Host-Windows.exe)
+[Official BoxForever website](https://wannamingo.github.io/BoxForever/) · [Play over the internet](https://wannamingo.github.io/BoxForever/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-Host-Windows.exe)
 
 ## Support BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.1.8
+## What's new in BoxForever 3.1.9
+
+- Experimental per-game Xbox refresh settings for 50 Hz and 60 Hz video modes.
+- Assignable exit shortcuts, fullscreen library and settings, and frame intervals retained in reports exported while paused.
+- Fixed the right black bar in Arctic Thunder and the green haze in the tested Psychonauts scenes.
+
+[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.9#english)
+
+## From BoxForever 3.1.8
 
 - Fixed the first courtyard freeze in The Sands of Time and the lingering glow after the first Speed Kill in The Two Thrones.
 - Arctic Thunder reaches the race. Fixed spectator rendering in Top Spin.
@@ -107,7 +115,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.1.8 source is available under the `boxforever-v3.1.8` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.8/android/README.md)
+The 3.1.9 source is available under the `boxforever-v3.1.9` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.9/android/README.md)
 
 ## License and credits
 
