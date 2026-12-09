@@ -1104,15 +1104,17 @@ static void writeback(uint32_t id)
     g_pd.writebacks++;
 }
 
-/* A D24S8 depth target bound over the memory of a 32-bit colour target of
- * its size: the colour pass's words are the depth buffer's to the NV2A.
+/* A D24S8 depth target can reuse the rows of a 32-bit colour target with
+ * the same address, width and pitch. The colour pass's words are the depth
+ * buffer's to the NV2A.
  * Mercenaries copies its scene depth out as colour into a target and then
  * depth-tests its sky dome against that memory as a depth buffer (and
  * fades the dome by it through a texture); with the two images apart the
  * dome failed against an empty depth buffer, the sky stayed black and
  * geometry smeared over it. The back end converts the colour image into
- * the depth image (HLE_OP_ZWRITE) when the colour one was written later,
- * as D3D mode's depth views do. */
+ * the depth image (HLE_OP_ZWRITE) when the colour one was written later.
+ * Psychonauts views the first 576 rows of a 640-row colour target as
+ * depth to occlude the glow sources before blurring their colour. */
 static void zwrite_from_colour(uint32_t ds)
 {
     const HleSurfDesc *d = object_desc(ds);
@@ -1122,7 +1124,8 @@ static void zwrite_from_colour(uint32_t ds)
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         const PbObj *o = &g_pd.objs[i];
         const HleFmtInfo *oi = o->d.pa == d->pa && o->id != ds && !o->cube && !o->tex_view ? hle_fmt_info(o->d.xfmt) : NULL;
-        if (oi && !(oi->flags & HLE_FI_DEPTH) && oi->bpp == 32 && o->d.w == d->w && o->d.h == d->h) {
+        if (oi && !(oi->flags & HLE_FI_DEPTH) && oi->bpp == 32 && o->d.w == d->w &&
+            o->d.pitch == d->pitch && o->d.h >= d->h) {
             HleCmdZWrite *z = begin(HLE_OP_ZWRITE, sizeof(*z));
             z->dst = ds;
             z->src = o->id;
