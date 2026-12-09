@@ -47,6 +47,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.CheatInfo
 import com.rfandango.haku_x.data.Controllers
+import com.rfandango.haku_x.data.ExperienceSetting
 import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
@@ -1909,17 +1910,25 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val game = gameKey()
     val imported = if (BuildConfig.SLANG_PRESETS && nativeSlangAvailable()) SlangPresets(this) else null
     val preset = imported?.find(store.slangPreset(game))
-    val status = if (preset != null) when (nativeSlangStatus()) {
+    val options = store.effective(game)
+    val slangStatus = when (nativeSlangStatus()) {
       2 -> R.string.slang_status_active
       3 -> R.string.slang_status_failed
       else -> R.string.shader_runtime_pending
-    } else when (nativePostShaderStatus()) {
+    }
+    val builtInStatus = when (nativePostShaderStatus()) {
       1 -> R.string.shader_runtime_active
       2 -> R.string.shader_runtime_fallback
       else -> R.string.shader_runtime_pending
     }
+    val status = when {
+      preset == null -> getString(builtInStatus)
+      options[ExperienceSetting.POST_SHADER] == PostShaders.VHS ->
+        listOf(slangStatus, builtInStatus).distinct().joinToString("\n") { getString(it) }
+      else -> getString(slangStatus)
+    }
     val panel = com.rfandango.haku_x.ui.settings.PostShaderPanel(
-      this, store.effective(game), store.effective(), getString(status), ::nativeSetPostShaderControls,
+      this, options, store.effective(), status, ::nativeSetPostShaderControls,
       imported?.let {
         (preset?.label ?: getString(R.string.slang_title)) to ::showSlangPresets
       },

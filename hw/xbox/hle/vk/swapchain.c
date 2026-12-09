@@ -1451,12 +1451,13 @@ static const float shader_presets[POST_VHS + 1][12] = {
     [POST_VHS] = {1},
 };
 _Static_assert(768 + 24 * sizeof(float) <= PS_RAMP, "shader controls must fit per-frame UBO");
-static void shader_controls(const PsFrame *frame, int mode, float width, float height)
+static void shader_controls(const PsFrame *frame, int mode, float width, float height,
+                            uint32_t source_w, uint32_t source_h, bool after_slang)
 {
     static int64_t origin;
     const int64_t now = hle_now_ns();
     if (!origin) origin = now;
-    float data[24] = {g_ps.f.w, g_ps.f.h, g_ps.f.signal_w, g_ps.f.signal_h,
+    float data[24] = {source_w, source_h, g_ps.f.signal_w, g_ps.f.signal_h,
                       width, height, (float)((now-origin)/1e9), (float)(g_ps.submitted % 65536)};
     memcpy(data + 8, shader_presets[mode], 12 * sizeof(float));
     data[9]=g_shader_applied[4]/100.0f;   /* scanlines or VHS line jitter */
@@ -1469,11 +1470,13 @@ static void shader_controls(const PsFrame *frame, int mode, float width, float h
     memcpy(g_ps.ubo_map + (size_t)(frame-g_ps.fr)*PS_RAMP + 768, data, sizeof(data));
     static int last = -1;
     static uint64_t dimensions;
+    static bool last_after_slang;
     const uint64_t current = (uint64_t)g_ps.f.signal_w<<32 | g_ps.f.signal_h;
-    if (mode != last || current != dimensions) {
-        hle_log("hakuX-hle-back", "post shader: %d source %ux%u signal %ux%u; display gamma once", mode,
-            g_ps.f.w,g_ps.f.h,g_ps.f.signal_w,g_ps.f.signal_h);
+    if (mode != last || current != dimensions || after_slang != last_after_slang) {
+        hle_log("hakuX-hle-back", "post shader: %d source %ux%u signal %ux%u%s; display gamma once", mode,
+            source_w, source_h, g_ps.f.signal_w, g_ps.f.signal_h, after_slang ? " after Slang" : "");
         last=mode;dimensions=current;
+        last_after_slang = after_slang;
     }
 }
 
@@ -1528,11 +1531,18 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
     T.vkBeginCommandBuffer(cb, &bi);
     VkImageView src = g_ps.have ? g_ps.f.view : VK_NULL_HANDLE;
     VkImageView slang_view = VK_NULL_HANDLE;
+    uint32_t source_w = g_ps.f.w, source_h = g_ps.f.h;
     if (g_ps.have && slang_ready && full_vw > 0 && full_vh > 0 && full_vw <= 16384 && full_vh <= 16384) {
+        const uint32_t slang_w = (uint32_t)(full_vw + .5f), slang_h = (uint32_t)(full_vh + .5f);
         slang_view = hle_slang_frame(&T, cb, g_ps.f.img, g_ps.f.w, g_ps.f.h,
-                                    (uint32_t)(full_vw + .5f), (uint32_t)(full_vh + .5f), g_ps.serial);
-        if (slang_view) src = slang_view;
+                                    slang_w, slang_h, g_ps.serial);
+        if (slang_view) {
+            src = slang_view;
+            source_w = slang_w;
+            source_h = slang_h;
+        }
     }
+    const bool use_builtin_shader = shader && (!slang_view || shader == POST_VHS);
     bool fxaa_done = false;
     /* The frame's writes need no barrier here: each writer of a display
      * image (the swap's blit, the gamma pass, the overlay) ends with one
@@ -1622,11 +1632,11 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
             pc[6] = (float)g_ps.f.w;
             pc[7] = (float)g_ps.f.h;
         }
-        if (slang_view) {
-            p = P_BILINEAR;
-        } else if (shader && g_ps.pipe[effect]) {
+        if (use_builtin_shader && g_ps.pipe[effect]) {
             p = effect;
-            shader_controls(f, shader, vw, vh);
+            shader_controls(f, shader, vw, vh, source_w, source_h, slang_view != VK_NULL_HANDLE);
+        } else if (slang_view) {
+            p = P_BILINEAR;
         }
         quad(cb, f, 0, g_ps.pipe[p], src, pc, iw, ih);
         log_path(p, fxaa_done, (uint32_t)(vw + 0.5f), (uint32_t)(vh + 0.5f));
@@ -1689,7 +1699,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
         hle_disp_use_end();
     }
     if (r == VK_SUCCESS) {
-        const bool fallback = !slang_view && shader && !g_ps.pipe[effect];
+        const bool fallback = use_builtin_shader && !g_ps.pipe[effect];
         if (cpu_wait) {
             g_ps.pending = (HlePendingPresent){value, key, g_shader_applied_gen, fallback};
             hle_present_flush_pending();
