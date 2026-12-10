@@ -17,6 +17,7 @@
 #include "hw/xbox/hle/mem/guestmem.h"
 #include "hw/xbox/hle/shader/glsl_compile.h"
 #include "hw/xbox/hle/vk/back_int.h"
+#include "hw/xbox/hle/vk/gpu_capture.h"
 #include "hw/xbox/hle/vk/batch.h"
 #include "hw/xbox/hle/vk/pcache.h"
 #include "hw/xbox/hle/vk/pipeasync.h"
@@ -1033,7 +1034,8 @@ uint32_t g_hle_rscale = HLE_SCALE_NATIVE;
 
 static void cmd_device(const HleCmdDevice *c, bool reset)
 {
-    uint32_t scale = MIN(MAX(hle_host_render_scale(), HLE_SCALE_MIN), HLE_SCALE_MAX);
+    uint32_t scale = hle_gpu_replay_scale();
+    if (!scale) scale = MIN(MAX(hle_host_render_scale(), HLE_SCALE_MIN), HLE_SCALE_MAX);
     unsigned dynamic=__atomic_load_n(&g_dynamic_config,__ATOMIC_ACQUIRE);
     if (dynamic) {
         const unsigned min = dynamic & DYNAMIC_SCALE_MASK;
@@ -1343,6 +1345,30 @@ static struct {
     bool all_k;                         /* "k": every program draw's constants */
     uint32_t frames;                    /* "*n": frames left to record, a file each */
 } g_pix;
+
+static struct {
+    uint32_t frame, x, y, id;
+    bool pixel;
+} g_replay_inspect;
+
+void hle_back_replay_inspect(uint32_t frame, bool pixel, uint32_t x, uint32_t y, uint32_t surface)
+{
+    g_replay_inspect.frame = frame;
+    g_replay_inspect.pixel = pixel;
+    g_replay_inspect.x = x;
+    g_replay_inspect.y = y;
+    g_replay_inspect.id = surface;
+}
+
+static void pix_prepare(void)
+{
+    if (g_pix.active && !g_pix.buf) {
+        if (!g_pix.rec) g_pix.rec = g_new0(PixRec, PIX_MAX);
+        if (!rtd_buf(PIX_STRIDE * PIX_MAX, &g_pix.buf, &g_pix.mem)) {
+            g_pix.buf = VK_NULL_HANDLE;
+        }
+    }
+}
 
 static void pix_poll(void)
 {
@@ -2176,12 +2202,7 @@ static void cmd_swap(const HleCmdSwap *c)
     g_pix.next = false;
     g_pix.n = 0;
     g_pix.seen = 0;
-    if (g_pix.active && !g_pix.buf) {
-        g_pix.rec = g_new0(PixRec, PIX_MAX);
-        if (!rtd_buf(PIX_STRIDE * PIX_MAX, &g_pix.buf, &g_pix.mem)) {
-            g_pix.buf = VK_NULL_HANDLE;
-        }
-    }
+    pix_prepare();
     dynamic_frame(c,dynamic_scene);
 }
 
@@ -2720,6 +2741,19 @@ static bool area_contains(VkRect2D area, VkRect2D clip)
 
 static void dispatch(const HleCmdHdr *h)
 {
+    if (g_replay_inspect.frame == g_back.st.swaps + 1) {
+        g_replay_inspect.frame = 0;
+        g_rtd.active = true;
+        rtd_note(g_back.rt);
+        if (g_replay_inspect.pixel) {
+            g_pix.x = g_replay_inspect.x;
+            g_pix.y = g_replay_inspect.y;
+            g_pix.id = g_replay_inspect.id;
+            g_pix.frames = 1;
+            g_pix.active = true;
+            pix_prepare();
+        }
+    }
     const void *p = hle_cmd_payload(h);
     switch (h->op) {
     case HLE_OP_STATE: case HLE_OP_STATE_PART: case HLE_OP_VIEWPORT: case HLE_OP_VSH:
@@ -2963,7 +2997,9 @@ static void *render_thread(void *opaque)
                 hle_ring_consume(r);
                 continue;
             }
+            hle_gpu_capture_cmd(h);
             dispatch(h);
+            if (h->op == HLE_OP_SWAP) hle_gpu_replay_rendered();
             hle_ring_consume(r);
             g_back.st.cmds++;
             pend_age_check();

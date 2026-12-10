@@ -13,6 +13,7 @@
 #include "hw/xbox/hle/tex/xdk_res.h"
 #include "hw/xbox/hle/tex/xg_swizzle.h"
 #include "hw/xbox/hle/vk/back.h"
+#include "hw/xbox/hle/vk/gpu_capture.h"
 #include "hw/xbox/hle/vk/guest_ram.h"
 #include "xxhash.h"
 
@@ -53,6 +54,7 @@ static uint32_t arena_alloc(uint32_t len, uint32_t align, uint8_t **ptr)
     uint32_t off = ring_alloc(&g_harena.alloc, len, align);
     if (off != HLE_ARENA_FULL) {
         *ptr = g_harena.map + off;
+        hle_gpu_capture_alloc(off, len);
     }
     return off;
 }

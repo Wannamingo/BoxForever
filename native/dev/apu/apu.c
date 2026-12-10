@@ -44,6 +44,8 @@ static uint64_t g_idle_trace[APU_IDLE_TRACE_SIZE];
 
 void apu_idle_trace(ApuIdleEvent event, uint32_t voice)
 {
+    static const char *const timeline_names[] = {"voice_raise", "voice_read", "voice_ack", "voice_on", "voice_off", "voice_release"};
+    NC_APU_EVENT(timeline_names[event], voice, 0, 0);
     if (!g_idle_trace_enabled) {
         return;
     }
@@ -131,6 +133,8 @@ void apu_thread_start(pthread_t *t, const char *name, void *(*fn)(void *), void 
 static void update_irq(MCPXAPUState *d)
 {
     pthread_mutex_lock(&d->irq_lock);
+    const bool trace = __atomic_load_n(&nc_apu_timeline_enabled, __ATOMIC_RELAXED);
+    const bool was_up = trace && (nc_irq_lines() & (1u << MCPX_APU_IRQ));
     if (d->regs[NV_PAPU_FECTL] & NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
         apu_or(&d->regs[NV_PAPU_ISTS], NV_PAPU_ISTS_FETINTSTS);
     }
@@ -142,6 +146,10 @@ static void update_irq(MCPXAPUState *d)
     } else {
         apu_and(&d->regs[NV_PAPU_ISTS], ~NV_PAPU_ISTS_GINTSTS);
         nc_irq_set(MCPX_APU_IRQ, false);
+    }
+    if (trace) {
+        const bool up = (nc_irq_lines() & (1u << MCPX_APU_IRQ)) != 0;
+        if (up != was_up) NC_APU_EVENT("irq", up, d->regs[NV_PAPU_ISTS], d->regs[NV_PAPU_IEN]);
     }
     pthread_mutex_unlock(&d->irq_lock);
 }
@@ -741,6 +749,7 @@ static void *mcpx_apu_frame_thread(void *arg)
  * before (an A/B switch). */
 static void config_init(void)
 {
+    nc_apu_timeline_start();
     g_apu_config.use_dsp = getenv_int_clamped("NC_APU_DSP", 0, 1, g_apu_config.use_dsp);
     g_apu_config.hrtf = getenv_int_clamped("NC_APU_HRTF", 0, 1, g_apu_config.hrtf);
     g_apu_config.num_workers = getenv_int_clamped("NC_APU_WORKERS", 0, 64, g_apu_config.num_workers);

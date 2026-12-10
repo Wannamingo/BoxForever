@@ -106,7 +106,7 @@ static uint64_t mono_ns(void)
  * and its size) and its disc (the size, the XDVDFS header's sector). The XBE
  * as the disc has it: a mod that patches or replaces it (native/core/mods.c)
  * leaves the game the same one, its states loadable either way. */
-static void identity(NcStateInfo *in)
+void nc_state_identity(NcStateInfo *in)
 {
     NcCore *c = g_core;
     NcKernel *k = &c->kernel;
@@ -175,7 +175,7 @@ static const char *capture(NcKernel *k, const NcFrame *f, bool idle)
     nc_kstate_capture_frame(k, f, idle);
     NcStateInfo info;
     memset(&info, 0, sizeof(info));
-    identity(&info);
+    nc_state_identity(&info);
     uint64_t boot, off;
     nc_ke_state(&boot, &off, &info.guest_ns);
     info.wall_time = (int64_t)time(NULL);
@@ -340,7 +340,7 @@ const char *nc_state_compat(const char *path)
         /* the disc decides: a title's states may be of its other XBEs (the
          * load boots the state's) */
         memset(&want, 0, sizeof(want));
-        identity(&want);
+        nc_state_identity(&want);
         if (info.disc_size != want.disc_size || info.disc_hash != want.disc_hash) {
             return "the state was made with another game's disc (or another copy of it)";
         }
@@ -357,7 +357,7 @@ const char *nc_state_load(const char *path)
     const uint64_t t0 = mono_ns();
     NcStateInfo want, info;
     memset(&want, 0, sizeof(want));
-    identity(&want);
+    nc_state_identity(&want);
     if (!nc_state_read_info(path, &info)) {
         return "not a state this core can read";
     }

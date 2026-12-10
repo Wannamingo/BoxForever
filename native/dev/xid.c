@@ -12,6 +12,7 @@
  * it from a file (debug.hakux.env holds 91 characters).
  */
 #include "native/dev/usb.h"
+#include "native/dev/pad_movie.h"
 #include "native/core/irq.h"
 #include "hw/xbox/hle/vk/back.h"
 
@@ -212,6 +213,7 @@ static void make_report(unsigned player, uint8_t r[20], int len)
     nc_wr16(r + 14, (uint16_t)p.ly);
     nc_wr16(r + 16, (uint16_t)p.rx);
     nc_wr16(r + 18, (uint16_t)p.ry);
+    if (len >= 20) nc_pad_movie_report(player, r);
 }
 
 static void take_rumble(unsigned player, const uint8_t *r, int len)

@@ -15,6 +15,7 @@
  * ISR is delivered again.
  */
 #include "native/kernel/kernel.h"
+#include "native/dev/apu/timeline.h"
 #include "hw/xbox/hle/host.h"
 #include "native/core/irq.h"
 
@@ -224,6 +225,8 @@ bool nc_intr_dispatch(NcKernel *k, bool cpu_enabled)
         *irql(k) = level_irql;
         k->interrupts++;
         g_nc_sched.isr[level]++;
+        if (level == MCPX_APU_IRQ)
+            NC_APU_EVENT("apu_isr_begin", obj, nc_vm_rd32(k->vm, obj + KI_ROUTINE), level_irql);
         k->force_switch = true;
         k->resched = true;
         return true;
@@ -233,6 +236,7 @@ bool nc_intr_dispatch(NcKernel *k, bool cpu_enabled)
 
 void nc_intr_return(NcKernel *k)
 {
+    if (g_isr_line == MCPX_APU_IRQ) NC_APU_EVENT("apu_isr_end", k->isr_saved_irql, 0, 0);
     k->in_isr = false;
     g_isr_line = 0xFF;
     *irql(k) = k->isr_saved_irql;

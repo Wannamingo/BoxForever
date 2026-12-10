@@ -68,6 +68,9 @@ typedef struct HleFrameHook {
     void *opaque;
 } HleFrameHook;
 void hle_back_set_frame_hook(const HleFrameHook *hook);
+/* QA replay: render targets of this swap, optionally including the history
+ * (colour, depth and stencil) at a guest pixel. Before the backend starts. */
+void hle_back_replay_inspect(uint32_t frame, bool pixel, uint32_t x, uint32_t y, uint32_t surface);
 /* Render thread (a frame hook): the pipeline cache and the records of the
  * pipelines made written now, for a run that ends in an exit (the process
  * never reaches the GPU's teardown, nor the next periodic write). */

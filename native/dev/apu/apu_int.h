@@ -55,7 +55,7 @@
 #endif
 
 /* The APU's interrupt line (PCI INTA of device 5). */
-#define MCPX_APU_IRQ 5
+#include "native/dev/apu/timeline.h"
 
 typedef struct MCPXAPUState {
     bool exiting;

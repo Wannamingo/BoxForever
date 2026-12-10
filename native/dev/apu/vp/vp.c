@@ -139,6 +139,7 @@ static void set_notify_status(MCPXAPUState *d, uint32_t v, int notifier,
     // FIXME: Refactor this out of here
     // FIXME: Actually provied current envelope state
     apu_ram_st8(notify_offset - 1, 1);
+    NC_APU_EVENT("notifier", v, notifier, status);
 
     apu_or(&d->regs[NV_PAPU_ISTS],
               NV_PAPU_ISTS_FEVINTSTS | NV_PAPU_ISTS_FENINTSTS);
@@ -1367,6 +1368,7 @@ static int voice_get_samples(MCPXAPUState *d, uint8_t *c, uint32_t v,
 
         // Check to see if the stream has ended
         if (count == 0) {
+            NC_APU_EVENT("ssl_empty", v, ssl_index, persist);
             DPRINTF("Stream has ended\n");
             voice_set_mask_nolock(d, c, v, NV_PAVS_VOICE_PAR_OFFSET,
                            NV_PAVS_VOICE_PAR_OFFSET_CBO, 0);
@@ -1568,6 +1570,7 @@ static int voice_get_samples(MCPXAPUState *d, uint8_t *c, uint32_t v,
                 DPRINTF("SSL%c[%d]\n", 'A' + ssl_index, d->vp.ssl[v].ssl_seg);
             } else {
                 int next_index = (ssl_index + 1) % 2;
+                NC_APU_EVENT("ssl_next", v, ssl_index, next_index);
                 DPRINTF("SSL%c\n", 'A' + next_index);
                 d->vp.ssl[v].ssl_index = next_index;
                 d->vp.ssl[v].ssl_seg = 0;

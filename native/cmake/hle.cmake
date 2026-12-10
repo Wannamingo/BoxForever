@@ -58,6 +58,7 @@ add_library(hakux_hle STATIC
   ${NC_HLE}/uma/uma.c
   ${NC_HLE}/util/thread.c
   ${NC_HLE}/vk/back.c
+  ${NC_HLE}/vk/gpu_capture.c
   ${NC_HLE}/vk/display.c
   ${NC_HLE}/vk/frame_metrics.c
   ${NC_HLE}/vk/frame_trace.c

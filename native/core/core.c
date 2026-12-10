@@ -3,6 +3,7 @@
  */
 #include "native/core/core.h"
 #include "native/dev/dev.h"
+#include "native/dev/pad_movie.h"
 #include "native/dev/usb.h"
 #include "native/hle/hle_native.h"
 #include "native/core/mmio.h"
@@ -10,6 +11,7 @@
 #include "native/core/xcheat.h"
 #include "native/net/net.h"
 #include "native/state/save.h"
+#include "hw/xbox/hle/vk/gpu_capture.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -245,6 +247,14 @@ bool nc_core_boot(NcCore *c, int disc_fd)
            c->xbe.info.entry, g_boot->stack_limit, g_boot->stack_base, c->kernel.kpcr_va);
 
     /* The HLE GPU layer: its hooks come from the title's signature scan. */
+    const char *gpu_capture = getenv("NC_GPU_CAPTURE");
+    if (gpu_capture && *gpu_capture) {
+        const char *frame = getenv("NC_GPU_FRAME");
+        long n = frame ? strtol(frame, NULL, 10) : 1;
+        if (n <= 0 || n > UINT32_MAX || !hle_gpu_capture_start(gpu_capture, (uint32_t)n)) {
+            return boot_failed("The GPU capture could not be opened.");
+        }
+    }
     c->kernel.hle_hook = nc_hle_hook;
     c->kernel.hle_after_sysop = nc_hle_after_sysop;
     nc_hle_boot(&c->kernel, &c->vm, c->cpu, &g_boot->ctx);
@@ -260,6 +270,9 @@ bool nc_core_boot(NcCore *c, int disc_fd)
         nc_kernel_loaded_fixups(&c->kernel, c->xbe.info.title_id);
         nc_mods_after_load(&c->kernel, c->kernel.image_path);
         g_loaded = true;
+    }
+    if (!nc_pad_movie_start(g_loaded ? g_loadstate : NULL)) {
+        return boot_failed("Input recording or replay could not be opened for this game and start mode.");
     }
     return true;
 }

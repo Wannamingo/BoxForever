@@ -18,6 +18,7 @@
  * interrupt guest code between kernel calls yet.
  */
 #include "native/kernel/kernel.h"
+#include "native/dev/apu/timeline.h"
 #include "hw/xbox/hle/host.h"
 
 #define KT_INSERTED 0x03
@@ -164,6 +165,7 @@ void nc_dpc_dispatch(NcKernel *k)
     hle_host_gpu_trace(HLE_GTR_DPC_RUN, nc_vm_rd32(k->vm, dpc + DPC_ROUTINE));
     const uint64_t now = nc_ke_now_ns();
     g_dpc_run.routine = nc_vm_rd32(k->vm, dpc + DPC_ROUTINE);
+    NC_APU_EVENT("dpc_begin", dpc, g_dpc_run.routine, *irql(k));
     g_dpc_run.start_ns = now;
     g_dpc_run.wait_ns = now - g_dpc_t[g_dpc_head];
     g_dpc_run.run_refused_dpc = g_dpc_run.refused_dpc;
@@ -192,6 +194,7 @@ void nc_dpc_dispatch(NcKernel *k)
 
 void nc_dpc_return(NcKernel *k)
 {
+    NC_APU_EVENT("dpc_end", g_dpc_run.routine, k->dpc_saved_irql, 0);
     const uint64_t now = nc_ke_now_ns(), run = now - g_dpc_run.start_ns, wait = g_dpc_run.wait_ns;
     if (wait > g_nc_sched.dpc_wait_max_ns) {
         g_nc_sched.dpc_wait_max_ns = wait;

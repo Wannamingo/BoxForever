@@ -18,6 +18,11 @@
  *                    pipeline caches written first
  *   hang=S           no new frame for S seconds: the guest's state reported
  *                    and exit 6 (from the start: a load's first frame too)
+ *   recordinput=PATH or replayinput=PATH  write or replay Xbox pad input
+ *   apudiag=PATH     write correlated APU, IRQ, DPC and wait events as CSV
+ *   gpucap=PATH gpuframe=N  save GPU commands through swap N (default 1)
+ *   xboxrun gpureplay=PATH capture=N [gpudraw=N] [gpuskip=N] [vkdriver=...]
+ *   gpuinspect[=X,Y[,TARGET]]  dump render targets and optional pixel history
  * NC_TIMEOUT=S (default 30, 0 none) ends any run after S seconds.
  *
  * Exit status: 0 the run ended (frames=, or the guest halted), 1 boot
@@ -33,6 +38,7 @@
 #include "native/core/options.h"
 #include "native/hle/hle_native.h"
 #include "hw/xbox/hle/vk/back.h"
+#include "hw/xbox/hle/vk/gpu_capture.h"
 
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -275,8 +281,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: xboxrun <disc image> [option...]\n");
         return 2;
     }
-    int fd = open(argv[1], O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
+    const char *replay_gpu = !strncmp(argv[1], "gpureplay=", 10) ? argv[1] + 10 : NULL;
+    int fd = replay_gpu ? -1 : open(argv[1], O_RDONLY | O_CLOEXEC);
+    if (!replay_gpu && fd < 0) {
         perror(argv[1]);
         return 2;
     }
@@ -309,7 +316,8 @@ int main(int argc, char **argv)
     if (getenv("NC_LANGUAGE")) {
         nc_kernel_set_language(atoi(getenv("NC_LANGUAGE")));
     }
-    const char *capture = NULL;
+    const char *capture = NULL, *capture_gpu = NULL, *gpu_inspect = NULL;
+    uint32_t gpu_frame = 1, gpu_draw = UINT32_MAX, gpu_skip = 0;
     uint64_t stop = 0;
     for (int i = 2; i < argc; i++) {
         if (nc_option(&opt, argv[i])) {
@@ -327,12 +335,41 @@ int main(int argc, char **argv)
             stop = strtoull(argv[i] + 7, NULL, 10);
         } else if (!strncmp(argv[i], "hang=", 5)) {
             g_hang_s = (unsigned)atoi(argv[i] + 5);
+        } else if (!strncmp(argv[i], "recordinput=", 12)) {
+            setenv("NC_PAD_RECORD", argv[i] + 12, 1);
+        } else if (!strncmp(argv[i], "replayinput=", 12)) {
+            setenv("NC_PAD_REPLAY", argv[i] + 12, 1);
+        } else if (!strncmp(argv[i], "apudiag=", 8)) {
+            setenv("NC_APU_TIMELINE", argv[i] + 8, 1);
+        } else if (!strncmp(argv[i], "gpucap=", 7)) {
+            capture_gpu = argv[i] + 7;
+        } else if (!strncmp(argv[i], "gpuframe=", 9)) {
+            gpu_frame = (uint32_t)strtoul(argv[i] + 9, NULL, 10);
+        } else if (!strncmp(argv[i], "gpudraw=", 8)) {
+            gpu_draw = (uint32_t)strtoul(argv[i] + 8, NULL, 10);
+        } else if (!strncmp(argv[i], "gpuskip=", 8)) {
+            gpu_skip = (uint32_t)strtoul(argv[i] + 8, NULL, 10);
+        } else if (!strcmp(argv[i], "gpuinspect")) {
+            gpu_inspect = "";
+        } else if (!strncmp(argv[i], "gpuinspect=", 11)) {
+            gpu_inspect = argv[i] + 11;
         } else {
             fprintf(stderr, "xboxrun: unknown option %s\n", argv[i]);
             return 2;
         }
     }
     nc_options_apply(&opt, true);
+    if (replay_gpu) {
+        nc_capture_frames(capture, 0);
+        alarm(g_timeout);
+        if (hle_gpu_replay(replay_gpu, gpu_draw, gpu_skip, gpu_inspect)) return 0;
+        fprintf(stderr, "xboxrun: GPU replay failed: %s\n", replay_gpu);
+        return 2;
+    }
+    if (capture_gpu && !hle_gpu_capture_start(capture_gpu, gpu_frame)) {
+        fprintf(stderr, "xboxrun: cannot start GPU capture: %s\n", capture_gpu);
+        return 2;
+    }
     nc_log("hakuX-native", "xboxrun: disc %s, hdd %s", argv[1], nc_io_hdd_root());
 
     if (!nc_core_boot(&g_core, fd)) {

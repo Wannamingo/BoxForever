@@ -157,6 +157,12 @@ int apu_out_queued(void)
 
 void apu_out_push(const void *frame, int bytes)
 {
+    if (__atomic_load_n(&nc_apu_timeline_enabled, __ATOMIC_RELAXED)) {
+        const int16_t *samples = frame;
+        int peak = 0;
+        for (int i = 0; i < bytes / (int)sizeof(*samples); ++i) peak = MAX(peak, abs(samples[i]));
+        NC_APU_EVENT("pcm", bytes / OUT_FRAME_BYTES, peak, apu_out_queued() / OUT_FRAME_BYTES);
+    }
     const uint64_t head = g_out.head;
     assert(head + (uint64_t)bytes - apu_ld_acq(&g_out.tail) <= g_out.cap);
     const uint32_t at = (uint32_t)(head % g_out.cap);
@@ -239,6 +245,7 @@ static aaudio_data_callback_result_t on_data(AAudioStream *s, void *user, void *
     const int requested = frames * OUT_FRAME_BYTES;
     const int supplied = fill(data, requested);
     if (supplied >= 0 && supplied < requested) {
+        NC_APU_EVENT("audio_short", frames, supplied / OUT_FRAME_BYTES, apu_out_queued() / OUT_FRAME_BYTES);
         __atomic_add_fetch(&g_short_device_callbacks, 1, __ATOMIC_RELAXED);
         __atomic_add_fetch(&g_missing_device_frames, (requested - supplied) / OUT_FRAME_BYTES, __ATOMIC_RELAXED);
     }

@@ -14,6 +14,7 @@
  */
 #include <stdlib.h>
 #include "native/kernel/kernel.h"
+#include "native/dev/apu/timeline.h"
 #include "hw/xbox/hle/host.h"
 #include "native/state/state.h"
 
@@ -556,11 +557,13 @@ static uint64_t check_waits(NcKernel *k, int inc)
         }
         int idx = satisfied(k, t, &t->wait);
         if (idx >= 0) {
+            NC_APU_EVENT("wait_end", t->ethread, t->wait.count ? t->wait.objects[idx] : 0, (uint32_t)idx);
             take(k, t, &t->wait, idx);
             nc_context_set_gpr(&t->ctx, NC_EAX, (uint32_t)idx);
             t->state = NC_T_READY;
             boost(t, inc);
         } else if (t->wait.deadline_ns && now >= t->wait.deadline_ns) {
+            NC_APU_EVENT("wait_timeout", t->ethread, t->wait.count ? t->wait.objects[0] : 0, t->wait.count);
             /* A delay ends successfully; a wait times out. */
             nc_context_set_gpr(&t->ctx, NC_EAX, t->wait.count ? NC_STATUS_TIMEOUT : NC_STATUS_SUCCESS);
             port_cancel(k, t);
@@ -657,6 +660,7 @@ static uint32_t wait(NcKernel *k, const uint32_t *objs, unsigned count, bool wai
         /* XAPI's SleepEx(INFINITE) delays by the most negative interval:
          * forever, until alerted. */
         if (!count) {
+            NC_APU_EVENT("wait_begin", t->ethread, 0, 0);
             t->wait = w;
             t->state = NC_T_WAITING;
             k->resched = true;
@@ -678,6 +682,7 @@ static uint32_t wait(NcKernel *k, const uint32_t *objs, unsigned count, bool wai
     } else if (!count) {
         return NC_STATUS_SUCCESS;
     }
+    NC_APU_EVENT("wait_begin", t->ethread, count ? objs[0] : 0, count);
     t->wait = w;
     t->state = NC_T_WAITING;
     k->resched = true;
@@ -690,6 +695,7 @@ static uint32_t wait(NcKernel *k, const uint32_t *objs, unsigned count, bool wai
 void nc_ke_block(NcKernel *k)
 {
     NcThread *t = k->current;
+    NC_APU_EVENT("host_wait_begin", t->ethread, 0, 0);
     memset(&t->wait, 0, sizeof(t->wait));
     t->state = NC_T_WAITING;
     k->resched = true;
@@ -699,6 +705,7 @@ void nc_ke_block(NcKernel *k)
  * thread if its priority is higher. */
 void nc_ke_wake(NcKernel *k, NcThread *t, uint32_t status)
 {
+    NC_APU_EVENT("host_wait_end", t->ethread, status, 0);
     nc_context_set_gpr(&t->ctx, NC_EAX, status);
     t->state = NC_T_READY;
     boost(t, 1);    /* IO_CD_ROM_INCREMENT, IO_DISK_INCREMENT */

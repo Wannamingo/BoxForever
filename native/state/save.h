@@ -16,6 +16,7 @@ struct NcFrame;
 
 /* The core whose state is saved and loaded (nc_core_boot). */
 void nc_state_attach(struct NcCore *c);
+void nc_state_identity(NcStateInfo *info);
 /* The app's version name, for the states' headers. */
 void nc_state_set_core_version(const char *name);
 
