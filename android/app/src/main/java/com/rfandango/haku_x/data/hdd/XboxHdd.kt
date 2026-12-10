@@ -48,6 +48,12 @@ object XboxHdd {
 
   // ------------------------------------------------------------------ import
 
+  internal fun dataPartition(image: DiskImage): Fatx.Reader {
+    val e = PARTS.first { it.index == 1 }
+    require(image.size >= e.end) { "Xbox hard disk image is too small to contain E:" }
+    return Fatx.Reader({ offset, buffer -> image.read(e.offset + offset, buffer) }, e.size)
+  }
+
   /** An image's game saves (E:\UDATA): how many titles have saves there, and how many saves; null: no E:. */
   fun saves(image: DiskImage): Pair<Int, Int>? {
     val e = PARTS.first { it.index == 1 }

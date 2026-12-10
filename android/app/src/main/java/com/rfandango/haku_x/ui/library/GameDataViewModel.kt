@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.CalibrationStore
 import com.rfandango.haku_x.data.hdd.ConsoleFiles
+import com.rfandango.haku_x.data.hdd.DiskImport
 import com.rfandango.haku_x.data.hdd.GameDataArchive
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.data.hdd.LibraryKeys
@@ -76,24 +77,37 @@ class GameDataViewModel(private val app: Application) : AndroidViewModel(app) {
     finally { archive.delete() }
   }
 
-  fun inspect(uri: Uri, id: String) {
+  fun inspect(uri: Uri, id: String) = inspect(id) { archive ->
+    app.contentResolver.openInputStream(uri)!!.use { input ->
+      archive.outputStream().use { output ->
+        var total = 0L
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+          val n = input.read(buffer)
+          if (n < 0) break
+          total += n
+          require(total <= GameDataArchive.MAX_BYTES) { app.getString(R.string.game_data_too_large) }
+          output.write(buffer, 0, n)
+        }
+      }
+    }
+  }
+
+  fun inspectImage(uri: Uri, id: String) = inspect(id) { archive ->
+    DiskImport.open(app, file = null, uri = uri) { image ->
+      require(image.format == "qcow2") { app.getString(R.string.game_data_xemu_invalid) }
+      val files = archive.outputStream().use { GameDataArchive.writeFromImage(it, image, id) }
+      require(files > 0) { app.getString(R.string.game_data_xemu_no_match, id) }
+    }
+  }
+
+  private fun inspect(id: String, prepare: (File) -> Unit) {
+    if (_busy.value) return
     cancelImport()
     work {
       val archive = File(app.cacheDir, "game-data-${UUID.randomUUID()}.zip")
       try {
-        app.contentResolver.openInputStream(uri)!!.use { input ->
-          archive.outputStream().use { output ->
-            var total = 0L
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-              val n = input.read(buffer)
-              if (n < 0) break
-              total += n
-              require(total <= GameDataArchive.MAX_BYTES) { app.getString(R.string.game_data_too_large) }
-              output.write(buffer, 0, n)
-            }
-          }
-        }
+        prepare(archive)
         val plan = archive.inputStream().use { SaveArchive.plan(it, partition(), id, GameDataArchive.MAX_BYTES) }
         require(plan.files > 0) { app.getString(R.string.game_data_no_match, id) }
         val selected = Import(archive, id, plan, ConsoleFiles(app).status().ready)

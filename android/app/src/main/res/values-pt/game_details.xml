@@ -14,6 +14,10 @@
   <string name="game_data_export_desc">Escolha onde salvar um backup ZIP deste jogo</string>
   <string name="game_data_import">Importar dados do jogo</string>
   <string name="game_data_import_desc">Restaure apenas este jogo de um backup do hakuX ou de um ZIP de jogos salvos do Xbox</string>
+  <string name="game_data_xemu">Importar do disco do xemu</string>
+  <string name="game_data_xemu_desc">Selecione um arquivo xbox_hdd.qcow2 para importar os jogos salvos e os dados deste jogo.</string>
+  <string name="game_data_xemu_invalid">Selecione uma imagem de disco rígido do xemu no formato QCOW2.</string>
+  <string name="game_data_xemu_no_match">A imagem de disco não contém dados salvos para o título %1$s.</string>
   <string name="game_data_stop_game">Termine o jogo antes de transferir dados salvos.</string>
   <string name="game_data_exported">Arquivos exportados: %1$d.</string>
   <string name="game_data_imported">Arquivos importados: %1$d.</string>

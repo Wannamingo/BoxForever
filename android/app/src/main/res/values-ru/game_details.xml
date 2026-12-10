@@ -14,6 +14,10 @@
   <string name="game_data_export_desc">Выберите место для ZIP-копии данных этой игры</string>
   <string name="game_data_import">Импорт игровых данных</string>
   <string name="game_data_import_desc">Восстановить данные этой игры из резервной копии hakuX или ZIP с сохранениями Xbox</string>
+  <string name="game_data_xemu">Импорт с диска xemu</string>
+  <string name="game_data_xemu_desc">Выберите xbox_hdd.qcow2, чтобы перенести сохранения и данные этой игры.</string>
+  <string name="game_data_xemu_invalid">Выберите образ жёсткого диска xemu в формате QCOW2.</string>
+  <string name="game_data_xemu_no_match">В образе диска нет данных для игры с ID %1$s.</string>
   <string name="game_data_stop_game">Для переноса сохранений завершите запущенную игру.</string>
   <string name="game_data_exported">Экспортировано файлов: %1$d.</string>
   <string name="game_data_imported">Импортировано файлов: %1$d.</string>

@@ -162,6 +162,9 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null && id != null) data.inspect(uri, id)
   }
+  val importImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null && id != null) data.inspectImage(uri, id)
+  }
   val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) scope.launch {
       changingCover = true
@@ -244,6 +247,8 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       }
       ActionItem(stringResource(R.string.game_data_import), stringResource(R.string.game_data_import_desc), null,
         enabled = id != null && !busy) { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+      ActionItem(stringResource(R.string.game_data_xemu), stringResource(R.string.game_data_xemu_desc), null,
+        enabled = id != null && !busy) { importImage.launch(arrayOf("*/*")) }
       Section(stringResource(R.string.game_details_library))
       ActionItem(stringResource(R.string.ui_library_set_cover), null, null,
         enabled = (!loading || disc != null) && !changingCover) { pickCover.launch(arrayOf("image/*")) }
@@ -311,7 +316,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
     autoResume = presentation.launchMode == LibraryLaunchMode.RESUME)
   if (states) LoadStatesDialog(game.title, store, onLoad = { states = false; onLoadState(game, store, it) },
     onDismiss = { states = false; archiveRevision++ })
-  pending?.let { item ->
+  pending?.takeIf { it.titleId == id }?.let { item ->
     val foreign = if (item.plan.kind != null) "" else "\n" + context.getString(
       if (item.canResign) R.string.hdd_saves_import_foreign else R.string.hdd_saves_import_foreign_nokeys)
     ConfirmDialog(title = stringResource(R.string.hdd_saves_import_title),

@@ -3,6 +3,7 @@ package com.rfandango.haku_x.data.hdd
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -43,6 +44,43 @@ class GameDataArchiveTest {
       assertEquals("other game", File(e, "UDATA/5345000a/slot/data").readText())
       assertFalse(File(e, "UDATA/escape").exists())
       assertTrue(result.written.all { it.isFile })
+    } finally { tmp.deleteRecursively() }
+  }
+
+  @Test fun importsSelectedTitleFromQcow2WithoutReplacingTheDisk() {
+    val tmp = Files.createTempDirectory("game-data-qcow2").toFile()
+    try {
+      val source = File(tmp, "source")
+      file(source, "Partition1/udata/${id.uppercase()}/slot/save.bin", "progress".repeat(6000))
+      file(source, "Partition1/TdAtA/$id/Options.bin", "source settings")
+      file(source, "Partition1/udata/5345000a/slot/save.bin", "unrelated source game")
+      file(source, "Partition2/xboxdash.xbe", "source dashboard")
+      val disk = File(tmp, "xbox_hdd.qcow2")
+      RandomAccessFile(disk, "rw").use { XboxHdd.export(source, it.channel, qcow2 = true) { _, _, _ -> } }
+      val destination = File(tmp, "local")
+      val e = File(destination, "Partition1")
+      file(e, "UDATA/$id/slot/save.bin", "old progress")
+      file(e, "UDATA/$id/another/save.bin", "keep this slot")
+      file(e, "UDATA/5345000a/slot/save.bin", "keep this game")
+      file(destination, "Partition2/xboxdash.xbe", "keep this dashboard")
+      val archive = File(tmp, "selected.zip")
+      RandomAccessFile(disk, "r").use { handle ->
+        val image = DiskImage.open(handle.channel)
+        assertEquals(0, GameDataArchive.writeFromImage(ByteArrayOutputStream(), image, "11112222"))
+        assertEquals(2, archive.outputStream().use { GameDataArchive.writeFromImage(it, image, id.uppercase()) })
+      }
+      val plan = archive.inputStream().use { SaveArchive.plan(it, e, id, GameDataArchive.MAX_BYTES) }
+      assertEquals(setOf(id), plan.titles)
+      assertEquals(1, plan.replaced)
+      assertEquals(2, plan.files)
+      assertNull("Data from xemu must go through the foreign-save path", plan.kind)
+      assertEquals("old progress", File(e, "UDATA/$id/slot/save.bin").readText())
+      assertEquals(2, GameDataArchive.restore(archive, e, id).files)
+      assertEquals("progress".repeat(6000), File(e, "UDATA/$id/slot/save.bin").readText())
+      assertEquals("source settings", File(e, "TDATA/$id/Options.bin").readText())
+      assertEquals("keep this slot", File(e, "UDATA/$id/another/save.bin").readText())
+      assertEquals("keep this game", File(e, "UDATA/5345000a/slot/save.bin").readText())
+      assertEquals("keep this dashboard", File(destination, "Partition2/xboxdash.xbe").readText())
     } finally { tmp.deleteRecursively() }
   }
 

@@ -14,6 +14,10 @@
   <string name="game_data_export_desc">Choose where to save a ZIP backup of this game</string>
   <string name="game_data_import">Import game data</string>
   <string name="game_data_import_desc">Restore only this title from a hakuX backup or Xbox saves ZIP</string>
+  <string name="game_data_xemu">Import from xemu disk</string>
+  <string name="game_data_xemu_desc">Select an xbox_hdd.qcow2 file to import this game’s saves and title data.</string>
+  <string name="game_data_xemu_invalid">Select an xemu hard disk image in QCOW2 format.</string>
+  <string name="game_data_xemu_no_match">The disk image has no saved data for title %1$s.</string>
   <string name="game_data_stop_game">Finish the running game before transferring saved data.</string>
   <string name="game_data_exported">Exported files: %1$d.</string>
   <string name="game_data_imported">Imported files: %1$d.</string>

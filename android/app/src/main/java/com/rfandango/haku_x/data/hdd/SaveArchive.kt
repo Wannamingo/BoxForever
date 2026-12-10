@@ -88,14 +88,17 @@ object SaveArchive {
 
   private val TITLE = Regex("[0-9A-Fa-f]{8}")
 
+  internal fun validComponent(name: String): Boolean =
+    name.isNotEmpty() && name != "." && name != ".." && name.length <= Fatx.NAME_MAX &&
+      name.none { it.code < 32 || it in "/\\<>:\"|?*" } && !name.endsWith('.') && !name.endsWith(' ')
+
   /** Under the first folder named like a title id (8 hex digits); TDATA if the folder above it says so. */
   private fun place(e: ZipEntry): Place? {
     val parts = e.name.replace('\\', '/').split('/').filter { it.isNotEmpty() }
     val i = parts.indexOfFirst { TITLE.matches(it) }
     if (i < 0) return null
     val rest = parts.drop(i + 1)
-    if (e.name.length > 1024 || rest.size > 64 || rest.any { it == "." || it == ".." || it.length > 42 ||
-        it.any { c -> c.code < 32 || c in "<>:\"|?*" } || it.endsWith('.') || it.endsWith(' ') }) return null
+    if (e.name.length > 1024 || rest.size > 64 || rest.any { !validComponent(it) }) return null
     if (rest.isEmpty() && !e.isDirectory) return null
     val area = if (i > 0 && parts[i - 1].equals("TDATA", ignoreCase = true)) "TDATA" else "UDATA"
     return Place(area, parts[i].lowercase(), rest, e.isDirectory)
