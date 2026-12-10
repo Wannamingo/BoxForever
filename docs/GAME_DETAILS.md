@@ -33,6 +33,14 @@ Foreign console/xemu saves use the existing re-signing mechanism when console du
 are available. The confirmation explains missing keys; this does not guarantee every third-party save
 will pass a game's own validation.
 
+**Import from xemu disk** reads `xbox_hdd.qcow2` and finds UDATA and TDATA for the selected title.
+Choose the active disk contents or an internal QCOW2 snapshot when prompted, then review the import
+before confirming. The source disk is read-only during import.
+
+**Sync game saves** automatically transfers this title's UDATA through the connected cloud folder.
+When two devices change the same saves, both versions stay in the cloud. Choose the active version
+in the game details. Paused downloads resume by retrying the transfer after the connection returns.
+
 ### Imported mods and cheats
 
 Imports use the [hakuX Xbox format](https://github.com/rfandango/hakuX/blob/v1.3.0/mods/README.md).
@@ -97,6 +105,14 @@ by the host tests.
 откатывает первую. Если сам откат не удался, оригиналы сохраняются по указанному в сообщении пути.
 Перенос заблокирован при работающей игре. Для сторонних сохранений используется существующий
 механизм переподписи, а отсутствие необходимых ключей объясняется перед подтверждением.
+
+**Импорт с диска xemu** читает `xbox_hdd.qcow2` и находит UDATA и TDATA по ID выбранной игры.
+Выберите текущее содержимое диска или внутренний снимок QCOW2 и проверьте список перед импортом.
+Исходный диск открывается только для чтения.
+
+**Синхронизация сохранений игры** автоматически переносит UDATA выбранной игры через подключённую
+папку облака. Если сохранения изменились на двух устройствах, обе копии остаются в облаке.
+В карточке игры можно выбрать активную версию. После восстановления сети загрузка повторяется.
 
 Моды импортируются как ZIP в формате hakuX, читы — также отдельным UTF-8 `cheats.txt`.
 Структура и ограничения приведены выше. Пакеты с указанными чужими ID или версией диска отклоняются.

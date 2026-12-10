@@ -6,15 +6,24 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.1.9](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-3.1.9-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.9) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 3.2.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-3.2.0-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
-[Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/) · [Игра через интернет](https://wannamingo.github.io/BoxForever/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-Host-Windows.exe)
+[Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/) · [Игра через интернет](https://wannamingo.github.io/BoxForever/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
 
 ## Поддержать BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.1.9
+## Новое в BoxForever 3.2.0
+
+- Выделение карточек, навигация геймпадом и запоминаемый способ запуска игры.
+- Автосинхронизация внутриигровых сохранений с сохранением конфликтующих копий и импорт из дисков и снимков xemu.
+- Удаление снимков и клипов, совместная работа Slang и встроенного VHS.
+- Исправления для Serious Sam, Conflict, Tomb Raider: Legend, Project Gotham Racing, Riddick и The Sands of Time.
+
+[Полный список изменений](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0#русский)
+
+## Из BoxForever 3.1.9
 
 - Экспериментальная ручная частота Xbox для каждой игры. Режимы 50 и 60 Гц настраиваются отдельно.
 - Горячие клавиши выхода, полноэкранный режим библиотеки и сохранение интервалов кадров в отчёте после паузы.
@@ -115,7 +124,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.1.9 доступны по тегу `boxforever-v3.1.9` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.9/android/README.md)
+Исходники 3.2.0 доступны по тегу `boxforever-v3.2.0` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.0/android/README.md)
 
 ## Лицензия и авторство
 

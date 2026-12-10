@@ -6,15 +6,24 @@
 
 O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
 
-**[Baixar APK 3.1.9](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-3.1.9-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.1.9) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+**[Baixar APK 3.2.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-3.2.0-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
 
-[Site oficial do BoxForever](https://wannamingo.github.io/BoxForever/) · [Jogar pela internet](https://wannamingo.github.io/BoxForever/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.1.9/BoxForever-Host-Windows.exe)
+[Site oficial do BoxForever](https://wannamingo.github.io/BoxForever/) · [Jogar pela internet](https://wannamingo.github.io/BoxForever/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
 
 ## Apoie o BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novidades do BoxForever 3.1.9
+## Novidades do BoxForever 3.2.0
+
+- Seleção de cartões mais visível, navegação pelo controle e modo de início salvo por jogo.
+- Sincronização automática de saves com cópias em caso de conflito e importação direta de discos e snapshots do xemu.
+- Exclusão individual de capturas e clipes. Os presets Slang podem ser usados com o efeito VHS integrado.
+- Correções para Serious Sam, Conflict, Tomb Raider: Legend, Project Gotham Racing, Riddick e The Sands of Time.
+
+[Notas completas da versão (inglês)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0#english)
+
+## Do BoxForever 3.1.9
 
 - Ajuste experimental da frequência do Xbox por jogo nos modos de 50 Hz e 60 Hz.
 - Atalhos para sair, biblioteca e configurações em tela cheia, e relatórios que preservam os intervalos dos quadros durante a pausa.
@@ -115,7 +124,7 @@ O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), 
 
 ## Compilação e código-fonte
 
-O código da versão 3.1.9 está disponível na tag `boxforever-v3.1.9` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.1.9/android/README.md)
+O código da versão 3.2.0 está disponível na tag `boxforever-v3.2.0` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.0/android/README.md)
 
 ## Licença e créditos
 

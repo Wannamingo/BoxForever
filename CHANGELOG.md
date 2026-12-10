@@ -1,5 +1,15 @@
 # Changelog
 
+## BoxForever 3.2.0
+
+Improves controller navigation and resume options in the library. Adds per-game
+cloud save sync with conflict copies, direct xemu disk and snapshot import,
+individual screenshot and clip deletion, and combined Slang and built-in VHS.
+Improves frame pacing and fixes game-specific issues in Serious Sam, Conflict,
+Tomb Raider: Legend, Project Gotham Racing, Riddick and The Sands of Time.
+
+[Release notes in Russian and English](releases/3.2.0.md)
+
 ## BoxForever 3.1.9
 
 Adds experimental per-game Xbox refresh settings, assignable exit shortcuts

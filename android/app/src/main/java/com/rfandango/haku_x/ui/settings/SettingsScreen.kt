@@ -10,6 +10,7 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ListItem
@@ -431,7 +432,9 @@ fun SettingsScreen(
     }
     SettingsGroup(category == SettingsCategory.SAVES) {
       SettingsBackupSection()
-      SettingsTarget(R.string.state_cloud_title) { CloudSavesSection() }
+      SettingsTarget(R.string.state_cloud_title) {
+        Column { CloudSavesSection() }
+      }
       SettingsTarget(R.string.migration_title) {
         ListItem(headlineContent = { Text(stringResource(R.string.migration_title)) },
           supportingContent = { Text(stringResource(R.string.migration_entry)) },
