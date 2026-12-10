@@ -78,3 +78,8 @@ One entry per section version (tools/native/statelock.py).
 
 - Store the AV mode used by the raster counter. NV2A v1 retains the legacy line count until the guest sets its mode.
 - upgraded: v1..v1 states load
+
+## KERN v5 (2026-12-10, after 4562057067)
+
+- Track the generated kernel image size and reclaim its unused legacy reservation when loading older states
+- upgraded: v1..v4 states load

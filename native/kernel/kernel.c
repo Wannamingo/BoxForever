@@ -59,7 +59,8 @@ _Static_assert(K_IDT + 256u * 8u <= NC_KERNEL_SIZE, "kernel IDT fits in reserved
  * still come from the top (nc_vm_alloc_phys_high): one taken before a title
  * lays out its memory there would stand in it the same way. */
 #define POOL_SIZE  0x00010000u
-#define POOL_BASE  (NC_KERNEL_PA + NC_KERNEL_SIZE)
+#define POOL_BASE  (NC_KERNEL_PA + NC_KERNEL_LEGACY_SIZE)
+_Static_assert(POOL_BASE % POOL_SIZE == 0, "savestates infer the pool base from the process address");
 _Static_assert(POOL_BASE + POOL_SIZE <= 0x61000, "the pool's first range under Halo's fixed block");
 
 /* A savestate is loading: the pool's first range where the boot that made

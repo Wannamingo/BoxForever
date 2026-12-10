@@ -22,6 +22,7 @@ typedef struct NcKState {
     uint32_t av_saved;
     uint8_t isr_line;
     uint32_t irq_enabled, irq_lines;
+    uint32_t kernel_image_size;
 } NcKState;
 
 typedef struct NcThreadRefs {
@@ -69,6 +70,7 @@ bool nc_kern_state_save(NcBuf *b)
     s.x87_single = nc_cpu_x87_single(k->cpu);
     s.av_saved = nc_kernel_av_saved();
     s.isr_line = nc_intr_isr_line();
+    s.kernel_image_size = NC_KERNEL_SIZE;
     nc_irq_state(&s.irq_enabled, &s.irq_lines);
     nc_rec_put(b, &nc_rec_NcKState, &s);
     return nc_ke_ports_save(b);
@@ -89,12 +91,18 @@ bool nc_kern_state_load(NcRd *r, unsigned v)
     }
     NcKState s = {0};
     s.isr_line = 0xFF;
+    s.kernel_image_size = NC_KERNEL_LEGACY_SIZE;
     nc_rec_get(r, &nc_rec_NcKState, &s, v);
-    if (r->fail) {
+    if (r->fail || (s.kernel_image_size != NC_KERNEL_SIZE && s.kernel_image_size != NC_KERNEL_LEGACY_SIZE)) {
         return false;
     }
     if (v >= 4) { if (!nc_ke_ports_load(r)) return false; }
     else nc_ke_ports_reset();
+    if (s.kernel_image_size > NC_KERNEL_SIZE) {
+        const uint32_t unused = s.kernel_image_size - NC_KERNEL_SIZE;
+        nc_vm_free_phys(k->vm, NC_KERNEL_PA + NC_KERNEL_SIZE, unused);
+        nc_log("hakuX-native-state", "kernel: released %u KiB of unused legacy image pages", unused >> 10);
+    }
     k->nstack_free = 0;                 /* the boot's slots given back, not the state's */
     nc_ke_state_set(s.boot_ns, s.time_offset, s.guest_ns);
     nc_cpu_guest_cycles_set(k->cpu, s.guest_cycles);
