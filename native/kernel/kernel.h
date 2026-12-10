@@ -186,6 +186,12 @@ typedef struct NcRange {
     uint32_t va, len;
 } NcRange;
 
+enum NcTscClock {
+    NC_TSC_HOST,
+    NC_TSC_OUTRUN,
+    NC_TSC_SERIOUS_SAM
+};
+
 struct NcKernel {
     NcVm *vm;
     NcCpu *cpu;
@@ -193,7 +199,8 @@ struct NcKernel {
     const struct NcDiscFile *xbe_file;    /* the running XBE on it */
     int xbe_fd;                           /* or its host file (a hard disk partition's), else -1 */
     uint32_t xbe_base;
-    bool race_clock_tsc, race_clock_seen;
+    uint8_t tsc_clock;                    /* enum NcTscClock, determined at boot */
+    bool guest_tsc_seen;
     bool pace_reads;                      /* a title that depends on console drive timing */
     uint32_t xbe_size;                    /* SizeOfImage */
     uint32_t game_region;                 /* from the XBE certificate: 1 NA, 2 JP, 4 elsewhere */
@@ -690,7 +697,7 @@ bool nc_x86mmio_hook(NcKernel *k, NcFrame *f, uint32_t eip);
 
 /* The CPU's system-op callback (opaque = NcKernel). */
 bool nc_kernel_sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size);
-bool nc_kernel_race_tsc_site(const NcKernel *k, uint32_t eip);
+bool nc_kernel_guest_tsc_site(const NcKernel *k, uint32_t eip);
 
 /* Stops the guest at the next return from a system op. */
 void nc_kernel_request_stop(NcKernel *k, NcFrame *f, const char *fmt, ...)

@@ -1055,14 +1055,15 @@ static void poll_display_timing(void)
     }
 }
 
-static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, bool shader_fallback)
+static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, bool shader_fallback,
+                              uint64_t desired_ns)
 {
     const bool timed = g_hvk.caps.display_timing && T.vkGetPastPresentationTimingGOOGLE;
     if (timed && !++g_ps.present_id) {
         ++g_ps.present_id;
         hle_frames_swapchain(++g_ps.timing_epoch);
     }
-    const VkPresentTimeGOOGLE time = {.presentID = g_ps.present_id};
+    const VkPresentTimeGOOGLE time = {.presentID = g_ps.present_id, .desiredPresentTime = desired_ns};
     const VkPresentTimesInfoGOOGLE times = {.sType = VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE,
                                          .swapchainCount = 1, .pTimes = &time};
     const HleFrameId id = presented_id();
@@ -1118,22 +1119,25 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
     g_ps.cur = (g_ps.cur + 1) % PS_FRAMES;
 }
 
-bool hle_present_flush_pending(void)
+HlePresentFlush hle_present_flush_pending(void)
 {
     if (g_ps.failed || hle_vk_lost()) {
-        return false;
+        return HLE_PRESENT_FAILED;
     }
     poll_display_timing();
     if (!g_ps.pending.value) {
-        return true;
+        return HLE_PRESENT_READY;
     }
     const VkResult r = hle_present_wait_pending(&g_ps.pending, HLE_PRESENT_REFRESH_WAIT_NS,
                                                wait_value, present_submitted);
-    if (r != VK_TIMEOUT && r != VK_SUCCESS) {
+    if (r == VK_TIMEOUT) {
+        return HLE_PRESENT_WAITING;
+    }
+    if (r != VK_SUCCESS) {
         hle_frames_failure(presented_id(), HLE_FRAME_PRESENT);
         g_ps.failed = true;
     }
-    return r == VK_SUCCESS && !g_ps.failed;
+    return g_ps.failed ? HLE_PRESENT_FAILED : HLE_PRESENT_READY;
 }
 
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key)
@@ -1497,7 +1501,7 @@ static void loupe_axis(float *dst0, float *dst1, float *uv0, float *uv1, float p
 }
 
 void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key,
-                     bool loupe, float pan_x, float pan_y)
+                     bool loupe, float pan_x, float pan_y, uint64_t desired_ns)
 {
     g_ps.shown = false;
     const int shader = hle_present_shader_mode();
@@ -1701,10 +1705,10 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
     if (r == VK_SUCCESS) {
         const bool fallback = use_builtin_shader && !g_ps.pipe[effect];
         if (cpu_wait) {
-            g_ps.pending = (HlePendingPresent){value, key, g_shader_applied_gen, fallback};
+            g_ps.pending = (HlePendingPresent){value, key, g_shader_applied_gen, fallback, desired_ns};
             hle_present_flush_pending();
         } else {
-            present_submitted(false, key, g_shader_applied_gen, fallback);
+            present_submitted(false, key, g_shader_applied_gen, fallback, desired_ns);
         }
     }
     static int64_t s_t0;

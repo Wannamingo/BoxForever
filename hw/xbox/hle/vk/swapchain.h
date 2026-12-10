@@ -29,7 +29,12 @@ void hle_present_set_picture(int brightness, int contrast, int saturation, int g
 void hle_present_set_framing(int left, int right, int top, int bottom, int zoom, int shift_x, int shift_y);
 
 /* Retire a previously submitted frame before considering another one. */
-bool hle_present_flush_pending(void);
+typedef enum HlePresentFlush {
+    HLE_PRESENT_READY,
+    HLE_PRESENT_WAITING,
+    HLE_PRESENT_FAILED
+} HlePresentFlush;
+HlePresentFlush hle_present_flush_pending(void);
 uint64_t hle_presented_frames(uint64_t *interval_ns);
 uint64_t hle_last_window_present_ns(void);
 
@@ -55,8 +60,9 @@ bool hle_present_frame(uint32_t *w, uint32_t *h, bool *horplus);
  * clip space, 1 the whole window), the rest black, through the display's
  * gamma ramp, and presented. fxaa: FXAA over each new frame first; average:
  * false samples a frame larger than its place bilinearly too (comparisons).
- * key: what hle_present_unchanged compares next. */
+ * key: what hle_present_unchanged compares next. desired_ns: earliest
+ * display time in CLOCK_MONOTONIC, or zero to let FIFO choose. */
 void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key,
-                     bool loupe, float pan_x, float pan_y);
+                     bool loupe, float pan_x, float pan_y, uint64_t desired_ns);
 
 #endif

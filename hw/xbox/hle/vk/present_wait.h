@@ -12,6 +12,7 @@ typedef struct HlePendingPresent {
     uint64_t value, key;
     uint32_t shader_gen;
     bool shader_fallback;
+    uint64_t desired_ns;
 } HlePendingPresent;
 
 /* Leave the last image on screen if the native window's buffer queue is
@@ -27,7 +28,7 @@ static inline VkResult hle_present_acquire_image(PFN_vkAcquireNextImageKHR acqui
  * On timeout another refresh tries the same submit, without acquiring again. */
 static inline VkResult hle_present_wait_pending(HlePendingPresent *pending, uint64_t timeout,
                                                VkResult (*wait)(uint64_t, uint64_t),
-                                               void (*present)(bool, uint64_t, uint32_t, bool))
+                                               void (*present)(bool, uint64_t, uint32_t, bool, uint64_t))
 {
     if (!pending->value) {
         return VK_NOT_READY;
@@ -37,7 +38,7 @@ static inline VkResult hle_present_wait_pending(HlePendingPresent *pending, uint
         pending->value = 0;
     }
     if (r == VK_SUCCESS) {
-        present(true, pending->key, pending->shader_gen, pending->shader_fallback);
+        present(true, pending->key, pending->shader_gen, pending->shader_fallback, pending->desired_ns);
     }
     return r;
 }

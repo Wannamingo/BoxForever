@@ -206,13 +206,13 @@ static VkResult mock_present_wait(uint64_t value, uint64_t timeout) {
     waits++;
     return waits <= 2 ? VK_TIMEOUT : next_present_result;
 }
-static void mock_present(bool cpu, uint64_t key, uint32_t shader_gen, bool fallback) {
-    assert(cpu && key == 98 && shader_gen == 4 && fallback && !pending.value);
+static void mock_present(bool cpu, uint64_t key, uint32_t shader_gen, bool fallback, uint64_t desired_ns) {
+    assert(cpu && key == 98 && shader_gen == 4 && fallback && desired_ns == 12345678 && !pending.value);
     presents++;
 }
 static void test_present_retry(VkResult result) {
     next_present_result = result;
-    pending = (HlePendingPresent){12, 98, 4, true};
+    pending = (HlePendingPresent){12, 98, 4, true, 12345678};
     assert(HLE_PRESENT_REFRESH_WAIT_NS <= 2000000ull);
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         assert(hle_present_wait_pending(&pending, HLE_PRESENT_REFRESH_WAIT_NS,

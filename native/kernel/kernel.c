@@ -1597,11 +1597,24 @@ bool nc_kernel_sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
     return r;
 }
 
-bool nc_kernel_race_tsc_site(const NcKernel *k, uint32_t eip)
+bool nc_kernel_guest_tsc_site(const NcKernel *k, uint32_t eip)
 {
-    if (!k->race_clock_tsc || eip < k->xbe_base || k->xbe_size < 2 ||
+    if (k->tsc_clock == NC_TSC_HOST || eip < k->xbe_base || k->xbe_size < 2 ||
         eip - k->xbe_base >= k->xbe_size - 1) {
         return false;
+    }
+    if (k->tsc_clock == NC_TSC_SERIOUS_SAM) {
+        /* Engine timers and the XDK's QPC in the retail Serious Sam XBE. */
+        switch (eip - k->xbe_base) {
+        case 0x4b06:
+        case 0x1e8186:
+        case 0x1e83c5:
+        case 0x1e8447:
+        case 0x2b2069:
+            break;
+        default:
+            return false;
+        }
     }
     const uint8_t *code = nc_vm_host(k->vm, eip);
     return code[0] == 0x0f &&
@@ -1728,10 +1741,11 @@ static bool sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
         if (nc_x86mmio_hook(k, f, eip)) {
             break;
         }
-        if (nc_kernel_race_tsc_site(k, eip)) {
-            if (!k->race_clock_seen) {
-                nc_log("BoxForever-Speed", "OutRun 2006 reads the emulated RDTSC at %08x", eip);
-                k->race_clock_seen = true;
+        if (nc_kernel_guest_tsc_site(k, eip)) {
+            if (!k->guest_tsc_seen) {
+                nc_log("BoxForever-Speed", "%s reads the emulated RDTSC at %08x",
+                       k->tsc_clock == NC_TSC_SERIOUS_SAM ? "Serious Sam" : "OutRun 2006", eip);
+                k->guest_tsc_seen = true;
             }
             const uint64_t tsc = nc_cpu_clock_tsc(k->cpu, nc_ke_now_ns());
             nc_frame_set_gpr(f, NC_EAX, (uint32_t)tsc);

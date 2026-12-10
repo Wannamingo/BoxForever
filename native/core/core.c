@@ -211,7 +211,11 @@ bool nc_core_boot(NcCore *c, int disc_fd)
     /* Project Gotham Racing pins ordinary heap pages for DMA. Keep those
      * pages below the contiguous range used to load a track (#59). */
     c->vm.prefer_low_commits = c->xbe.info.title_id == 0x4d530003u && c->vm.ram_size == NC_RAM_RETAIL;
-    c->kernel.race_clock_tsc = c->xbe.info.title_id == 0x53450088u; /* OutRun 2006 */
+    if (c->xbe.info.title_id == 0x53450088u) {
+        c->kernel.tsc_clock = NC_TSC_OUTRUN;
+    } else if (c->xbe.info.title_id == 0x54540004u) {
+        c->kernel.tsc_clock = NC_TSC_SERIOUS_SAM;
+    }
     /* The Sands of Time uses about 1 MiB more Xbox RAM in the first
      * level when reads complete at host speed. */
     c->kernel.pace_reads = c->xbe.info.title_id == 0x5553001du;
@@ -284,7 +288,7 @@ void nc_core_run(NcCore *c)
      * wait run 50 us late by default. */
     prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
     /* a savestate: the thread it was running, or the scheduler first */
-    if (c->kernel.race_clock_tsc && !g_loaded) {
+    if (c->kernel.tsc_clock != NC_TSC_HOST && !g_loaded) {
         nc_cpu_clock_anchor(c->cpu, nc_ke_now_ns(), nc_cpu_guest_cycles(c->cpu));
     }
     const NcCpuContext *start = g_loaded ? nc_kstate_start_context(&c->kernel) : &g_boot->ctx;
@@ -309,7 +313,7 @@ void nc_core_run(NcCore *c)
 static bool core_hook_query(void *opaque, uint32_t eip)
 {
     return nc_x86mmio_is_site(eip) || nc_hle_hook_query(opaque, eip) ||
-           nc_kernel_race_tsc_site(opaque, eip);
+           nc_kernel_guest_tsc_site(opaque, eip);
 }
 
 /* A fault in translated code the core can't take as the guest's: where the

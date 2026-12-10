@@ -8,6 +8,7 @@
  * (nc_present_set_fxaa, nc_present_set_upscale).
  */
 #include "native/app/app.h"
+#include "native/app/present_pace.h"
 #include "native/dev/dev.h"
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/frame_metrics.h"
@@ -59,7 +60,8 @@ static bool g_widescreen, g_horplus;
 static bool g_fxaa;
 static int g_upscale = NC_UPSCALE_BILINEAR;
 static bool g_shown;
-static uint64_t g_present_interval, g_next_present;
+static uint64_t g_present_interval, g_next_present, g_panel_slot, g_panel_period;
+static unsigned g_panel_divisor;
 static unsigned g_fps_limit;
 static int g_movie_mode;
 static bool g_movie_force;
@@ -156,6 +158,7 @@ void nc_present_set_fps_limit(unsigned fps)
     g_fps_limit = fps;
     g_present_interval = fps ? 1000000000ull / fps : 0;
     g_next_present = 0;
+    g_panel_slot = 0;
 }
 
 void nc_present_set_shader(int mode)
@@ -328,7 +331,7 @@ static void wait_until(uint64_t until)
 
 static void wait_next_vsync(void)
 {
-    const uint64_t now = now_ns(), next = nc_dev_nv2a_next_vsync(now);
+    const uint64_t now = now_ns(), next = nc_dev_nv2a_next_vsync(now, NULL);
     const uint64_t deadline = next ? next + 500000ull : now + 4000000ull;
     /* A new front may arrive just after the unchanged check. Let FIFO pace
      * its submission instead of delaying pickup until the next vsync. */
@@ -352,15 +355,15 @@ static void poll_frame_trace(uint64_t now)
     hle_frame_trace_arm(token > 0 ? now + 8000000000ull : 0);
 }
 
-static void trace_window(const char *event, uint64_t now, uint64_t tick, uint64_t next, bool pace)
+static void trace_window(const char *event, uint64_t panel, bool pace, unsigned divisor)
 {
     if (!hle_frame_trace_active()) return;
     char uncap[PROP_VALUE_MAX] = "";
     const bool effective_uncap = hle_prop_get("debug.hakux.uncap", uncap) > 0
                                  ? atoi(uncap) != 0 : getenv("HAKUX_HLE_UNCAP") != NULL;
-    hle_frame_trace(event, "panel_ns=%llu pace=%d fpslimit=%u uncap=%d av=%08x",
-                    (unsigned long long)(tick > now && next > tick ? next - tick : 0),
-                    pace, g_fps_limit, effective_uncap, nc_dev_nv2a_av_mode());
+    hle_frame_trace(event, "panel_ns=%llu pace=%d divisor=%u fpslimit=%u uncap=%d av=%08x",
+                    (unsigned long long)panel, pace, divisor, g_fps_limit,
+                    effective_uncap, nc_dev_nv2a_av_mode());
 }
 
 bool nc_present_frame(struct ANativeWindow *win)
@@ -371,8 +374,11 @@ bool nc_present_frame(struct ANativeWindow *win)
     apply_framing();
     movie_layout();
     count_frames();
-    if (!hle_present_flush_pending()) {
-        return false;
+    const HlePresentFlush pending = hle_present_flush_pending();
+    if (pending != HLE_PRESENT_READY) {
+        /* The wait already gave the GPU time. Service window events and
+         * retry an in-flight frame without sleeping an extra refresh. */
+        return win && pending == HLE_PRESENT_WAITING;
     }
     debug_poll();
     const bool fxaa = g_dbg.fxaa < 0 ? g_fxaa : g_dbg.fxaa != 0;
@@ -393,23 +399,46 @@ bool nc_present_frame(struct ANativeWindow *win)
                          (uint64_t)g_movie_w<<24 | (uint64_t)g_movie_h<<40);
     const uint64_t now = now_ns();
     const bool tracing = hle_frame_trace_active();
-    const uint64_t tick = (g_present_interval && win) || tracing ? nc_dev_nv2a_next_vsync(now) : 0;
-    const uint64_t next_tick = tick ? nc_dev_nv2a_next_vsync(tick) : 0;
+    uint64_t panel = 0;
+    const uint64_t tick = (g_present_interval && win) || tracing ? nc_dev_nv2a_next_vsync(now, &panel) : 0;
+    const unsigned divisor = win ? nc_present_panel_divisor(g_present_interval, panel) : 0;
+    if (divisor != g_panel_divisor || panel > g_panel_period + 500000 ||
+        g_panel_period > panel + 500000) {
+        g_panel_slot = 0;
+        g_next_present = 0;
+    }
+    g_panel_divisor = divisor;
+    g_panel_period = panel;
     uint64_t deadline = 0;
     bool pace = false;
     if (g_present_interval && win) {
         /* FIFO already enforces a limit at or above the panel's rate. A
          * second wait near that rate can make the presenter miss refreshes. */
-        pace = next_tick <= tick || next_tick - tick + 500000ull < g_present_interval;
+        pace = !panel || panel + 500000ull < g_present_interval;
     }
     if (shader != 4 && hle_present_unchanged(win, key)) {
-        trace_window("unchanged", now, tick, next_tick, pace);
+        trace_window("unchanged", panel, pace, divisor);
         nc_dev_nv2a_display_pickup(now_ns()); /* it looked: the vblank keeps clear of it */
         wait_next_vsync();
         return true;
     }
-    trace_window("window", now, tick, next_tick, pace);
-    if (pace) {
+    trace_window("window", panel, pace, divisor);
+    uint64_t desired = 0;
+    if (divisor) {
+        const uint64_t slot = nc_present_panel_slot(now, tick, panel, divisor, g_panel_slot);
+        g_panel_slot = slot;
+        if (now < slot) {
+            if (divisor > 1) hle_frames_limit();
+            wait_until(slot);
+            return true;
+        }
+        g_panel_slot = slot + panel * divisor;
+        /* Queue ahead of the compositor so a frame that finishes early
+         * still appears on its assigned refresh. */
+        desired = slot + 2 * panel;
+        hle_frame_trace("panel_slot", "divisor=%u slot=%llu desired=%llu", divisor,
+                        (unsigned long long)slot, (unsigned long long)desired);
+    } else if (pace) {
         const uint64_t last = hle_last_window_present_ns();
         deadline = g_next_present;
         /* A delayed submission must not be followed by a catch-up frame. */
@@ -439,8 +468,8 @@ bool nc_present_frame(struct ANativeWindow *win)
         __atomic_store_n(&g_shown, true, __ATOMIC_RELAXED);
     }
     hle_present_end(sx, sy, fxaa, upscale, g_dbg.average, key, (loupe & LOUPE_ACTIVE) != 0,
-                    (int16_t)(loupe >> 16) / 32767.0f, (int16_t)loupe / 32767.0f);
-    if (pace) {
+                    (int16_t)(loupe >> 16) / 32767.0f, (int16_t)loupe / 32767.0f, desired);
+    if (pace && !divisor) {
         /* Don't move the whole cadence when one submission is held back. */
         const uint64_t next = g_next_present + g_present_interval;
         g_next_present = next > now ? next : now + g_present_interval;
