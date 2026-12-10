@@ -1499,6 +1499,54 @@ static bool samples(unsigned mode)
            mode != HLE_PST_DOTPRODUCT;
 }
 
+static int pixel_debug_mode(void)
+{
+    static int mode = -1;
+    if (mode < 0) {
+        const char *value = getenv("HAKUX_HLE_PSDBG");
+        mode = value ? atoi(value) : 0;
+    }
+#ifdef __ANDROID__
+    static unsigned polled;
+    if (polled != g_prop_gen) {
+        char value[PROP_VALUE_MAX] = "";
+        polled = g_prop_gen;
+        if (hle_prop_get("debug.hakux.psdbg", value) > 0) {
+            mode = atoi(value);
+        }
+    }
+#endif
+    return mode;
+}
+
+/* Butcher Bay projects the destination pixel into stage 3. The final
+ * combiner stores R0.rgb * T3.a + T3.rgb and T0.a * T3.a. Replacing T3 in
+ * the shader with (0,0,0,1) leaves the source contribution. Vulkan then
+ * applies DST_ALPHA to both channels and adds the destination to RGB. */
+static bool riddick_target_blend(const HleCmdDraw *c, uint32_t rt_id)
+{
+    const HleCmdState *s = &g_dr.st;
+    const uint32_t *r = s->rs;
+    if (g_hvk.caps.fbfetch || g_hle.title.xbe.title_id != 0x56550026u || !rt_id ||
+        c->tex[3] != rt_id || !(c->tex_lin & (1u << 3)) || c->dbg ||
+        c->tex[0] == rt_id || c->tex[1] == rt_id || c->tex[2] == rt_id ||
+        !g_dr.st_valid || !s->psh || r[HLE_PS_TEXMODES] != 0x8c21 ||
+        r[HLE_PS_FINAL_ABCD] != 0x0c1b000b || r[HLE_PS_FINAL_EFG] != 0x00001c00) {
+        return false;
+    }
+    const HleVkSurf *rt = hle_surf_get(rt_id);
+    return rt && rt->d.xfmt == HLE_XFMT_LIN_A8R8G8B8 && !rt->general && !rt->d.parent &&
+           !tex_find(rt_id) && !pixel_debug_mode() && !r[RS_ALPHABLENDENABLE] &&
+           !r[RS_ALPHATESTENABLE] && !r[RS_POINTSPRITEENABLE] &&
+           !s->tss[3][TSS_ALPHAKILL] && !s->tss[3][TSS_COLORKEYOP] &&
+           r[HLE_PS_COUNT] == 3 && r[HLE_PS_INPUTTEX] == 0 &&
+           r[HLE_PS_RGB_IN] == 0x8a490000 && r[HLE_PS_RGB_OUT] == 0x000120c0 &&
+           r[HLE_PS_RGB_IN + 1] == 0x04080000 && r[HLE_PS_RGB_OUT + 1] == 0x000100d0 &&
+           r[HLE_PS_RGB_IN + 2] == 0x0c0d0000 && r[HLE_PS_RGB_OUT + 2] == 0xc0 &&
+           r[HLE_PS_ALPHA_IN] == 0x1b181010 && r[HLE_PS_ALPHA_OUT] == 0xc0 &&
+           r[HLE_PS_ALPHA_OUT + 1] == 0 && r[HLE_PS_ALPHA_OUT + 2] == 0;
+}
+
 bool hle_draw_snap_needed(const HleCmdDraw *c, uint32_t rt_id)
 {
     if (!rt_id || !g_dr.st_valid) {
@@ -1508,6 +1556,9 @@ bool hle_draw_snap_needed(const HleCmdDraw *c, uint32_t rt_id)
         return true;
     }
     if (!g_dr.st.psh) {
+        return false;
+    }
+    if (riddick_target_blend(c, rt_id)) {
         return false;
     }
     unsigned m = 0;
@@ -2003,6 +2054,7 @@ typedef struct PipeKey {
     DsKey ds;
 } PipeKey;
 
+enum { BLEND_DISABLED, BLEND_GUEST, BLEND_DESTINATION_ALPHA };
 enum { TOPOLOGY_CLASS_MASK = 0xff, TOPOLOGY_POLYGON_POINTS = 1u << 8 };
 
 /* Hash and record the state owned by the pipeline, including ds whenever
@@ -2318,10 +2370,12 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             .back = { VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP,
                       VK_COMPARE_OP_ALWAYS, 0xFF, 0xFF, 0 } };
         VkPipelineColorBlendAttachmentState ba = {
-            .blendEnable = k->blend_en,
+            .blendEnable = k->blend_en != BLEND_DISABLED,
             .srcColorBlendFactor = blend_factor(k->src), .dstColorBlendFactor = blend_factor(k->dst),
             .colorBlendOp = blend_op(k->op),
-            .srcAlphaBlendFactor = blend_factor(k->src), .dstAlphaBlendFactor = blend_factor(k->dst),
+            .srcAlphaBlendFactor = blend_factor(k->src),
+            .dstAlphaBlendFactor = k->blend_en == BLEND_DESTINATION_ALPHA
+                                   ? VK_BLEND_FACTOR_ZERO : blend_factor(k->dst),
             .alphaBlendOp = blend_op(k->op), .colorWriteMask = k->wmask };
         VkPipelineColorBlendStateCreateInfo cb = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
@@ -4034,27 +4088,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                         k.pk.tex_modes, c->tex[0], c->tex[1], c->tex[2], c->tex[3]);
             }
         }
-        static int psdbg = -1;
-        if (psdbg < 0) {
-            const char *e = getenv("HAKUX_HLE_PSDBG");     /* debug: HlePshKey.debug */
-            psdbg = e ? atoi(e) : 0;
-        }
-#ifdef __ANDROID__
-        {   /* on demand: debug.hakux.psdbg=<view> (0 = off) switches the combiner
-             * debug view live; with pixhist.sh, a stage's value at a pixel. Polled
-             * by program draws seen, not drawn: a view whose pipelines cannot be
-             * made drops every draw, and must still be switched off. */
-            static unsigned polled;
-            if (polled != g_prop_gen) {
-                char v[PROP_VALUE_MAX] = "";
-                polled = g_prop_gen;
-                if (hle_prop_get("debug.hakux.psdbg", v) > 0) {
-                    psdbg = atoi(v);
-                }
-            }
-        }
-#endif
-        k.pk.debug = psdbg;
+        k.pk.debug = pixel_debug_mode();
         static int pbtint = -1;         /* debug: push-buffer runs' draws in magenta */
         if (pbtint < 0) {
             pbtint = getenv("HAKUX_HLE_PBTINT") != NULL;
@@ -4194,11 +4228,19 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         k.ps.point_sprite = c->prim == 0 && s->rs[RS_POINTSPRITEENABLE] != 0;
         k.ps.out_bgra = rt && hle_surf_out_bgra(rt->fmt);
     }
-    k.blend_en = s->rs[RS_ALPHABLENDENABLE] != 0 &&
-                 !(s->psh && k.pk.debug == 17 && (k.pk.shadow & 15));  /* debug view 17 */
+    k.blend_en = s->rs[RS_ALPHABLENDENABLE] &&
+                 !(s->psh && k.pk.debug == 17 && (k.pk.shadow & 15))  /* debug view 17 */
+                 ? BLEND_GUEST : BLEND_DISABLED;
     k.src = s->rs[RS_SRCBLEND];
     k.dst = s->rs[RS_DESTBLEND];
     k.op = s->rs[RS_BLENDOP];
+    if (riddick_target_blend(c, rt_id)) {
+        k.pk.tex_modes &= ~(31u << 15);
+        k.blend_en = BLEND_DESTINATION_ALPHA;
+        k.src = 0x304;  /* DST_ALPHA */
+        k.dst = 1;      /* ONE */
+        k.op = 0x8006;  /* ADD */
+    }
     /* The NV2A's signed equations, ADDSIGNED (0xF006) and REVSUBTRACTSIGNED
      * (0xF005), add and subtract the colours as two's-complement bytes,
      * saturating: Midnight Club 3 counts its headlight volumes' front and back

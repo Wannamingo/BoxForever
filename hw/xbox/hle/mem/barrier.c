@@ -204,14 +204,24 @@ void hle_mem_mark_written(uint32_t pa, uint32_t len)
     hle_host_mem_set_dirty(hle_ram_addr_base() + pa, len);
 }
 
-void hle_barrier_arm(uint32_t pa, uint32_t len, uint64_t value)
+static void arm(uint32_t pa, uint32_t len, uint64_t value, bool writeback)
 {
     if (!len || (uint64_t)pa + len > g_ram) {
         return;
     }
     uint32_t p0, p1;
     const bool stale = stale_pages(pa, len, &p0, &p1);     /* before the protection */
-    hle_pageuse_mark(&g_pu, pa, len, value);
+    /* RunPushBuffer rewrites 32-bit jump words that often share pages
+     * with vertices. Track the words read by the GPU so the decoder
+     * can write a disjoint jump without draining the graphics queue. */
+    if (!g_pu.max && g_hle.title.xbe.title_id == 0x56550026u) {
+        hle_pageuse_track_ranges(&g_pu);
+    }
+    if (writeback) {
+        hle_pageuse_mark(&g_pu, pa, len, value);
+    } else {
+        hle_pageuse_mark_read(&g_pu, pa, len, value, g_pu.reads && g_completed ? g_completed() : 0);
+    }
     uint64_t lo = pa & ~4095u;
     uint64_t hi = ((uint64_t)pa + len + 4095) & ~4095ull;
     hle_host_mem_test_and_clear(hle_ram_addr_base() + lo, hi - lo);
@@ -219,6 +229,11 @@ void hle_barrier_arm(uint32_t pa, uint32_t len, uint64_t value)
         cache_lines(p0 << 12, (p1 - p0 + 1) << 12, false);
         g_st.cleaned += p1 - p0 + 1;
     }
+}
+
+void hle_barrier_arm(uint32_t pa, uint32_t len, uint64_t value)
+{
+    arm(pa, len, value, false);
 }
 
 /* g_stale's range and its pages' access change together (the decode thread
@@ -568,7 +583,7 @@ void hle_mem_stale_access(uint32_t pa)
 
 void hle_barrier_arm_landing(uint32_t pa, uint32_t len, uint64_t value)
 {
-    hle_barrier_arm(pa, len, value);
+    arm(pa, len, value, true);
     if (g_wseq && len && (uint64_t)pa + len <= g_ram) {
         cache_lines(pa, len, true);
     }
@@ -584,8 +599,11 @@ uint64_t hle_mem_write_fence(uint32_t pa, uint32_t len)
     if (!g_completed || (!g_pu.max && !g_watch) || !len || (uint64_t)pa + len > g_ram) {
         return 0;
     }
-    const uint64_t v = hle_pageuse_get(&g_pu, pa, len);
-    if (!v || v <= g_completed()) {
+    const uint64_t completed = g_completed();
+    const uint64_t v = len == 4 && !(pa & 3) && g_pu.reads
+                       ? hle_pageuse_get_range(&g_pu, pa, len, completed)
+                       : hle_pageuse_get(&g_pu, pa, len);
+    if (!v || v <= completed) {
         return 0;
     }
     void (*flush)(uint64_t) = __atomic_load_n(&g_flush, __ATOMIC_ACQUIRE);

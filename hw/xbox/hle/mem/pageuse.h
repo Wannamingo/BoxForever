@@ -9,15 +9,22 @@
 
 #define HLE_PAGE_SHIFT 12
 
+typedef struct HlePageUseRange HlePageUseRange;
+
 typedef struct HlePageUse {
     uint64_t *v;                /* last GPU use per page */
+    HlePageUseRange *reads;     /* optional sub-page tracking, decoder only */
     uint32_t npages;
     uint64_t max;               /* highest value ever marked */
 } HlePageUse;
 
 bool hle_pageuse_init(HlePageUse *p, uint64_t ram_bytes);
+bool hle_pageuse_track_ranges(HlePageUse *p);
 void hle_pageuse_fini(HlePageUse *p);
 void hle_pageuse_mark(HlePageUse *p, uint32_t pa, uint32_t len, uint64_t value);
+void hle_pageuse_mark_read(HlePageUse *p, uint32_t pa, uint32_t len, uint64_t value,
+                          uint64_t completed);
 uint64_t hle_pageuse_get(const HlePageUse *p, uint32_t pa, uint32_t len);
+uint64_t hle_pageuse_get_range(const HlePageUse *p, uint32_t pa, uint32_t len, uint64_t completed);
 
 #endif
