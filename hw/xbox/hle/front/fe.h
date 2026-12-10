@@ -5,9 +5,13 @@
 #define HW_XBOX_HLE_FRONT_FE_H
 
 #include "hw/xbox/hle/front/ring.h"
+#include "hw/xbox/hle/front/swap_pace.h"
 
 int hle_fe_init(void);
 HleRing *hle_fe_ring(void);
+/* Android configures this before booting the guest. The standalone
+ * runner's HAKUX_HLE_FPS_LIMIT keeps its existing behavior. */
+void hle_fe_set_swap_pace(HleSwapPace mode);
 /* Zeroed payload; waits for ring space (kicking the back end). */
 void *hle_fe_begin(uint16_t op, uint32_t len);
 /* The same, payload not zeroed (the caller writes all of it). */

@@ -44,6 +44,7 @@
 #include <sys/stat.h>
 #include <sys/system_properties.h>
 #include "hw/xbox/hle/prop.h"
+#include "hw/xbox/hle/front/fe.h"
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <sys/resource.h>
@@ -937,9 +938,12 @@ EXPORT int SDL_main(int argc, char *argv[])
     char producer[PROP_VALUE_MAX] = "", trace[PROP_VALUE_MAX] = "";
     hle_prop_get("debug.hakux.frame_trace", trace);
     hle_prop_get("debug.hakux.frame_producer_pace", producer);
-    const bool diagnostic_producer = opt.fps_limit == 60 && atoi(trace) > 0 && !strcmp(producer, "1");
-    if (diagnostic_producer) nc_log("hakuX-frame-trace", "diagnostic: 60 FPS producer pacing");
-    nc_options_apply(&opt, diagnostic_producer);
+    int producer_override = -1;
+    if (atoi(trace) > 0 && (!strcmp(producer, "0") || !strcmp(producer, "1"))) {
+        producer_override = producer[0] - '0';
+    }
+    hle_fe_set_swap_pace(hle_swap_pace_select(opt.fps_limit, opt.uncap, producer_override));
+    nc_options_apply(&opt, false);
     nc_present_set_fps_limit(opt.fps_limit);
     nc_present_set_widescreen(opt.video >= 0 && (opt.video & NC_VIDEO_WIDESCREEN));
     nc_log("hakuX-app", "native core: disc %s, hdd %s%s", disc, argv[2], opt.uncap ? ", frame rate uncapped" : "");

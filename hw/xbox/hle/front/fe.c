@@ -2,6 +2,8 @@
  * hakuX HLE GPU — front-end command producer.
  */
 #include "hw/xbox/hle/base.h"
+#include "hw/xbox/hle/hle.h"
+#include "hw/xbox/hle/host.h"
 #include "hw/xbox/hle/hitch.h"
 #include "hw/xbox/hle/front/fe.h"
 #include "hw/xbox/hle/vk/back.h"
@@ -11,6 +13,12 @@
 static HleRing g_ring;
 static uint8_t *g_ring_mem;
 static uint64_t g_value;
+static HleSwapPace g_swap_pace;
+
+void hle_fe_set_swap_pace(HleSwapPace mode)
+{
+    g_swap_pace = mode;
+}
 
 int hle_fe_init(void)
 {
@@ -33,13 +41,23 @@ void *hle_fe_begin_raw(uint16_t op, uint32_t len)
      * All native presentation paths emit SWAP here, including IMMEDIATE. */
     if (op == HLE_OP_SWAP) {
         static bool checked;
-        static int64_t interval, last;
+        static int64_t runner_interval, last;
+        static bool android_pacing;
         if (!checked) {
             const char *e = getenv("HAKUX_HLE_FPS_LIMIT");
             const int fps = e ? atoi(e) : 0;
-            interval = fps > 0 && fps <= 240 ? 1000000000ll / fps : 0;
+            runner_interval = fps > 0 && fps <= 240 ? 1000000000ll / fps : 0;
             checked = true;
         }
+        const uint32_t title = g_hle.title.xbe.title_id;
+        const bool pace = hle_swap_pace_matches(g_swap_pace, title) && hle_host_stock_ntsc_timing();
+        if (pace != android_pacing) {
+            android_pacing = pace;
+            last = 0;
+            hle_log("hakuX-hle-pace", "60 FPS guest SWAP pacing %s for %08x",
+                    pace ? "enabled" : "bypassed", title);
+        }
+        const int64_t interval = pace ? 1000000000ll / 60 : runner_interval;
         if (interval) {
             int64_t now = hle_now_ns();
             const int64_t due = last + interval;
@@ -51,6 +69,8 @@ void *hle_fe_begin_raw(uint16_t op, uint32_t len)
                 } while (now < due);
             }
             last = now; /* no burst of catch-up frames after a stall or pause */
+        } else {
+            last = 0;   /* start fresh after fast-forward or a video mode change */
         }
     }
     void *p = hle_ring_reserve(&g_ring, op, len);

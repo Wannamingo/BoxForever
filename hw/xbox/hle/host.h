@@ -78,6 +78,8 @@ void hle_host_mem_noaccess(uint32_t pa, uint32_t len, bool on);
 
 uint64_t hle_host_vblank_count(void);
 int64_t hle_host_vblank_period_ns(void);
+/* Stock 59.94 Hz Xbox timing at normal game speed (no manual rate or mod). */
+bool hle_host_stock_ntsc_timing(void);
 
 /* ---- the GPU's registers (push-buffer mode) ------------------------------- */
 

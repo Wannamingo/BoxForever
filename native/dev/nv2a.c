@@ -858,6 +858,13 @@ int64_t hle_host_vblank_period_ns(void)
     return (int64_t)(__atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED) * 100 / nc_ke_speed());
 }
 
+bool hle_host_stock_ntsc_timing(void)
+{
+    return nc_ke_speed() == 100 &&
+           !__atomic_load_n(&g_manual_vblank, __ATOMIC_RELAXED) &&
+           __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED) == FRAME_NS;
+}
+
 uint32_t hle_host_gpu_reg(uint32_t off)
 {
     return g_regs && off < NV2A_SIZE - 3 ? ld(off & ~3u) : 0;
