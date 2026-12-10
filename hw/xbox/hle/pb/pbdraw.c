@@ -2979,6 +2979,28 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin, uint64_t rt_written,
             best_view = candidate;
         }
     }
+    /* Tomb Raider: Legend's reflection stage requests twice the dimensions of
+     * the linear reflection target. A swizzled shadow map shares its base and
+     * otherwise wins on bind order. Keep the written reflection in this case. */
+    if (g_hle.title.xbe.title_id == 0x534300FDu && s == 0 &&
+        code == HLE_XFMT_LIN_A8R8G8B8 && view.w == 640 && view.h == 448 && view.pitch == 2560 &&
+        best && best->d.xfmt == HLE_XFMT_A8R8G8B8 && best_view.w == 128 && best_view.h == 128) {
+        for (unsigned i = 0; i < g_pd.nobjs; i++) {
+            PbObj *o = &g_pd.objs[i];
+            if (o->d.pa == pa && o->d.xfmt == code && !o->cube && !o->tex_view && !o->d.parent &&
+                o->d.w == 320 && o->d.h == 224 && o->d.pitch == 1280 && o->written_rows >= o->d.h) {
+                static unsigned logged;
+                if (logged < 4) {
+                    logged++;
+                    hle_log("hakuX-hle-pb", "Tomb Raider: Legend: reflection texture %08x uses linear target %u instead of shadow map %u",
+                            pa, o->id, best->id);
+                }
+                rt_cpu_sync(o->id);
+                return o->id;
+            }
+        }
+    }
+
     /* Beyond Good & Evil creates linear and swizzled 128 x 128 A8R8G8B8
      * render images over the same address. An unwritten swizzled image can
      * win on bind order alone and hide the pixels already drawn there. */
