@@ -93,6 +93,10 @@ object Qcow2 {
   private const val OFFSET_MASK = 0x00FFFFFFFFFFFE00L
   private const val COMPRESSED = 1L shl 62
   private const val COPIED = 1L shl 63
+  data class Snapshot internal constructor(
+    val id: String, val name: String, val timeMillis: Long,
+    internal val l1Offset: Long, internal val l1Size: Int, internal val diskSize: Long,
+  )
 
   class Reader(private val ch: FileChannel) : DiskImage {
     override val format = "qcow2"
@@ -101,11 +105,13 @@ object Qcow2 {
     private val clusterSize: Int
     private val l2Bits: Int
     private val l1: LongArray
+    private val snapshotCount: Int
+    private val snapshotOffset: Long
     private val l2Cache = HashMap<Long, LongArray>()
 
     init {
       val h = ByteBuffer.allocate(104).order(ByteOrder.BIG_ENDIAN)
-      ch.read(h, 0)
+      readFully(h, 0)
       require(h.getInt(0) == MAGIC) { "not a qcow2 image" }
       val version = h.getInt(4)
       if (version !in 2..3) throw IOException("qcow2 version $version isn't supported")
@@ -114,17 +120,69 @@ object Qcow2 {
       if (clusterBits !in 9..21) throw IOException("bad qcow2 cluster size")
       clusterSize = 1 shl clusterBits
       size = h.getLong(24)
+      require(size > 0) { "Invalid QCOW2 disk size" }
       if (h.getInt(32) != 0) throw IOException("encrypted qcow2 images aren't supported")
       val l1Size = h.getInt(36)
       val l1Off = h.getLong(40)
+      snapshotCount = h.getInt(60)
+      snapshotOffset = h.getLong(64)
       if (version == 3) {
         val incompat = h.getLong(72)
-        if (incompat and 0x6L != 0L) throw IOException("this qcow2 image uses an external data file or zstd compression")
+        if (incompat and 1L.inv() != 0L) throw IOException("Unsupported QCOW2 image features")
       }
       l2Bits = clusterBits - 3
-      val t = ByteBuffer.allocate(l1Size * 8).order(ByteOrder.BIG_ENDIAN)
-      readFully(t, l1Off)
-      l1 = LongArray(l1Size) { t.getLong(it * 8) }
+      l1 = table(l1Off, l1Size)
+    }
+
+    private fun table(offset: Long, count: Int): LongArray {
+      require(count in 1..4_194_304 && offset >= clusterSize && offset % clusterSize == 0L &&
+        offset <= ch.size() - count * 8L) { "Invalid QCOW2 L1 table" }
+      val t = ByteBuffer.allocate(count * 8).order(ByteOrder.BIG_ENDIAN)
+      readFully(t, offset)
+      return LongArray(count) { t.getLong(it * 8) }
+    }
+
+    fun snapshots(): List<Snapshot> {
+      require(snapshotCount in 0..65_536) { "Invalid QCOW2 snapshot count" }
+      if (snapshotCount == 0) return emptyList()
+      val end = ch.size()
+      require(snapshotOffset >= clusterSize && snapshotOffset % clusterSize == 0L) { "Invalid QCOW2 snapshot offset" }
+      var offset = snapshotOffset
+      return List(snapshotCount) {
+        require(offset <= end - 40) { "Truncated QCOW2 snapshot table" }
+        val h = ByteBuffer.allocate(40).order(ByteOrder.BIG_ENDIAN)
+        readFully(h, offset)
+        val idSize = h.getShort(12).toInt() and 0xffff
+        val nameSize = h.getShort(14).toInt() and 0xffff
+        val extra = h.getInt(36).toLong() and 0xffffffffL
+        val names = offset + 40 + extra
+        require(names <= end - idSize - nameSize) { "Truncated QCOW2 snapshot entry" }
+        val diskSize = if (extra >= 16) {
+          val field = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
+          readFully(field, offset + 48)
+          field.getLong().takeIf { it != 0L } ?: size
+        } else size
+        require(diskSize > 0) { "Invalid QCOW2 snapshot disk size" }
+        val text = ByteBuffer.allocate(idSize + nameSize)
+        readFully(text, names)
+        val time = (h.getInt(16).toLong() and 0xffffffffL) * 1000 + h.getInt(20) / 1_000_000
+        offset = (names + idSize + nameSize + 7) and -8L
+        Snapshot(String(text.array(), 0, idSize, Charsets.UTF_8),
+          String(text.array(), idSize, nameSize, Charsets.UTF_8), time, h.getLong(0), h.getInt(8), diskSize)
+      }
+    }
+
+    fun snapshot(selected: Snapshot): DiskImage {
+      require(selected in snapshots()) { "The QCOW2 snapshot has changed" }
+      val mapping = table(selected.l1Offset, selected.l1Size)
+      return object : DiskImage {
+        override val size = selected.diskSize
+        override val format = this@Reader.format
+        override fun read(offset: Long, buf: ByteArray, len: Int) {
+          require(offset >= 0 && len >= 0 && offset <= size - len) { "Read outside the QCOW2 snapshot" }
+          readFrom(mapping, offset, buf, len)
+        }
+      }
     }
 
     private fun readFully(b: ByteBuffer, at: Long) {
@@ -137,9 +195,9 @@ object Qcow2 {
       b.flip()
     }
 
-    private fun l2(i: Int): LongArray? {
-      if (i >= l1.size) return null
-      val off = l1[i] and OFFSET_MASK
+    private fun l2(mapping: LongArray, i: Long): LongArray? {
+      if (i !in 0 until mapping.size.toLong()) return null
+      val off = mapping[i.toInt()] and OFFSET_MASK
       if (off == 0L) return null
       return l2Cache.getOrPut(off) {
         val b = ByteBuffer.allocate(clusterSize).order(ByteOrder.BIG_ENDIAN)
@@ -151,8 +209,8 @@ object Qcow2 {
     }
 
     /** One guest cluster's bytes into dst (zeros if unallocated). */
-    private fun cluster(gc: Long, dst: ByteArray) {
-      val e = l2((gc ushr l2Bits).toInt())?.get((gc and ((1L shl l2Bits) - 1)).toInt()) ?: 0L
+    private fun cluster(mapping: LongArray, gc: Long, dst: ByteArray) {
+      val e = l2(mapping, gc ushr l2Bits)?.get((gc and ((1L shl l2Bits) - 1)).toInt()) ?: 0L
       if (e and COMPRESSED != 0L) {
         val x = 62 - (clusterBits - 8)
         val host = e and ((1L shl x) - 1)
@@ -183,7 +241,9 @@ object Qcow2 {
 
     private val one = ByteArray(1 shl 16)
 
-    override fun read(offset: Long, buf: ByteArray, len: Int) {
+    override fun read(offset: Long, buf: ByteArray, len: Int) = readFrom(l1, offset, buf, len)
+
+    private fun readFrom(mapping: LongArray, offset: Long, buf: ByteArray, len: Int) {
       val cl = if (one.size == clusterSize) one else ByteArray(clusterSize)
       var o = offset
       var i = 0
@@ -191,7 +251,7 @@ object Qcow2 {
         val gc = o ushr clusterBits
         val inC = (o and (clusterSize - 1L)).toInt()
         val n = minOf(clusterSize - inC, len - i)
-        cluster(gc, cl)
+        cluster(mapping, gc, cl)
         System.arraycopy(cl, inC, buf, i, n)
         o += n
         i += n

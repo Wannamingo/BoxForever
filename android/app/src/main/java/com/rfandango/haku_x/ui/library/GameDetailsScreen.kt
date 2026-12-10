@@ -30,6 +30,7 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.*
 import com.rfandango.haku_x.data.hdd.GameDataArchive
 import com.rfandango.haku_x.data.hdd.HddStore
+import com.rfandango.haku_x.data.hdd.Qcow2
 import com.rfandango.haku_x.data.hdd.XboxHdd
 import com.rfandango.haku_x.ui.common.*
 import com.rfandango.haku_x.ui.settings.CloudSaveCatalogDialog
@@ -133,6 +134,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   if (dlc && id != null) GameDlcDialog(game.title, id) { dlc = false }
   val busy by data.busy.collectAsStateWithLifecycle()
   val pending by data.pending.collectAsStateWithLifecycle()
+  val imageSource by data.imageSource.collectAsStateWithLifecycle()
   val notice by data.notice.collectAsStateWithLifecycle()
   val revision by data.revision.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
@@ -316,6 +318,15 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
     autoResume = presentation.launchMode == LibraryLaunchMode.RESUME)
   if (states) LoadStatesDialog(game.title, store, onLoad = { states = false; onLoadState(game, store, it) },
     onDismiss = { states = false; archiveRevision++ })
+  imageSource?.takeIf { it.titleId == id && !busy }?.let { source ->
+    val date = java.text.DateFormat.getDateTimeInstance()
+    val active: Pair<Qcow2.Snapshot?, String> = null to stringResource(R.string.game_data_xemu_active)
+    val snapshots = source.snapshots.sortedByDescending(Qcow2.Snapshot::timeMillis).map {
+      it to "${it.name.ifBlank { it.id }} · ${date.format(java.util.Date(it.timeMillis))}"
+    }
+    ChoiceDialog(title = stringResource(R.string.game_data_xemu_version), options = listOf(active) + snapshots,
+      current = null, onPick = data::selectImageSource, onDismiss = data::dismissImageSource)
+  }
   pending?.takeIf { it.titleId == id }?.let { item ->
     val foreign = if (item.plan.kind != null) "" else "\n" + context.getString(
       if (item.canResign) R.string.hdd_saves_import_foreign else R.string.hdd_saves_import_foreign_nokeys)

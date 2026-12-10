@@ -100,6 +100,45 @@ class XboxHddTest {
   }
 
   @Test
+  fun readsInternalQcow2SnapshotWithoutChangingActiveMapping() {
+    val tmp = Files.createTempFile("qcow2-snapshot", ".qcow2").toFile()
+    try {
+      val cluster = 65536L
+      RandomAccessFile(tmp, "rw").use { f ->
+        f.setLength(8 * cluster)
+        f.writeInt(Qcow2.MAGIC); f.writeInt(3)
+        f.seek(20); f.writeInt(16); f.writeLong(cluster)
+        f.seek(36); f.writeInt(1); f.writeLong(cluster)
+        f.seek(60); f.writeInt(1); f.writeLong(7 * cluster)
+        f.seek(cluster); f.writeLong(2 * cluster)
+        f.seek(2 * cluster); f.writeLong(3 * cluster)
+        f.seek(3 * cluster); f.writeByte(0x10)
+        f.seek(4 * cluster); f.writeLong(5 * cluster)
+        f.seek(5 * cluster); f.writeLong(6 * cluster)
+        f.seek(6 * cluster); f.writeByte(0x20)
+        f.seek(7 * cluster)
+        f.writeLong(4 * cluster); f.writeInt(1); f.writeShort(1); f.writeShort(3)
+        f.writeInt(1_700_000_000); f.writeInt(500_000_000); f.writeLong(0); f.writeInt(0); f.writeInt(16)
+        f.writeLong(0); f.writeLong(cluster)
+        f.writeBytes("1Old")
+      }
+      val before = tmp.readBytes()
+      RandomAccessFile(tmp, "r").use { f ->
+        val disk = Qcow2.Reader(f.channel)
+        val snapshot = disk.snapshots().single()
+        assertEquals("Old", snapshot.name)
+        assertEquals(1_700_000_000_500L, snapshot.timeMillis)
+        val b = ByteArray(1)
+        disk.snapshot(snapshot).read(0, b)
+        assertEquals(0x20, b[0].toInt())
+        disk.read(0, b)
+        assertEquals(0x10, b[0].toInt())
+      }
+      assertArrayEquals(before, tmp.readBytes())
+    } finally { tmp.delete() }
+  }
+
+  @Test
   fun fatxLayout() {
     // the retail partitions: 16-bit FATs for C and the cache drives, 32-bit for E
     val e = Fatx.Layout(0x1312D6000L, 32)

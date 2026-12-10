@@ -8,10 +8,12 @@ import androidx.lifecycle.viewModelScope
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.CalibrationStore
 import com.rfandango.haku_x.data.hdd.ConsoleFiles
+import com.rfandango.haku_x.data.hdd.DiskImage
 import com.rfandango.haku_x.data.hdd.DiskImport
 import com.rfandango.haku_x.data.hdd.GameDataArchive
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.data.hdd.LibraryKeys
+import com.rfandango.haku_x.data.hdd.Qcow2
 import com.rfandango.haku_x.data.hdd.SaveArchive
 import com.rfandango.haku_x.data.hdd.XboxHdd
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +26,13 @@ import java.util.UUID
 
 class GameDataViewModel(private val app: Application) : AndroidViewModel(app) {
   data class Import(val archive: File, val titleId: String, val plan: SaveArchive.Plan, val canResign: Boolean)
+  data class ImageSource(val uri: Uri, val titleId: String, val snapshots: List<Qcow2.Snapshot>)
   private val _busy = MutableStateFlow(false)
   val busy = _busy.asStateFlow()
   private val _pending = MutableStateFlow<Import?>(null)
   val pending = _pending.asStateFlow()
+  private val _imageSource = MutableStateFlow<ImageSource?>(null)
+  val imageSource = _imageSource.asStateFlow()
   private val _notice = MutableStateFlow<String?>(null)
   val notice = _notice.asStateFlow()
   private val _revision = MutableStateFlow(0)
@@ -93,28 +98,58 @@ class GameDataViewModel(private val app: Application) : AndroidViewModel(app) {
     }
   }
 
-  fun inspectImage(uri: Uri, id: String) = inspect(id) { archive ->
-    DiskImport.open(app, file = null, uri = uri) { image ->
-      require(image.format == "qcow2") { app.getString(R.string.game_data_xemu_invalid) }
-      val files = archive.outputStream().use { GameDataArchive.writeFromImage(it, image, id) }
-      require(files > 0) { app.getString(R.string.game_data_xemu_no_match, id) }
+  fun dismissImageSource() { _imageSource.value = null }
+
+  fun inspectImage(uri: Uri, id: String) {
+    if (_busy.value) return
+    cancelImport()
+    dismissImageSource()
+    work {
+      withImage(uri) { image ->
+        val snapshots = image.snapshots()
+        if (snapshots.isEmpty()) prepareImport(id) { archive -> extractImage(image, archive, id) }
+        else _imageSource.value = ImageSource(uri, id, snapshots)
+      }
+      ""
     }
+  }
+
+  fun selectImageSource(snapshot: Qcow2.Snapshot?) {
+    val source = _imageSource.value ?: return
+    if (_busy.value) return
+    dismissImageSource()
+    inspect(source.titleId) { archive ->
+      withImage(source.uri) { image ->
+        extractImage(snapshot?.let(image::snapshot) ?: image, archive, source.titleId)
+      }
+    }
+  }
+
+  private fun <T> withImage(uri: Uri, use: (Qcow2.Reader) -> T): T =
+    DiskImport.open(app, file = null, uri = uri) { image ->
+      require(image is Qcow2.Reader) { app.getString(R.string.game_data_xemu_invalid) }
+      use(image)
+    }
+
+  private fun extractImage(image: DiskImage, archive: File, id: String) {
+    val files = archive.outputStream().use { GameDataArchive.writeFromImage(it, image, id) }
+    require(files > 0) { app.getString(R.string.game_data_xemu_no_match, id) }
   }
 
   private fun inspect(id: String, prepare: (File) -> Unit) {
     if (_busy.value) return
     cancelImport()
-    work {
-      val archive = File(app.cacheDir, "game-data-${UUID.randomUUID()}.zip")
-      try {
-        prepare(archive)
-        val plan = archive.inputStream().use { SaveArchive.plan(it, partition(), id, GameDataArchive.MAX_BYTES) }
-        require(plan.files > 0) { app.getString(R.string.game_data_no_match, id) }
-        val selected = Import(archive, id, plan, ConsoleFiles(app).status().ready)
-        withContext(Dispatchers.Main.immediate) { _pending.value = selected }
-        ""
-      } catch (error: Exception) { archive.delete(); throw error }
-    }
+    work { prepareImport(id, prepare); "" }
+  }
+
+  private fun prepareImport(id: String, prepare: (File) -> Unit) {
+    val archive = File(app.cacheDir, "game-data-${UUID.randomUUID()}.zip")
+    try {
+      prepare(archive)
+      val plan = archive.inputStream().use { SaveArchive.plan(it, partition(), id, GameDataArchive.MAX_BYTES) }
+      require(plan.files > 0) { app.getString(R.string.game_data_no_match, id) }
+      _pending.value = Import(archive, id, plan, ConsoleFiles(app).status().ready)
+    } catch (error: Exception) { archive.delete(); throw error }
   }
 
   fun restore() {
