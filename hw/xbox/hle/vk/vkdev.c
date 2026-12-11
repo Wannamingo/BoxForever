@@ -768,6 +768,18 @@ int hle_vk_init(void)
             "bindless=%d depth_clamp=%d (0: the substitute runs)", c->bc, c->vids, c->push,
             c->push_desc, c->cbc, c->cbc_any, c->x4444, c->d24s8, c->bda, c->ahb, c->vk13,
             c->dyn_render, c->sync2, c->eds1, c->eds2, c->bindless, c->depth_clamp);
+    static const char hex[] = "0123456789abcdef";
+    char uuid[VK_UUID_SIZE * 2 + 1] = {0};
+    for (unsigned i = 0; i < VK_UUID_SIZE; ++i) {
+        const uint8_t byte = v->props.pipelineCacheUUID[i];
+        uuid[2 * i] = hex[byte >> 4];
+        uuid[2 * i + 1] = hex[byte & 15];
+    }
+    hle_log("hakuX-hle-back", "vk: active path: api=%s rendering=%s sync2=%s local_read=%d "
+            "bindless=%d display_timing=%d vendor=0x%x device=0x%x cache_uuid=%s",
+            c->vk13 ? "1.3+" : "compat", c->dyn_render ? "dynamic" : "renderpass",
+            c->sync2 ? "native" : "compat", c->local_read, c->bindless, c->display_timing,
+            v->props.vendorID, v->props.deviceID, uuid);
     hle_quirks_init(v->phys);           /* what this driver needs worked around */
     return 0;
 }

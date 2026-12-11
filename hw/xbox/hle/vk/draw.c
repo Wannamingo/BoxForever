@@ -755,6 +755,8 @@ int hle_draw_init(void)
     }
     VkDescriptorSetLayout sets[4] = { g_dr.dsl, g_dr.cdsl,
                                       g_hvk.caps.fbfetch ? g_dr.fbdsl : g_dr.edsl, g_dr.pdsl };
+    hle_log("hakuX-hle-back", "vk: framebuffer fetch: %s", !g_hvk.caps.fbfetch ? "copy fallback" :
+            g_dr.fb_pooled ? "local read with pooled input attachments" : "local read with push descriptors");
     VkPipelineLayoutCreateInfo lci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = g_hle_push_ssbo ? 4 : g_hvk.caps.fbfetch ? 3 : 2,

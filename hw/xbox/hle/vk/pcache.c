@@ -53,6 +53,25 @@ static uint64_t fnv64(const void *p, size_t n, uint64_t h)
     return h;
 }
 
+static const char *pipeline_cache_header(const char *data, size_t len)
+{
+    VkPipelineCacheHeaderVersionOne header;
+    if (len < sizeof(header)) {
+        return "invalid";
+    }
+    memcpy(&header, data, sizeof(header));
+    if (header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE ||
+        header.headerSize < sizeof(header) || header.headerSize > len) {
+        return "invalid";
+    }
+    const VkPhysicalDeviceProperties *props = &g_hvk.props;
+    if (header.vendorID != props->vendorID || header.deviceID != props->deviceID) {
+        return "different-device";
+    }
+    return memcmp(header.pipelineCacheUUID, props->pipelineCacheUUID, VK_UUID_SIZE)
+        ? "different-uuid" : "match";
+}
+
 void hle_pcache_init(void)
 {
     const char *base = hle_host_base_path();
@@ -78,13 +97,19 @@ void hle_pcache_init(void)
     VkPipelineCacheCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
         .initialDataSize = data ? len : 0, .pInitialData = data };
-    if (T.vkCreatePipelineCache(g_hvk.dev, &ci, NULL, &g_pc.cache) != VK_SUCCESS && data) {
+    VkResult result = T.vkCreatePipelineCache(g_hvk.dev, &ci, NULL, &g_pc.cache);
+    const bool tried_empty = result != VK_SUCCESS && data;
+    if (tried_empty) {
         ci.initialDataSize = 0;     /* a blob the driver refuses: start empty */
         ci.pInitialData = NULL;
-        T.vkCreatePipelineCache(g_hvk.dev, &ci, NULL, &g_pc.cache);
+        result = T.vkCreatePipelineCache(g_hvk.dev, &ci, NULL, &g_pc.cache);
     }
     hle_log("hakuX-hle-pipe", "pipeline cache %s: %zu bytes", g_pc.blob ? g_pc.blob : "(none)",
             data ? (size_t)len : 0);
+    hle_log("hakuX-hle-pipe", "vk: pipeline cache: source=%s bytes=%zu header=%s creation=%s",
+            data ? "disk" : hle_pipe_nocache() ? "disabled" : "none",
+            data ? (size_t)len : 0, data ? pipeline_cache_header(data, len) : "none",
+            result != VK_SUCCESS ? "failed" : tried_empty ? "retried-empty" : data && len ? "with-input" : "empty");
     g_free(data);
     g_pc.last_save = g_get_monotonic_time();
 }

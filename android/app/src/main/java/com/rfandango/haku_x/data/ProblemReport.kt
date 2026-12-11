@@ -23,6 +23,18 @@ internal object ProblemReport {
   private val logLine = Regex("^(\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d+)\\s+\\d+\\s+\\d+\\s+([DIWEF])\\s+([\\w-]+)\\s*:\\s*(.*)$")
   private val sensitive = Regex("(?i)authorization|access.token|refresh.token|client.secret|bearer |oauth|password|cookie")
   private val locations = Regex("(?i)(?:https?://|content://|file://|/(?:storage|sdcard|mnt|data)/)\\S+")
+  private val vulkanFields = mapOf(
+    "hakuX-hle-back" to mapOf(
+      "vk: driver family " to "Vulkan driver family",
+      "vk: active path: " to "Vulkan render path",
+      "vk: framebuffer fetch: " to "Vulkan framebuffer fetch",
+      "quirks: " to "Vulkan workarounds",
+    ),
+    "hakuX-hle-pipe" to mapOf(
+      "vk: pipeline cache: " to "Vulkan pipeline cache",
+      "vk: pipeline prebuild: " to "Vulkan prebuild",
+    ),
+  )
 
   data class Metrics(val count: Long, val p95Us: Long, val p99Us: Long, val audioShort: Long, val audioMissing: Long,
     val presentation: PresentationMetrics? = null) {
@@ -43,7 +55,7 @@ internal object ProblemReport {
   data class Draft(val body: String, val file: File)
 
   internal data class Evidence(val driver: String?, val metrics: Metrics?, val errors: List<String>,
-    val scale: String?, val ramMb: String?)
+    val scale: String?, val ramMb: String?, val vulkan: Map<String, String>)
 
   fun logId(key: String): String = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
     .joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -77,6 +89,7 @@ internal object ProblemReport {
     var presentation: PresentationMetrics? = null
     var scale: String? = null
     var ram: String? = null
+    val vulkan = linkedMapOf<String, String>()
     val errors = ArrayDeque<String>()
     reader.forEachLine { line ->
       val fields = logLine.matchEntire(line)?.groupValues ?: return@forEachLine
@@ -86,6 +99,9 @@ internal object ProblemReport {
       if (tag == "hakuX-hle-back") {
         if (message.startsWith("vk: device ")) device = message.substringBefore(" floor=").removePrefix("vk: ")
         if (message.startsWith("vk: driver \"")) driver = message.removePrefix("vk: driver ")
+      }
+      vulkanFields[tag]?.forEach { (prefix, label) ->
+        if (message.startsWith(prefix)) vulkan[label] = message.removePrefix(prefix)
       }
       if (tag == TAG && message.startsWith("metrics: ")) {
         val values = message.removePrefix("metrics: ").split(' ').mapNotNull(String::toLongOrNull).toLongArray()
@@ -105,7 +121,8 @@ internal object ProblemReport {
         errors.addLast("$time $level $tag: $message")
       }
     }
-    return Evidence(listOfNotNull(device, driver).joinToString(" · ").ifEmpty { null }, metrics?.copy(presentation = presentation), errors, scale, ram)
+    return Evidence(listOfNotNull(device, driver).joinToString(" · ").ifEmpty { null },
+      metrics?.copy(presentation = presentation), errors, scale, ram, vulkan)
   }
 
   fun create(context: Context, run: Run): Draft {
@@ -119,6 +136,7 @@ internal object ProblemReport {
       appendLine("Revision: ${title?.get(2) ?: "unknown"}")
       appendLine("Image format: ${run.format}")
       appendLine("Vulkan: ${evidence?.driver ?: "not recorded"}")
+      evidence?.vulkan?.forEach { (label, value) -> appendLine("$label: $value") }
       appendLine("Render scale: ${run.scale ?: evidence?.scale ?: "not recorded"}")
       appendLine("Xbox RAM (MiB): ${run.ramMb?.toString() ?: evidence?.ramMb ?: "not recorded"}")
       appendLine()

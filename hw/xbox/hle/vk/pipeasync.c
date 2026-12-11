@@ -65,6 +65,7 @@ typedef struct RecPipe {
     void *key;
     VkPipeline pipe;                /* the prebuild's result */
     HlePbResult r;
+    bool retried;
 } RecPipe;
 
 typedef struct Touch {
@@ -509,7 +510,8 @@ static void *prebuild_worker(void *opaque)
         /* from the caches when they hold it, else compiled (only those make
          * the pipeline cache worth writing again, vk/pcache.c) */
         r->r = g_pa.build(r->key, p ? p->tok : NULL, p ? p->nslots : 0, true, &r->pipe);
-        if (r->r == HLE_PB_COMPILE) {
+        r->retried = r->r == HLE_PB_COMPILE;
+        if (r->retried) {
             r->r = g_pa.build(r->key, p ? p->tok : NULL, p ? p->nslots : 0, false, &r->pipe);
         }
         hle_atomic_inc(&g_pa.pb_done);
@@ -520,6 +522,8 @@ static void *prebuild_worker(void *opaque)
 void hle_pipe_prebuild(uint32_t max, void (*add)(uint64_t hash, VkPipeline p))
 {
     if (!g_pa.prebuild || !g_pa.path || !g_pa.nlist) {
+        hle_log("hakuX-hle-pipe", "vk: pipeline prebuild: state=%s",
+                !g_pa.prebuild ? "disabled" : !g_pa.path ? "no-cache" : "no-recorded-pipelines");
         return;
     }
     uint32_t n = MIN(g_pa.nlist, max);
@@ -535,18 +539,28 @@ void hle_pipe_prebuild(uint32_t max, void (*add)(uint64_t hash, VkPipeline p))
     for (unsigned i = 0; i < nth; i++) {
         hle_thread_join(&th[i]);
     }
-    unsigned ok = 0, failed = 0;
+    unsigned ok = 0, failed = 0, cache_only = 0, full_build = 0;
     for (uint32_t i = 0; i < n; i++) {
         RecPipe *r = &g_pa.list[i];
+        if (r->retried) {
+            full_build++;
+        }
         if (r->r == HLE_PB_OK && r->pipe) {
             add(r->hash, r->pipe);
             ok++;
+            if (!r->retried) {
+                cache_only++;
+            }
         } else {
             failed++;
         }
     }
+    const double ms = (g_get_monotonic_time() - t0) / 1000.0;
     hle_log("hakuX-hle-pipe", "prebuild: %u of %u recorded pipelines in %.0f ms on %u threads "
-            "(%u failed)", ok, g_pa.nlist, (g_get_monotonic_time() - t0) / 1000.0, nth, failed);
+            "(%u failed)", ok, g_pa.nlist, ms, nth, failed);
+    hle_log("hakuX-hle-pipe", "vk: pipeline prebuild: state=done recorded=%u attempted=%u ready=%u "
+            "cache_only=%u full_build_attempts=%u failed=%u time_ms=%.0f",
+            g_pa.nlist, n, ok, cache_only, full_build, failed, ms);
     hle_atomic_set(&g_pa.pb_total, 0);
     hle_atomic_set(&g_pa.pb_done, 0);
 }

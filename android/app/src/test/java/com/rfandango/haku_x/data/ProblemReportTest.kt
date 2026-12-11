@@ -48,4 +48,21 @@ class ProblemReportTest {
     assertTrue(evidence.errors.single().endsWith("open failed [path]"))
     assertNull(ProblemReport.Metrics.from(longArrayOf(12, 34)))
   }
+
+  @Test fun exportsStructuredVulkanStartupRecordsInsteadOfRawCachePaths() {
+    val log = """
+      12-02 10:00:00.001 100 101 I hakuX-hle-back: vk: active path: api=1.3+ rendering=dynamic cache_uuid=0123456789abcdef0123456789abcdef
+      12-02 10:00:00.002 100 101 I hakuX-hle-back: vk: framebuffer fetch: copy fallback
+      12-02 10:00:00.003 100 101 I hakuX-hle-pipe: pipeline cache /data/user/0/private/file.bin: 555 bytes
+      12-02 10:00:00.004 100 101 I hakuX-hle-pipe: vk: pipeline cache: source=disk bytes=555 header=different-uuid creation=with-input
+      12-02 10:00:00.005 100 101 I hakuX-hle-pipe: vk: pipeline prebuild: state=done recorded=8 attempted=8 ready=8 cache_only=0 full_build_attempts=8 failed=0 time_ms=86
+      12-02 10:00:00.006 100 101 I OtherApp: vk: pipeline cache: ignored
+    """.trimIndent()
+    val evidence = ProblemReport.readEvidence(log.reader().buffered())
+    assertEquals("copy fallback", evidence.vulkan["Vulkan framebuffer fetch"])
+    assertTrue(evidence.vulkan.getValue("Vulkan render path").contains("cache_uuid=0123456789abcdef0123456789abcdef"))
+    assertEquals("source=disk bytes=555 header=different-uuid creation=with-input", evidence.vulkan["Vulkan pipeline cache"])
+    assertTrue(evidence.vulkan.getValue("Vulkan prebuild").contains("cache_only=0 full_build_attempts=8"))
+    assertTrue(evidence.vulkan.values.none { "/data/" in it })
+  }
 }
