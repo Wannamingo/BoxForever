@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import com.rfandango.haku_x.data.Binding
 import com.rfandango.haku_x.data.Controllers
+import com.rfandango.haku_x.data.GameSettingsProvider
 import com.rfandango.haku_x.data.PadOut
 import com.rfandango.haku_x.data.PadProfile
 import com.rfandango.haku_x.data.PadState
@@ -28,11 +29,13 @@ import com.rfandango.haku_x.data.RumbleSafety
  */
 class PadRouter(
   private val context: Context,
+  private val gameKey: String,
   private val send: (player: Int, out: PadOut) -> Unit,
   private val rumbleOf: (player: Int) -> Int,
   private val onLoupeStick: (x: Int, y: Int) -> Unit,
 ) {
   private var config = Controllers.load(context)
+  private var gameMappings: Map<String, PadProfile> = emptyMap()
   private val states = HashMap<Int, PadState>()
   private val profiles = HashMap<Int, PadProfile>()
   /** device id -> player */
@@ -63,7 +66,13 @@ class PadRouter(
   /** The configuration again (the settings or the menu changed it). */
   fun reload() {
     config = Controllers.load(context)
+    GameSettingsProvider.padProfiles(context, gameKey)?.let { gameMappings = it.activeMappings() }
     reassign()
+  }
+
+  fun releaseInputs() {
+    states.clear()
+    for (p in assignment.values) send(p, PadOut())
   }
 
   /** Controllers connected or gone: who plays as whom, and nothing from a player left without one. */
@@ -85,7 +94,9 @@ class PadRouter(
     }
   }
 
-  private fun profile(d: InputDevice) = profiles.getOrPut(d.id) { config.profileFor(d) }
+  private fun profile(d: InputDevice) = profiles.getOrPut(d.id) {
+    gameMappings[Controllers.unitKey(d)] ?: config.profileFor(d)
+  }
 
   /** The key is a controller's that its mapping binds to an Xbox button. */
   fun bindsKey(e: KeyEvent): Boolean {

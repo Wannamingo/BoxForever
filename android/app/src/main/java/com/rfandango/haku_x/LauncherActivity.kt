@@ -171,6 +171,7 @@ class LauncherActivity : ComponentActivity() {
     Thread { HddStore(this).deleteLeftovers() }.start()
     // the first start after the update from the xemu-based release: its data comes over first
     val needsMigration = !prefs.previousMigrated && PreviousVersion(this).find() != null
+    val settingsFromGame = !intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank()
 
     // Insignia's setup started the Setup Assistant or the dashboard, now closed: it opens again
     val openInsignia = prefs.insigniaWizardResume.also { if (it) prefs.insigniaWizardResume = false }
@@ -191,9 +192,10 @@ class LauncherActivity : ComponentActivity() {
         HakuXApp(
           initialSettingsGameKey = intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY),
           initialSettingsGameTitle = intent.getStringExtra(EXTRA_SETTINGS_GAME_TITLE),
+          initialSettingsGameSection = intent.getStringExtra(EXTRA_SETTINGS_GAME_SECTION),
           onClose = { finish() },
-          needsMigration = needsMigration,
-          needsSetup = !folderReady,
+          needsMigration = needsMigration && !settingsFromGame,
+          needsSetup = !folderReady && !settingsFromGame,
           onLaunchGame = { game: Game ->
             startNewGame(game)
           },
@@ -427,6 +429,7 @@ class LauncherActivity : ComponentActivity() {
   companion object {
     const val EXTRA_SETTINGS_GAME_KEY = "settings_game_key"
     const val EXTRA_SETTINGS_GAME_TITLE = "settings_game_title"
+    const val EXTRA_SETTINGS_GAME_SECTION = "settings_game_section"
     private const val TAG = "hakuX-library"
     /** The dark theme's background (ui/theme Theme.kt), behind Compose. */
     private const val DARK_WINDOW = 0xFF121212.toInt()

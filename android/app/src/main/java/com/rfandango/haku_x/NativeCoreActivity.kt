@@ -2,6 +2,7 @@ package com.rfandango.haku_x
 
 import com.rfandango.haku_x.ui.PauseActionId
 import com.rfandango.haku_x.ui.PauseMenu
+import com.rfandango.haku_x.ui.settings.SettingsCategory
 import com.rfandango.haku_x.data.NetworkBoot
 import com.rfandango.haku_x.data.NetworkDisc
 import com.rfandango.haku_x.data.NetworkFolders
@@ -651,10 +652,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     router = PadRouter(
       this,
+      gameKey(),
       send = { p, o -> nativeSetPad(p, o.buttons, o.packedAnalog(), o.lx, o.ly, o.rx, o.ry) },
       rumbleOf = { p -> nativeGetRumble(p) },
       onLoupeStick = loupe::stick,
-    ).also { it.reassign() }
+    ).also { it.reload() }
     (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, null)
     registerGameBackCallback()
   }
@@ -1019,6 +1021,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     fpsHandler.removeCallbacks(calibrationPrompt)
     calibration.pause()
     experience.clearKeys { router?.onKey(it) }
+    router?.releaseInputs()
     temperatures.stop()
     fpsHandler.removeCallbacks(fpsRunnable)
     fpsHandler.removeCallbacks(fatalRunnable)
@@ -1572,11 +1575,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }
     }
     val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
-    item(PauseActionId.SETTINGS, R.string.ui_pause_settings) {
+    fun openGameSettings(section: SettingsCategory) {
       startActivity(Intent(this, LauncherActivity::class.java).apply {
         putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_KEY, gameKey())
         putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
+        putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_SECTION, section.name)
       })
+    }
+    item(PauseActionId.SETTINGS, if (dashboard) R.string.ui_pause_settings else R.string.interface_graphics) {
+      openGameSettings(SettingsCategory.GRAPHICS)
+    }
+    if (!dashboard) item(PauseActionId.GAME_CONTROLS, R.string.ui_category_controls) {
+      openGameSettings(SettingsCategory.CONTROLS)
     }
     val pins = getSharedPreferences("pause_pins", MODE_PRIVATE).getStringSet("pins", emptySet()).orEmpty()
     val quick = pauseSettings()

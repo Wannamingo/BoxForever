@@ -45,6 +45,7 @@ import com.rfandango.haku_x.ui.common.RacingBindingsAction
 import com.rfandango.haku_x.ui.common.RacingSteeringAction
 import com.rfandango.haku_x.ui.common.labelRes
 import com.rfandango.haku_x.ui.driver.GpuDriverViewModel
+import com.rfandango.haku_x.ui.controllers.GamePadProfileSection
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,7 +112,14 @@ private val SECTIONS: List<Pair<Int, List<Overridable>>> = listOf(
 
 /** One game's settings: each follows the app's until the game overrides it. */
 @Composable
-fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpenGlobal: (() -> Unit)? = null) {
+fun GameSettingsScreen(
+  gameKey: String,
+  title: String,
+  onBack: () -> Unit,
+  onOpenGlobal: (() -> Unit)? = null,
+  initialCategory: SettingsCategory = SettingsCategory.GRAPHICS,
+  onMapGamePad: ((Int) -> Unit)? = null,
+) {
   val context = LocalContext.current
   val prefs = remember { AppPrefs(context) }
   val overrides = remember(gameKey) { GameOverrides(context, gameKey) }
@@ -157,7 +165,9 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
       replayCommandEntry,
       SettingsEntry(R.string.game_gyro_mode, SettingsCategory.CONTROLS, "gyro motion tilt steering aiming"),
       SettingsEntry(R.string.game_gyro_sensitivity, SettingsCategory.CONTROLS),
-    ) + (if (hasProfileChoice) listOf(SettingsEntry(R.string.game_touch_profile, SettingsCategory.CONTROLS,
+    ) + listOfNotNull(onMapGamePad?.let {
+      SettingsEntry(R.string.game_pad_profiles, SettingsCategory.CONTROLS, "gamepad mapping контроллер геймпад кнопки")
+    }) + (if (hasProfileChoice) listOf(SettingsEntry(R.string.game_touch_profile, SettingsCategory.CONTROLS,
       "shooter racing swipe look camera fire wheel pedals шутер гонки руль педали")) else emptyList()) +
       GlobalSettingsIndex.filter { it.title in listOf(R.string.extra_profile, R.string.settings_gpu_driver_title) ||
       it.title in PictureControl.entries.map { pictureLabel(it) } } +
@@ -166,6 +176,7 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
       },
     categories = SettingsCategory.entries.filter { it in listOf(SettingsCategory.GRAPHICS, SettingsCategory.DISPLAY,
       SettingsCategory.CONTROLS, SettingsCategory.AUDIO, SettingsCategory.GAMES, SettingsCategory.SYSTEM) },
+    initialCategory = initialCategory,
     searchValue = { id ->
       val item = SECTIONS.asSequence().flatMap { it.second.asSequence() }.firstOrNull { it.title == id }
       if (item != null) item.label(values[item.setting] ?: item.global(prefs)) else when (id) {
@@ -269,6 +280,9 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
     if (selected == SettingsCategory.GRAPHICS) Hint(stringResource(R.string.game_restart_graphics_hint))
     if (selected == SettingsCategory.DISPLAY) Hint(stringResource(R.string.game_restart_fps_hint))
     SettingsGroup(selected == SettingsCategory.CONTROLS) {
+      if (onMapGamePad != null) androidx.compose.runtime.key(experienceRevision) {
+        GamePadProfileSection(overrides, onMapGamePad)
+      }
       if (hasProfileChoice) {
         val focus = remember { FocusRequester() }
         SettingsTarget(R.string.game_touch_profile, focus) {
@@ -379,6 +393,7 @@ fun GameSettingsScreen(gameKey: String, title: String, onBack: () -> Unit, onOpe
           else -> emptyList()
         }
         overrides.clearSection(keys, driver = section == SettingsCategory.GRAPHICS, controls = section == SettingsCategory.CONTROLS)
+        if (section == SettingsCategory.CONTROLS) overrides.padProfiles = com.rfandango.haku_x.data.GamePadProfiles()
         keys.forEach { values[it] = overrides[it] }
         if (section == SettingsCategory.GRAPHICS) driverChoice = overrides.gpuDriver
         val experience = com.rfandango.haku_x.data.ExperienceStore(context)

@@ -53,7 +53,8 @@ internal object SettingsBackupFormat {
     "per_game_settings" -> key.length <= 4096 && key.substringBeforeLast('/', "").isNotEmpty() &&
       key.substringAfterLast('/').let { setting ->
         setting in setOf(GameOverrides.GPU_DRIVER_KEY, GameOverrides.GYROSCOPE_MODE_KEY,
-          GameOverrides.GYROSCOPE_SENSITIVITY_KEY) || GameSetting.entries.any { it.key == setting }
+          GameOverrides.GYROSCOPE_SENSITIVITY_KEY, GameOverrides.PAD_PROFILES_KEY) ||
+          GameSetting.entries.any { it.key == setting }
       }
     else -> false
   }
@@ -142,6 +143,7 @@ internal object SettingsBackupFormat {
         GameOverrides.GPU_DRIVER_KEY -> GpuDriverHelper.validGameDriverId(value)
         GameOverrides.GYROSCOPE_MODE_KEY -> GyroscopeMode.entries.any { it.id == value }
         GameOverrides.GYROSCOPE_SENSITIVITY_KEY -> GameOverrides.GYROSCOPE_SENSITIVITIES.any { it.toString() == value }
+        GameOverrides.PAD_PROFILES_KEY -> GamePadProfiles.parse(value) != null
         else -> SettingsProfileStore.valid(GameSetting.entries.first { it.key == setting }, value)
       })
       return value

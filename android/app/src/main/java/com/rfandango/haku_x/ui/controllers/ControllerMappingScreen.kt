@@ -137,12 +137,17 @@ private fun describe(o: PadOut): String {
  * own; the test line shows the Duke as the game will see it.
  */
 @Composable
-fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
+fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit, gameKey: String? = null) {
   val context = LocalContext.current
   val device = InputDevice.getDevice(deviceId)
+  val game = remember(gameKey) { gameKey?.let { com.rfandango.haku_x.data.GameOverrides(context, it) } }
   var config by remember { mutableStateOf(Controllers.load(context)) }
   var unit by remember { mutableStateOf(device != null && config.hasUnitProfile(device)) }
-  var profile by remember { mutableStateOf(device?.let { config.profileFor(it) } ?: Controllers.defaults(null)) }
+  var profile by remember(deviceId, gameKey) {
+    mutableStateOf(device?.let {
+      game?.padProfiles?.mappings?.get(Controllers.unitKey(it)) ?: config.profileFor(it)
+    } ?: Controllers.defaults(null))
+  }
   var capturing by remember { mutableStateOf<MappingCapture?>(null) }
   var macroDraft by remember { mutableStateOf<MacroDraft?>(null) }
   var captureConflict by remember { mutableStateOf<Binding?>(null) }
@@ -164,6 +169,11 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
 
   fun store(p: PadProfile, ownUnit: Boolean = unit) {
     val d = device ?: return
+    if (game != null) {
+      game.padProfiles = game.padProfiles.save(Controllers.unitKey(d), p)
+      profile = p
+      return
+    }
     val profiles = config.profiles.toMutableMap()
     val names = config.names.toMutableMap()
     profiles.remove(Controllers.unitKey(d))
@@ -178,6 +188,11 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
   /* back to what the controller had: its model's buttons, or the defaults (not stored, so they stay current) */
   fun reset() {
     val d = device ?: return
+    if (game != null) {
+      game.padProfiles = game.padProfiles.reset(Controllers.unitKey(d))
+      profile = config.profileFor(d)
+      return
+    }
     val key = if (unit) Controllers.unitKey(d) else Controllers.modelKey(d)
     config = config.copy(profiles = config.profiles - key, names = config.names - key)
     Controllers.save(context, config)
@@ -250,7 +265,8 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
   BackHandler(enabled = capturing != null) { capturing = null }
 
   Box(Modifier.fillMaxSize()) {
-    SubScreen(title = stringResource(R.string.controllers_mapping_title), subtitle = device?.name, onBack = onBack) { padding ->
+    SubScreen(title = stringResource(if (game == null) R.string.controllers_mapping_title else R.string.game_pad_profiles),
+      subtitle = device?.name, onBack = onBack) { padding ->
       Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
         if (device == null) {
           EmptyText(stringResource(R.string.controllers_gone))
@@ -296,15 +312,15 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
         LabeledSlider(stringResource(R.string.stick_range_r), profile.rangeR, .5f..1.5f) {
           store(profile.copy(rangeR = it))
         }
-        SwitchItem(
+        if (game == null) SwitchItem(
           title = stringResource(R.string.controllers_own),
           summary = stringResource(R.string.controllers_own_desc),
           checked = unit,
           onChange = { unit = it; store(profile, it) },
         )
         ActionItem(
-          title = stringResource(R.string.controllers_reset),
-          summary = stringResource(R.string.controllers_reset_desc),
+          title = stringResource(if (game == null) R.string.controllers_reset else R.string.game_pad_reset),
+          summary = stringResource(if (game == null) R.string.controllers_reset_desc else R.string.game_pad_reset_unit_desc),
           icon = null,
         ) { reset() }
         ActionItem(title = stringResource(R.string.controllers_swap_face), summary = null, icon = null) {

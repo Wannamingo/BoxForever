@@ -34,6 +34,7 @@ import com.rfandango.haku_x.data.hdd.Qcow2
 import com.rfandango.haku_x.data.hdd.XboxHdd
 import com.rfandango.haku_x.ui.common.*
 import com.rfandango.haku_x.ui.settings.CloudSaveCatalogDialog
+import com.rfandango.haku_x.ui.settings.SettingsCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +43,7 @@ import kotlinx.coroutines.withContext
 internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?, loading: Boolean,
   organization: LibraryOrganization,
   onBack: () -> Unit, onLaunch: (Game) -> Unit, onLoadState: (Game, SaveStateStore, Int) -> Unit,
-  onSettings: (Game, DiscInfo?) -> Unit, onMods: (Game, DiscInfo) -> Unit, onConvert: (Game) -> Unit,
+  onSettings: (Game, DiscInfo?, SettingsCategory) -> Unit, onMods: (Game, DiscInfo) -> Unit, onConvert: (Game) -> Unit,
   data: GameDataViewModel = viewModel()) {
   if (game == null) {
     SubScreen(title = stringResource(R.string.game_details_title), onBack = onBack) { padding ->
@@ -200,7 +201,11 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) {
         if (presentation.launchMode == LibraryLaunchMode.START) onLaunch(game) else launch = true
       }
-      ActionItem(stringResource(R.string.library_menu_settings), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings) { onSettings(game, disc) }
+      ActionItem(stringResource(R.string.interface_graphics), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings,
+        enabled = !loading || disc != null) { onSettings(game, disc, SettingsCategory.GRAPHICS) }
+      ActionItem(stringResource(R.string.ui_category_controls), null, null, enabled = !loading || disc != null) {
+        onSettings(game, disc, SettingsCategory.CONTROLS)
+      }
       if (knownDisc != null) key(knownDisc.titleId) {
         val description by produceState<String?>(null) {
           value = GameSynopses.load(context.cacheDir)[knownDisc.titleId].orEmpty()

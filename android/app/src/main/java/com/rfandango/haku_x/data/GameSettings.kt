@@ -130,6 +130,13 @@ class GameOverrides(context: Context, val game: String) {
 
   private val gyroModeKey get() = "$game/$GYROSCOPE_MODE_KEY"
   private val gyroSensitivityKey get() = "$game/$GYROSCOPE_SENSITIVITY_KEY"
+  private val padProfilesKey get() = "$game/$PAD_PROFILES_KEY"
+
+  internal var padProfiles: GamePadProfiles
+    get() = GamePadProfiles.fromStored(sp.getString(padProfilesKey, null))
+    set(value) = sp.edit {
+      if (value == GamePadProfiles()) remove(padProfilesKey) else putString(padProfilesKey, value.encode())
+    }
 
   var gyroscopeMode: GyroscopeMode
     get() = GyroscopeMode.fromId(sp.getString(gyroModeKey, null))
@@ -150,6 +157,7 @@ class GameOverrides(context: Context, val game: String) {
       remove(driverKey)
       remove(gyroModeKey)
       remove(gyroSensitivityKey)
+      remove(padProfilesKey)
     }
   }
 
@@ -176,7 +184,7 @@ class GameOverrides(context: Context, val game: String) {
   }
 
   val isEmpty: Boolean get() = !sp.contains(driverKey) && !sp.contains(gyroModeKey) &&
-    !sp.contains(gyroSensitivityKey) && GameSetting.entries.none { sp.contains(key(it)) }
+    !sp.contains(gyroSensitivityKey) && !padProfiles.enabled && GameSetting.entries.none { sp.contains(key(it)) }
 
   private fun key(setting: GameSetting) = "$game/${setting.key}"
 
@@ -185,6 +193,7 @@ class GameOverrides(context: Context, val game: String) {
     const val GPU_DRIVER_KEY = "gpu_driver"
     const val GYROSCOPE_MODE_KEY = "gyroscope_mode"
     const val GYROSCOPE_SENSITIVITY_KEY = "gyroscope_sensitivity"
+    const val PAD_PROFILES_KEY = "pad_profiles"
     val GYROSCOPE_SENSITIVITIES = listOf(50, 75, 100, 125, 150, 200)
     private const val PATH = "path:"
 

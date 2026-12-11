@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_pad_profiles">Perfis de controle deste jogo</string>
+  <string name="game_pad_profiles_desc">Configure um controle conectado para este jogo. Com os perfis desativados, vale a configuração global. A atribuição de jogadores e os atalhos são globais.</string>
+  <string name="game_pad_this_game">Configuração deste jogo</string>
+  <string name="game_pad_global">Configuração global</string>
+  <string name="game_pad_reset">Voltar à configuração global</string>
+  <string name="game_pad_reset_desc">Excluir os perfis de controle deste jogo? A configuração global será mantida.</string>
+  <string name="game_pad_reset_unit_desc">Usar a configuração global para este controle.</string>
+</resources>

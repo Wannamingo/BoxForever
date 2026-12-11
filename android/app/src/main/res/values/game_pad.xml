@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_pad_profiles">Gamepad profiles for this game</string>
+  <string name="game_pad_profiles_desc">Remap a connected gamepad here. With profiles off, all gamepads use the global mappings. Player assignment and emulator shortcuts are global.</string>
+  <string name="game_pad_this_game">Using this game’s mapping</string>
+  <string name="game_pad_global">Using the global mapping</string>
+  <string name="game_pad_reset">Reset to global</string>
+  <string name="game_pad_reset_desc">Delete the gamepad profiles saved for this game? Global mappings are kept.</string>
+  <string name="game_pad_reset_unit_desc">Use the global mapping for this controller.</string>
+</resources>

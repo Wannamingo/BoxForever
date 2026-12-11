@@ -38,6 +38,7 @@ import com.rfandango.haku_x.ui.insignia.InsigniaWizard
 import com.rfandango.haku_x.ui.library.LibraryScreen
 import com.rfandango.haku_x.ui.mods.ModsScreen
 import com.rfandango.haku_x.ui.settings.GameSettingsScreen
+import com.rfandango.haku_x.ui.settings.SettingsCategory
 import com.rfandango.haku_x.ui.settings.SettingsScreen
 import com.rfandango.haku_x.ui.settings.HudSettingsScreen
 import com.rfandango.haku_x.ui.setup.MigrateScreen
@@ -66,13 +67,14 @@ private object Routes {
   /** Insignia's setup wizard (Xbox Live). */
   const val INSIGNIA = "insignia"
   /** One controller's mapping: its input device id. */
-  const val MAPPING = "mapping/{id}"
+  const val MAPPING = "mapping/{id}?game={game}"
 
-  fun mapping(id: Int) = "mapping/$id"
+  fun mapping(id: Int, game: String = "") = "mapping/$id?game=${Uri.encode(game)}"
   /** One game's settings: its override key and its title. */
-  const val GAME = "game?key={key}&title={title}"
+  const val GAME = "game?key={key}&title={title}&section={section}"
 
-  fun game(key: String, title: String) = "game?key=${Uri.encode(key)}&title=${Uri.encode(title)}"
+  fun game(key: String, title: String, section: String) =
+    "game?key=${Uri.encode(key)}&title=${Uri.encode(title)}&section=${Uri.encode(section)}"
   /** One disc's mods and cheats: its game key and title. */
   const val MODS = "mods?key={key}&title={title}"
 
@@ -87,6 +89,7 @@ private object Routes {
 fun HakuXApp(
   initialSettingsGameKey: String? = null,
   initialSettingsGameTitle: String? = null,
+  initialSettingsGameSection: String? = null,
   onClose: () -> Unit = {},
   needsMigration: Boolean,
   needsSetup: Boolean,
@@ -106,13 +109,15 @@ fun HakuXApp(
   val libraryState by library.state.collectAsStateWithLifecycle()
   var settingsGameKey by rememberSaveable { mutableStateOf("") }
   var settingsGameTitle by rememberSaveable { mutableStateOf("") }
+  var settingsGameSection by rememberSaveable { mutableStateOf(SettingsCategory.GRAPHICS.name) }
   var initialSettingsOpened by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(initialSettingsGameKey) {
     if (!initialSettingsOpened && !initialSettingsGameKey.isNullOrBlank()) {
       initialSettingsOpened = true
       settingsGameKey = initialSettingsGameKey
       settingsGameTitle = initialSettingsGameTitle.orEmpty()
-      nav.navigate(Routes.game(settingsGameKey, settingsGameTitle)) {
+      settingsGameSection = initialSettingsGameSection ?: SettingsCategory.GRAPHICS.name
+      nav.navigate(Routes.game(settingsGameKey, settingsGameTitle, settingsGameSection)) {
         popUpTo(Routes.LIBRARY) { inclusive = true }
       }
     }
@@ -201,11 +206,12 @@ fun HakuXApp(
       GameDetailsScreen(game, libraryState.info[game?.uri], libraryState.icons[game?.uri], libraryState.loading,
         organization = library.organization,
         onBack = { nav.popBackStack() }, onLaunch = onLaunchGame, onLoadState = onLaunchState,
-        onSettings = { selected, disc ->
+        onSettings = { selected, disc, section ->
           val key = GameOverrides.gameKey(disc?.titleId ?: 0L, disc?.version ?: 0L, selected.relativePath)
           settingsGameKey = key
           settingsGameTitle = selected.title
-          nav.navigate(Routes.game(key, selected.title))
+          settingsGameSection = section.name
+          nav.navigate(Routes.game(key, selected.title, section.name))
         },
         onMods = { selected, disc ->
           nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title))
@@ -236,7 +242,7 @@ fun HakuXApp(
         onHudSettings = { nav.navigate(Routes.HUD) },
         onMigrate = { nav.navigate(Routes.MIGRATE_AGAIN) },
         onGameSettings = if (settingsGameKey.isBlank()) null else ({
-          val route = Routes.game(settingsGameKey, settingsGameTitle)
+          val route = Routes.game(settingsGameKey, settingsGameTitle, settingsGameSection)
           if (!nav.popBackStack(route, inclusive = false)) nav.navigate(route) { launchSingleTop = true }
         }),
         onInsignia = { nav.navigate(Routes.INSIGNIA) },
@@ -262,8 +268,12 @@ fun HakuXApp(
     composable(Routes.CONTROLLERS) {
       ControllersScreen(onBack = { nav.popBackStack() }, onMap = { nav.navigate(Routes.mapping(it)) })
     }
-    composable(Routes.MAPPING, arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
-      ControllerMappingScreen(deviceId = entry.arguments?.getInt("id") ?: -1, onBack = { nav.popBackStack() })
+    composable(Routes.MAPPING, arguments = listOf(
+      navArgument("id") { type = NavType.IntType },
+      navArgument("game") { type = NavType.StringType; defaultValue = "" },
+    )) { entry ->
+      ControllerMappingScreen(deviceId = entry.arguments?.getInt("id") ?: -1, onBack = { nav.popBackStack() },
+        gameKey = entry.arguments?.getString("game")?.takeIf { it.isNotBlank() })
     }
     composable(Routes.CONTROLS) {
       ControlsEditorScreen(onClose = { nav.popBackStack() })
@@ -273,11 +283,17 @@ fun HakuXApp(
       arguments = listOf(
         navArgument("key") { type = NavType.StringType; defaultValue = "" },
         navArgument("title") { type = NavType.StringType; defaultValue = "" },
+        navArgument("section") { type = NavType.StringType; defaultValue = SettingsCategory.GRAPHICS.name },
       ),
     ) { entry ->
+      val gameKey = entry.arguments?.getString("key").orEmpty()
+      val section = entry.arguments?.getString("section")
       GameSettingsScreen(
-        gameKey = entry.arguments?.getString("key").orEmpty(),
+        gameKey = gameKey,
         title = entry.arguments?.getString("title").orEmpty(),
+        initialCategory = if (section == SettingsCategory.CONTROLS.name) SettingsCategory.CONTROLS
+          else SettingsCategory.GRAPHICS,
+        onMapGamePad = { nav.navigate(Routes.mapping(it, gameKey)) },
         onBack = { if (!nav.popBackStack()) onClose() },
         onOpenGlobal = {
           if (!nav.popBackStack(Routes.SETTINGS, inclusive = false)) nav.navigate(Routes.SETTINGS) { launchSingleTop = true }

@@ -21,6 +21,7 @@ class GameSettingsProvider : ContentProvider() {
     if (arg.isNullOrBlank()) return null
     val overrides = GameOverrides(app, arg)
     return when (method) {
+      GET_PAD_PROFILES -> Bundle().apply { putString(GET_PAD_PROFILES, overrides.padProfiles.encode()) }
       GET_TOUCH_PROFILE -> Bundle().apply {
         putString(PROFILE, overrides[GameSetting.TOUCH_PROFILE])
         putBoolean(RACING_GYRO, overrides.racingGyro)
@@ -61,6 +62,7 @@ class GameSettingsProvider : ContentProvider() {
   override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
 
   companion object {
+    private const val GET_PAD_PROFILES = "getPadProfiles"
     private const val SET_PICTURE = "setPicture"
     private const val GET_TOUCH_PROFILE = "getTouchProfile"
     private const val SET_TOUCH_PROFILE = "setTouchProfile"
@@ -77,6 +79,12 @@ class GameSettingsProvider : ContentProvider() {
     private const val GAMMA = "gamma"
     private const val SAVED = "saved"
     private const val REPLAY_DURATION = "replayDuration"
+
+    internal fun padProfiles(context: Context, game: String): GamePadProfiles? = runCatching {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      GamePadProfiles.parse(context.contentResolver.call(endpoint, GET_PAD_PROFILES, game, null)
+        ?.getString(GET_PAD_PROFILES))
+    }.onFailure { Log.w("hakuX-settings", "Could not read the game's controller mappings", it) }.getOrNull()
 
     internal fun replayDuration(context: Context): Int {
       val endpoint = Uri.parse("content://${context.packageName}.game-settings")

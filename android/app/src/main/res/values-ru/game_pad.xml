@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_pad_profiles">Профили геймпада для игры</string>
+  <string name="game_pad_profiles_desc">Настройте подключённый геймпад для этой игры. При выключенных профилях действуют общие настройки. Назначение игроков и горячие клавиши общие.</string>
+  <string name="game_pad_this_game">Настройки этой игры</string>
+  <string name="game_pad_global">Общая раскладка</string>
+  <string name="game_pad_reset">Вернуть общую раскладку</string>
+  <string name="game_pad_reset_desc">Удалить сохранённые профили геймпадов этой игры? Общие раскладки сохранятся.</string>
+  <string name="game_pad_reset_unit_desc">Использовать общую раскладку для этого геймпада.</string>
+</resources>

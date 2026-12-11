@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_pad_profiles">Perfiles de mando para este juego</string>
+  <string name="game_pad_profiles_desc">Configura un mando conectado para este juego. Si desactivas los perfiles, se usa la configuración global. La asignación de jugadores y los atajos son globales.</string>
+  <string name="game_pad_this_game">Configuración de este juego</string>
+  <string name="game_pad_global">Configuración global</string>
+  <string name="game_pad_reset">Volver a la configuración global</string>
+  <string name="game_pad_reset_desc">¿Eliminar los perfiles de mando de este juego? Se conserva la configuración global.</string>
+  <string name="game_pad_reset_unit_desc">Usar la configuración global para este mando.</string>
+</resources>

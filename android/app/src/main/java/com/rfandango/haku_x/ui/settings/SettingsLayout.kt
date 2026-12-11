@@ -74,10 +74,11 @@ fun SettingsLayout(
   onShowBasics: ((Boolean) -> Unit)? = null,
   basics: @Composable (ColumnScope.() -> Unit)? = null,
   onSearchNavigation: (() -> Unit)? = null,
+  initialCategory: SettingsCategory = categories.first(),
   searchValue: @Composable (Int) -> String? = { null },
   content: @Composable ColumnScope.(SettingsCategory) -> Unit,
 ) {
-  var selected by rememberSaveable { mutableStateOf(categories.first().name) }
+  var selected by rememberSaveable { mutableStateOf(initialCategory.name) }
   val category = categories.firstOrNull { it.name == selected } ?: categories.first()
   var searching by rememberSaveable { mutableStateOf(false) }
   var query by rememberSaveable { mutableStateOf("") }
