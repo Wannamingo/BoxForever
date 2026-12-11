@@ -42,8 +42,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 64
-    versionName = if (boxForeverBridge) "1.9.1" else "3.2.0"
+    versionCode = if (boxForeverBridge) 42 else 65
+    versionName = if (boxForeverBridge) "1.9.1" else "3.2.1"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())

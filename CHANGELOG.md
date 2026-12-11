@@ -1,5 +1,15 @@
 # Changelog
 
+## BoxForever 3.2.1
+
+Restores Psychonauts Buka intro movies and Jade Empire Focus Mode rendering.
+Fixes loading in Morrowind GOTY and True Crime: New York City. Reserves NV2A
+memory correctly with expanded Xbox RAM and defaults The Sands of Time to
+128 MiB. Adds per-game controller profiles, quick access to game settings,
+persistent cover art, proportional screen fill, and Vulkan diagnostics.
+
+[Release notes in Russian and English](releases/3.2.1.md)
+
 ## BoxForever 3.2.0
 
 Improves controller navigation and resume options in the library. Adds per-game

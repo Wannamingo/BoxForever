@@ -6,7 +6,7 @@
 
 BoxForever es un emulador de la Xbox original para Android. Requiere un dispositivo ARM64 con Android 9 o posterior.
 
-**[Descargar APK 3.2.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-3.2.0-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
+**[Descargar APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
 [Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/) · [Jugar por Internet](https://wannamingo.github.io/BoxForever/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
 
@@ -14,14 +14,14 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — apoyar en rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novedades de BoxForever 3.2.0
+## Novedades de BoxForever 3.2.1
 
-- Selección de tarjetas más visible, navegación con mando y modo de inicio que se recuerda para cada juego.
-- Sincronización automática de partidas con copias en caso de conflicto e importación directa desde discos e instantáneas de xemu.
-- Eliminación individual de capturas y clips. Los ajustes Slang pueden combinarse con el efecto VHS integrado.
-- Correcciones para Serious Sam, Conflict, Tomb Raider: Legend, Project Gotham Racing, Riddick y The Sands of Time.
+- Perfiles de mando por juego y acceso directo a sus ajustes. Las carátulas descargadas se conservan al borrar la caché.
+- Mejoras en el foco y las transiciones de la biblioteca. Nuevo modo para llenar la pantalla manteniendo las proporciones.
+- Se han restaurado las introducciones de Psychonauts Buka y los gráficos del modo Concentración de Jade Empire. Se ha corregido la carga de Morrowind GOTY y True Crime: New York City.
+- Prince of Persia: The Sands of Time usa 128 MiB por defecto. Se ha corregido la reserva de memoria de NV2A en el modo ampliado.
 
-[Notas completas de la versión (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0#english)
+[Notas completas de la versión (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1#english)
 
 ## De BoxForever 3.1.9
 
@@ -124,7 +124,7 @@ BoxForever es compatible con ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG 
 
 ## Compilación y código fuente
 
-El código de la versión 3.2.0 está en la etiqueta `boxforever-v3.2.0` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.0/android/README.md)
+El código de la versión 3.2.1 está en la etiqueta `boxforever-v3.2.1` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.1/android/README.md)
 
 ## Licencia y créditos
 
