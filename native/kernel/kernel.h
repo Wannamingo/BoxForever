@@ -200,6 +200,7 @@ struct NcKernel {
     uint8_t tsc_clock;                    /* enum NcTscClock, determined at boot */
     bool guest_tsc_seen;
     bool pace_reads;                      /* a title that depends on console drive timing */
+    bool limit_dvd_streaming;             /* a loader that overruns its completion queue */
     uint32_t xbe_size;                    /* SizeOfImage */
     uint32_t game_region;                 /* from the XBE certificate: 1 NA, 2 JP, 4 elsewhere */
     uint32_t kprocess;                    /* the one KPROCESS, every thread's ApcState.Process */

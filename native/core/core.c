@@ -217,10 +217,16 @@ bool nc_core_boot(NcCore *c, int disc_fd)
         c->kernel.tsc_clock = NC_TSC_SERIOUS_SAM;
     }
     /* The Sands of Time uses about 1 MiB more Xbox RAM in the first
-     * level when reads complete at host speed. */
-    c->kernel.pace_reads = c->xbe.info.title_id == 0x5553001du;
+     * level when reads complete at host speed. Morrowind's original and
+     * GOTY editions need console read timing during exterior cell loads. */
+    const uint32_t title_id = c->xbe.info.title_id;
+    c->kernel.pace_reads = title_id == 0x5553001du || title_id == 0x42530001u || title_id == 0x42530005u;
     if (c->kernel.pace_reads) {
-        nc_log("hakuX-native-io", "console read timing for %08x", c->xbe.info.title_id);
+        nc_log("hakuX-native-io", "console read timing for %08x", title_id);
+    }
+    c->kernel.limit_dvd_streaming = title_id == 0x41560045u;
+    if (c->kernel.limit_dvd_streaming) {
+        nc_log("hakuX-native-io", "DVD streaming limited to 6 MB/s and 100 reads/s for %08x", title_id);
     }
 
     NcCpuConfig cfg = {

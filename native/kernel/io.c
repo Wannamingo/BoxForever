@@ -718,6 +718,13 @@ static void complete(NcKernel *k, const uint32_t *a)
  * backing file is cached by the host. Game threads can run during the wait. */
 static uint64_t paced_read_ns(const NcKernel *k, const NcFile *nf, uint32_t len)
 {
+    if (nf->kind == F_DISC && k->limit_dvd_streaming) {
+        /* True Crime: New York City can overwrite undrained ReadFileEx
+         * completions if the drive delivers an entire burst at host speed. */
+        const uint64_t transfer_ns = (uint64_t)len * 1000000 / 6000;
+        const uint64_t minimum_ns = 10000000;
+        return transfer_ns > minimum_ns ? transfer_ns : minimum_ns;
+    }
     if (!k->pace_reads) {
         return 0;
     }
