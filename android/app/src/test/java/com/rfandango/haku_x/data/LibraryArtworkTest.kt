@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.data
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,5 +43,35 @@ class LibraryArtworkTest {
       assertEquals(expected, LibraryArtwork.catalogDirectory(LibraryArtwork.artworkTitleId(id)))
       assertFalse(LibraryArtwork.missingMarker(cache.root, id).name == id.toString(16) + ".missing")
     }
+  }
+
+  @Test fun movesDownloadedCoversOutOfCacheWithoutEvictingLargeLibraries() {
+    val storage = cache.newFolder("no_backup")
+    val old = cache.newFolder("cover-art-v1")
+    val covers = (1..200).associate { id -> (0x4d530000L + id).toString(16) + ".jpg" to "cover-$id" }
+    covers.forEach { (name, bytes) -> File(old, name).writeText(bytes) }
+    val missing = File(old, "4d5300ff.missing").apply { createNewFile() }
+    val partial = File(old, "download-example.tmp").apply { writeText("partial") }
+
+    val stored = LibraryArtwork.coverDirectory(storage, cache.root)
+    assertEquals(covers, stored.listFiles()!!.associate { it.name to it.readText() })
+    assertFalse(File(old, "4d530001.jpg").exists())
+    assertTrue(missing.isFile)
+    assertTrue(partial.isFile)
+
+    assertTrue(old.deleteRecursively())
+    assertEquals(covers, LibraryArtwork.coverDirectory(storage, cache.root).listFiles()!!
+      .associate { it.name to it.readText() })
+  }
+
+  @Test fun migrationKeepsTheCoverAlreadyInPermanentStorage() {
+    val storage = cache.newFolder("no_backup")
+    val stored = LibraryArtwork.coverDirectory(storage, cache.root)
+    val latest = File(stored, "4d530001.jpg").apply { writeText("latest") }
+    val old = cache.newFolder("cover-art-v1")
+    File(old, latest.name).writeText("older")
+
+    LibraryArtwork.coverDirectory(storage, cache.root)
+    assertEquals("latest", latest.readText())
   }
 }

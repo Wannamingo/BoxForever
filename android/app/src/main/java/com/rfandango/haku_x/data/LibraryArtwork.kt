@@ -18,10 +18,11 @@ import java.util.Locale
 /** xdb identifies original Xbox media by the publisher bytes and title number. */
 internal object LibraryArtwork {
   private const val CATALOG = "https://raw.githubusercontent.com/xemu-project/xdb/d83d221eb2eea51a6d1d8b60cccff70f1056e6a4/titles"
-  private const val CACHE_DIRECTORY = "cover-art-v1"
+  private const val COVER_DIRECTORY = "cover-art-v1"
   private const val MAX_DOWNLOAD = 4 * 1024 * 1024
   private const val THUMBNAIL_SIZE = 512
-  private const val CACHE_COUNT = 192
+  private const val MISSING_COUNT = 192
+  private val localCoverName = Regex("[0-9a-f]{8}\\.jpg")
   private val coverFiles = listOf("cover_front_thumbnail.jpg", "cover_front.jpg")
   private val cacheLocks = Array(16) { Mutex() }
   @OptIn(ExperimentalCoroutinesApi::class)
@@ -49,31 +50,50 @@ internal object LibraryArtwork {
     return File(directory, "${titleId.toString(16)}$suffix.missing")
   }
 
-  suspend fun retry(cacheRoot: File, titleId: Long): Boolean {
-    val bitmap = load(cacheRoot, titleId, force = true) ?: return false
+  private fun downloadedCovers(directory: File): List<File> =
+    directory.listFiles { file -> file.isFile && localCoverName.matches(file.name) }.orEmpty().toList()
+
+  /** Existing thumbnails stay available offline after an upgrade. */
+  @Synchronized internal fun coverDirectory(storageRoot: File, cacheRoot: File): File {
+    val legacy = File(cacheRoot, COVER_DIRECTORY)
+    val stored = File(storageRoot, COVER_DIRECTORY)
+    if (!stored.isDirectory && !stored.mkdirs() && !stored.isDirectory) return legacy
+    for (cover in downloadedCovers(legacy)) {
+      val target = File(stored, cover.name)
+      // These app directories share a volume. A rename keeps either copy readable.
+      if (!target.exists()) cover.renameTo(target)
+    }
+    return stored
+  }
+
+  suspend fun retry(context: Context, titleId: Long): Boolean {
+    val bitmap = load(context, titleId, force = true) ?: return false
     bitmap.recycle()
     return true
   }
 
-  suspend fun load(cacheRoot: File, titleId: Long): Bitmap? = load(cacheRoot, titleId, force = false)
+  suspend fun load(context: Context, titleId: Long): Bitmap? = load(context, titleId, force = false)
 
-  private suspend fun load(cacheRoot: File, titleId: Long, force: Boolean): Bitmap? {
+  private suspend fun load(context: Context, titleId: Long, force: Boolean): Bitmap? {
     val artworkId = artworkTitleId(titleId)
     val path = catalogDirectory(artworkId) ?: return null
     return withContext(worker) {
       cacheLocks[titleId.hashCode() and (cacheLocks.size - 1)].withLock {
         runCatching {
-          val directory = File(cacheRoot, CACHE_DIRECTORY).apply { mkdirs() }
+          val cache = File(context.cacheDir, COVER_DIRECTORY).apply { mkdirs() }
+          val directory = coverDirectory(context.noBackupFilesDir, context.cacheDir)
           val id = titleId.toString(16)
           val cached = File(directory, "$id.jpg")
-          if (!force && cached.isFile) {
-            BitmapFactory.decodeFile(cached.path)?.let {
-              cached.setLastModified(System.currentTimeMillis())
-              return@runCatching it
+          if (!force) {
+            val legacy = File(cache, cached.name)
+            for (file in listOf(cached, legacy).distinct()) {
+              if (!file.isFile) continue
+              val bitmap = BitmapFactory.decodeFile(file.path) ?: continue
+              return@runCatching bitmap
             }
           }
-          val oldMissing = File(directory, "$id.missing")
-          val missing = missingMarker(directory, titleId)
+          val oldMissing = File(cache, "$id.missing")
+          val missing = missingMarker(cache, titleId)
           if (force) missing.delete()
           if (missing.isFile && !force) return@runCatching null
           var notFound = 0
@@ -93,7 +113,6 @@ internal object LibraryArtwork {
               val bitmap = downloadThumbnail(connection, cached) ?: continue
               missing.delete()
               if (oldMissing != missing) oldMissing.delete()
-              trim(directory)
               return@runCatching bitmap
             } finally {
               connection.disconnect()
@@ -101,7 +120,7 @@ internal object LibraryArtwork {
           }
           if (notFound == coverFiles.size) {
             missing.createNewFile()
-            trim(directory)
+            trimMissing(cache)
           }
           null
         }.getOrNull()
@@ -111,16 +130,16 @@ internal object LibraryArtwork {
 
   /** Copies downloaded JPEGs into a fresh user-selected folder. Returns the number copied. */
   fun export(context: Context, tree: Uri, folderName: String): Int {
-    val covers = File(context.cacheDir, CACHE_DIRECTORY).listFiles { file ->
-      file.isFile && file.extension == "jpg"
-    }.orEmpty()
+    val directory = coverDirectory(context.noBackupFilesDir, context.cacheDir)
+    val legacy = File(context.cacheDir, COVER_DIRECTORY)
+    val covers = (downloadedCovers(legacy) + downloadedCovers(directory)).associateBy(File::getName).values
     if (covers.isEmpty()) return 0
     val root = requireNotNull(DocumentFile.fromTreeUri(context, tree))
     val target = checkNotNull(root.createDirectory(folderName))
     var copied = 0
     try {
       for (cover in covers.sortedBy(File::getName)) {
-        // The cache can evict a cover while the export is running.
+        // Android can remove an unmigrated cache entry while the export is running.
         val input = runCatching { cover.inputStream() }.getOrNull() ?: continue
         input.use {
           val document = checkNotNull(target.createFile("image/jpeg", cover.nameWithoutExtension))
@@ -181,8 +200,8 @@ internal object LibraryArtwork {
       (bitmap.height * THUMBNAIL_SIZE / edge).coerceAtLeast(1), true).also { bitmap.recycle() }
   }
 
-  @Synchronized private fun trim(directory: File) {
-    directory.listFiles { file -> file.extension == "jpg" || file.extension == "missing" }
-      ?.sortedByDescending(File::lastModified)?.drop(CACHE_COUNT)?.forEach { it.delete() }
+  @Synchronized private fun trimMissing(directory: File) {
+    directory.listFiles { file -> file.extension == "missing" }
+      ?.sortedByDescending(File::lastModified)?.drop(MISSING_COUNT)?.forEach { it.delete() }
   }
 }

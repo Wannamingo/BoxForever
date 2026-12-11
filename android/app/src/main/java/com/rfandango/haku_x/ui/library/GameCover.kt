@@ -36,14 +36,14 @@ internal data class CoverArtwork(val bitmap: ImageBitmap?, val custom: Boolean)
 /** Null while the current title's lookup is in progress. */
 @Composable
 internal fun rememberGameCover(game: Game, disc: DiscInfo?, preferences: LibraryPresentation, revision: Int): CoverArtwork? {
-  val cache = LocalContext.current.cacheDir
+  val context = LocalContext.current
   val titleId = disc?.titleId ?: 0L
   val cover by key(game.uri, disc?.version, titleId, revision) {
     produceState<CoverArtwork?>(null) {
       val custom = withContext(Dispatchers.IO) {
         preferences.customCover(game, disc)?.let { BitmapFactory.decodeFile(it.path) }
       }
-      val image = custom ?: LibraryArtwork.load(cache, titleId)
+      val image = custom ?: LibraryArtwork.load(context, titleId)
       value = CoverArtwork(image?.asImageBitmap(), custom != null)
     }
   }

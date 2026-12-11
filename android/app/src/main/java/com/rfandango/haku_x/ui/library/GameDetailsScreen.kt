@@ -269,7 +269,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
           scope.launch {
             changingCover = true
             try {
-              if (LibraryArtwork.retry(context.cacheDir, coverTitleId)) {
+              if (LibraryArtwork.retry(context, coverTitleId)) {
                 coverRevision++
               } else {
                 snackbar.showSnackbar(context.getString(R.string.ui_library_retry_cover_failed))
