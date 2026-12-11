@@ -647,7 +647,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     updateControllerVisibility()
     setupFpsOverlay()
     setupShaderBuildLine()
-    if (intent.getBooleanExtra(EXTRA_RELAUNCH, false) || intent.hasExtra(EXTRA_LOADSTATE)) {
+    if (!intent.getBooleanExtra(EXTRA_ANIMATED_LIBRARY_LAUNCH, false) &&
+      (intent.getBooleanExtra(EXTRA_RELAUNCH, false) || intent.hasExtra(EXTRA_LOADSTATE))) {
       showHeldFrame(intent.getStringExtra(EXTRA_LOADSTATE))
     }
     router = PadRouter(
@@ -2485,6 +2486,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** Boot into the savestate at this path (SaveStates' Load state). */
     const val EXTRA_BOOT_RAM = "boot_ram_mb"
     const val EXTRA_LOADSTATE = "loadstate"
+    internal const val EXTRA_ANIMATED_LIBRARY_LAUNCH = "animated_library_launch"
     internal const val EXTRA_REWIND_SESSION = "rewind_session"
     internal const val EXTRA_SESSION_TOUCH_PROFILE = "session_touch_profile"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */

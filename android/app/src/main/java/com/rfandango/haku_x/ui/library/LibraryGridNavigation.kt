@@ -2,6 +2,8 @@ package com.rfandango.haku_x.ui.library
 
 import android.net.Uri
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +25,12 @@ import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalFoundationApi::class)
+internal object LibraryCenteredFocus : BringIntoViewSpec {
+  override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+    offset - ((containerSize - size) / 2f).coerceAtLeast(0f)
+}
 
 internal class LibraryGridFocus {
   private val visible = mutableMapOf<Uri, FocusRequester>()
@@ -51,6 +59,7 @@ internal class LibraryGridFocus {
 @Composable
 internal fun rememberLibraryGridFocus(
   gamepad: LibraryGamepad, grid: LazyGridState, games: List<Game>, enabled: Boolean, recentOnly: Boolean,
+  focusScale: Float,
 ): LibraryGridFocus {
   val focus = remember(grid) { LibraryGridFocus() }
   val indices = remember(games) { games.mapIndexed { index, game -> game.uri to index }.toMap() }
@@ -115,9 +124,18 @@ internal fun rememberLibraryGridFocus(
           if (focus.jumpTo == null) {
             val layout = grid.layoutInfo
             val visible = layout.visibleItemsInfo
-            if (visible.none { games.getOrNull(it.index)?.uri == focus.current }) {
-              val middle = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-              val nearest = visible.minByOrNull { abs(it.offset.y + it.size.height / 2 - middle) }
+            val current = visible.firstOrNull { games.getOrNull(it.index)?.uri == focus.current }
+            val fullyVisible = current?.let {
+              val margin = (it.size.height * (focusScale - 1f)) / 2f
+              it.offset.y - margin >= layout.viewportStartOffset &&
+                it.offset.y + it.size.height + margin <= layout.viewportEndOffset
+            } ?: false
+            if (!fullyVisible) {
+              val middle = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
+              val column = current?.column ?: 0
+              val nearest = visible.minWithOrNull(compareBy(
+                { abs(it.offset.y + it.size.height / 2f - middle) }, { abs(it.column - column) },
+              ))
               if (games.getOrNull(nearest?.index ?: -1)?.uri?.let { focus.focus(it) } != true) {
                 focusManager.clearFocus(force = true)
               }

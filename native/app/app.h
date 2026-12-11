@@ -21,10 +21,10 @@ bool nc_present_frame(struct ANativeWindow *win);
 /* The picture's shape on screen: the frame's own, a fixed ratio, or the window's. */
 typedef enum NcAspect {
     NC_ASPECT_AUTO, NC_ASPECT_4_3, NC_ASPECT_3_2, NC_ASPECT_16_10,
-    NC_ASPECT_16_9, NC_ASPECT_21_9, NC_ASPECT_STRETCH, NC_ASPECT_20_9,
+    NC_ASPECT_16_9, NC_ASPECT_21_9, NC_ASPECT_STRETCH, NC_ASPECT_20_9, NC_ASPECT_FILL,
 } NcAspect;
 NcAspect nc_aspect_parse(const char *name);
-float nc_aspect_ratio(NcAspect mode); /* zero for automatic or stretched output */
+float nc_aspect_ratio(NcAspect mode); /* zero for modes without a fixed aspect */
 void nc_present_set_aspect(NcAspect mode);
 void nc_present_set_horplus(bool on);
 void nc_present_set_movie(int mode); /* 0 original,1 4:3,2 16:9,3 source aspect */

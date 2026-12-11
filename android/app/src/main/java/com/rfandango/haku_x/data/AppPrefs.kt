@@ -275,7 +275,7 @@ class AppPrefs(context: Context) {
 
   companion object {
     const val NAME = "x1box_prefs"
-    internal val ASPECTS = listOf("auto", "4:3", "3:2", "16:10", "16:9", "20:9", "21:9", "stretch")
+    internal val ASPECTS = listOf("auto", "4:3", "3:2", "16:10", "16:9", "20:9", "21:9", "fill", "stretch")
     private const val KEY_GAMES_FOLDER = "gamesFolderUri"
     private const val KEY_GAMES_FOLDERS = "gamesFolders"
     private const val KEY_SETUP_COMPLETE = "setup_complete"

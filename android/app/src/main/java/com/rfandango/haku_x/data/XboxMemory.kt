@@ -11,6 +11,12 @@ internal object XboxMemory {
 
   fun parse(value: String?): Int? = value?.toIntOrNull()?.takeIf { it in values }
 
+  fun configured(gameKey: String?, storedValue: String?): Int = parse(storedValue) ?: when {
+    // The Sands of Time can exhaust 64 MiB while streaming between rooms.
+    gameKey?.substringBefore('.').equals("5553001D", ignoreCase = true) -> 128
+    else -> RETAIL
+  }
+
   /** Read only the HXS1 container metadata. Native loading still validates the entire state. */
   fun savedRamMb(state: File, expectedTitle: Long? = null): Int? = runCatching {
     // state.c: 12-byte prefix, title id, XBE path/SHA-1, disc length and disc hash.

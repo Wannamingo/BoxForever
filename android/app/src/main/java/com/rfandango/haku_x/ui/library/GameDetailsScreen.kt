@@ -179,7 +179,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   SubScreen(title = stringResource(R.string.game_details_title), subtitle = game.title, onBack = onBack, snackbar = snackbar) { padding ->
     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
       Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        GameCover(icon, cover, Modifier.width(96.dp).height(144.dp))
+        GameCover(icon, cover, Modifier.width(96.dp).height(144.dp), launchUri = game.uri)
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
           Text(game.title, style = MaterialTheme.typography.titleLarge)
           if (id != null) Text("$id · v${disc?.version}", style = MaterialTheme.typography.bodyMedium)

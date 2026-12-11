@@ -24,7 +24,7 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.settings_fullscreen, SettingsCategory.APP, "immersive system bars полноэкранный системные панели"),
   SettingsEntry(R.string.settings_fps_limit, SettingsCategory.GRAPHICS, "fps 30 60 90 120 limit фпс кадры ограничение"),
   SettingsEntry(R.string.settings_uncap, SettingsCategory.GRAPHICS, "uncapped vsync frame rate вертикальная синхронизация"),
-  SettingsEntry(R.string.settings_aspect, SettingsCategory.DISPLAY, "4:3 3:2 16:10 16:9 20:9 21:9 stretch aspect ratio экран пропорции растянуть"),
+  SettingsEntry(R.string.settings_aspect, SettingsCategory.DISPLAY, "4:3 3:2 16:10 16:9 20:9 21:9 fill crop stretch aspect ratio экран пропорции растянуть заполнить обрезка"),
   SettingsEntry(R.string.settings_horplus, SettingsCategory.DISPLAY, "hor+ widescreen fov широкий экран поле зрения"),
   SettingsEntry(R.string.settings_show_fps, SettingsCategory.DISPLAY, "hud fps temperature cpu gpu battery температура батарея"),
   SettingsEntry(R.string.hdd_title, SettingsCategory.SAVES, "hdd saves data backup диск сохранения данные копия"),

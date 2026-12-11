@@ -72,7 +72,7 @@ internal fun LibraryDetailsView(
   haptics: Boolean,
   gamepad: LibraryGamepad,
   navigationEnabled: Boolean,
-  feedback: LibraryCardFeedback,
+  highlightFocus: Boolean,
 ) {
   var selection by rememberSaveable { mutableStateOf<String?>(null) }
   val feed = games
@@ -189,7 +189,7 @@ internal fun LibraryDetailsView(
                 translationX = size.width * (.095f - .18f * depth * depth)
                 alpha = 1f - .69f * depth
               }.padding(horizontal = maxWidth * .18f)
-                .libraryCardFeedback(game, feedback, active && focused, 1.035f)
+                .libraryCardFeedback(highlightFocus, active && focused, 1.035f)
                 .focusProperties { canFocus = false }
                 .semantics { this.selected = active }
                 .combinedClickable(
@@ -227,8 +227,8 @@ internal fun LibraryDetailsView(
           horizontalAlignment = Alignment.CenterHorizontally) {
           GameCover(selected, disc, icons[selected.uri], presentation, coverRevision,
             Modifier.width(artworkWidth).aspectRatio(2f / 3f)
-              .libraryCardFeedback(selected, feedback, focused, 1.035f).clip(coverShape)
-              .then(if (focused) Modifier.border(3.dp, colors.primary, coverShape) else Modifier)
+              .libraryCardFeedback(highlightFocus, focused, 1.035f).clip(coverShape)
+              .then(if (focused && highlightFocus) Modifier.border(3.dp, colors.primary, coverShape) else Modifier)
               .onFocusChanged { focused = it.isFocused }
               .onPreviewKeyEvent(::handleGameActionKey)
               .semantics { contentDescription = selected.title }

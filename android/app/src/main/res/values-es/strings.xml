@@ -35,6 +35,7 @@
   <string name="game_settings_reset">Reiniciar</string>
   <string name="game_settings_global">Configuración de la aplicación: %1$s</string>
   <string name="game_settings_use_global">Usar la configuración de la aplicación (%1$s)</string>
+  <string name="game_memory_auto">Automático (%1$s)</string>
   <string name="game_settings_this_game">%1$s, para este juego</string>
   <string name="game_settings_on">Activar</string>
   <string name="game_settings_off">Desactivado</string>
@@ -159,6 +160,7 @@
   <string name="settings_aspect_auto">Automática (la del juego; 16:9 si la consola está en modo panorámico)</string>
   <string name="settings_aspect_4_3">4:3</string>
   <string name="settings_aspect_16_9">16:9 (juegos de pantalla ancha)</string>
+  <string name="settings_aspect_fill">Llenar la pantalla manteniendo las proporciones</string>
   <string name="settings_aspect_stretch">Estirar para llenar la pantalla</string>
   <string name="settings_fxaa">FXAA antialias</string>
   <string name="settings_fxaa_desc">Suaviza los bordes dentados de cada marco. Más útil a escalas de baja resolución: una escala por encima de la pantalla ya los suaviza.</string>

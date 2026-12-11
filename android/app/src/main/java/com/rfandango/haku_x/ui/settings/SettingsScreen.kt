@@ -947,6 +947,7 @@ internal fun aspectLabel(value: String) = when (value) {
   "16:9" -> R.string.settings_aspect_16_9
   "20:9" -> R.string.settings_aspect_20_9
   "21:9" -> R.string.settings_aspect_21_9
+  "fill" -> R.string.settings_aspect_fill
   "stretch" -> R.string.settings_aspect_stretch
   else -> R.string.settings_aspect_auto
 }

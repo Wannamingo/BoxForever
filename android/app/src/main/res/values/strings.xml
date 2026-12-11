@@ -99,6 +99,7 @@
   <string name="game_settings_reset">Reset</string>
   <string name="game_settings_global">App setting: %1$s</string>
   <string name="game_settings_use_global">Use the app setting (%1$s)</string>
+  <string name="game_memory_auto">Auto (%1$s)</string>
   <string name="game_settings_this_game">%1$s, for this game</string>
   <string name="game_settings_on">On</string>
   <string name="game_settings_off">Off</string>
@@ -237,6 +238,7 @@
   <string name="settings_aspect_16_9">16:9 (widescreen games)</string>
   <string name="settings_aspect_20_9" translatable="false">20:9</string>
   <string name="settings_aspect_21_9" translatable="false">21:9</string>
+  <string name="settings_aspect_fill">Fill screen while keeping proportions</string>
   <string name="settings_aspect_stretch">Stretch to the screen</string>
   <string name="settings_fxaa">FXAA anti-aliasing</string>
   <string name="settings_fxaa_desc">Smooths jagged edges of each frame. Most useful at low resolution scales: a scale above the screen\'s already smooths them.</string>

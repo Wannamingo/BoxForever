@@ -928,10 +928,11 @@ EXPORT int SDL_main(int argc, char *argv[])
     }
     if (opt.horplus) {
         const float original = nc_aspect_ratio(NC_ASPECT_4_3);
-        if (nc_aspect_ratio(aspect) <= original) {
+        if (aspect != NC_ASPECT_FILL && nc_aspect_ratio(aspect) <= original) {
             aspect = NC_ASPECT_16_9;
         }
-        opt.horplus_scale = original / nc_aspect_ratio(aspect);
+        const NcAspect projection_aspect = aspect == NC_ASPECT_FILL ? NC_ASPECT_16_9 : aspect;
+        opt.horplus_scale = original / nc_aspect_ratio(projection_aspect);
     }
     nc_present_set_aspect(aspect);
     nc_present_set_horplus(opt.horplus);

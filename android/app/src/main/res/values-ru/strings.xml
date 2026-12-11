@@ -35,6 +35,7 @@
   <string name="game_settings_reset">Сбросить</string>
   <string name="game_settings_global">Общая настройка: %1$s</string>
   <string name="game_settings_use_global">Использовать общую настройку (%1$s)</string>
+  <string name="game_memory_auto">Авто (%1$s)</string>
   <string name="game_settings_this_game">%1$s — для этой игры</string>
   <string name="game_settings_on">Включено</string>
   <string name="game_settings_off">Выключено</string>
@@ -159,6 +160,7 @@
   <string name="settings_aspect_auto">Авто (как в игре; 16:9 при широкоформатном режиме Xbox)</string>
   <string name="settings_aspect_4_3">4:3</string>
   <string name="settings_aspect_16_9">16:9 (широкоформатные игры)</string>
+  <string name="settings_aspect_fill">Заполнить экран с сохранением пропорций</string>
   <string name="settings_aspect_stretch">Растянуть на весь экран</string>
   <string name="settings_fxaa">Сглаживание FXAA</string>
   <string name="settings_fxaa_desc">Сглаживает ступенчатые края в каждом кадре. Полезнее при низком разрешении; разрешение выше экрана уже уменьшает ступенчатость.</string>

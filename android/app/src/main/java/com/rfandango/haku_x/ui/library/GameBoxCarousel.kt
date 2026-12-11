@@ -55,6 +55,8 @@ import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+private const val FRONT_FOCUS_SCALE = 1.025f
+
 @Composable
 internal fun GameBoxCarousel(
   feed: List<Game>,
@@ -73,7 +75,7 @@ internal fun GameBoxCarousel(
   haptics: Boolean,
   gamepad: LibraryGamepad,
   navigationEnabled: Boolean,
-  feedback: LibraryCardFeedback,
+  highlightFocus: Boolean,
 ) {
   var pageAnchor by key(query, recentOnly) { rememberSaveable { mutableIntStateOf(0) } }
   val returnIndex = feed.indexOfFirst { it.uri.toString() == returningGame }
@@ -170,7 +172,7 @@ internal fun GameBoxCarousel(
       val item = feed[Math.floorMod(pageAnchor + step, feed.size)]
       CarouselCase(item, info[item.uri], icons[item.uri], presentation, coverRevision, depth == 0, focused,
         caseModifier, onClick = { if (depth == 0) launchGame(item) else moveBy(step) },
-        onDetails = { openGame(item, info[item.uri]) }, haptics = haptics, feedback = feedback)
+        onDetails = { openGame(item, info[item.uri]) }, haptics = haptics, highlightFocus = highlightFocus)
     }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,17 +201,18 @@ private fun CarouselPosition(offline: Boolean, page: Int, total: Int) {
 private fun CarouselCase(
   game: Game, disc: DiscInfo?, icon: ImageBitmap?, presentation: LibraryPresentation, revision: Int,
   selected: Boolean, focused: Boolean, modifier: Modifier, onClick: () -> Unit, onDetails: () -> Unit,
-  haptics: Boolean, feedback: LibraryCardFeedback,
+  haptics: Boolean, highlightFocus: Boolean,
 ) {
-  val highlight = if (selected) Modifier.border(if (focused) 3.dp else 1.dp, MaterialTheme.colorScheme.primary,
+  val highlight = if (selected && highlightFocus) Modifier.border(if (focused) 3.dp else 1.dp, MaterialTheme.colorScheme.primary,
     RoundedCornerShape(5.dp)) else Modifier
   GameCover(game, disc, icon, presentation, revision,
-    modifier.libraryCardFeedback(game, feedback, selected && focused, 1.025f)
+    modifier.libraryCardFeedback(highlightFocus, selected && focused, FRONT_FOCUS_SCALE)
       .then(highlight).focusProperties { canFocus = false }
       .semantics {
         contentDescription = game.title
         this.selected = selected
-      }.combinedClickable(onClick = onClick, onLongClick = onDetails, hapticFeedbackEnabled = haptics))
+      }.combinedClickable(onClick = onClick, onLongClick = onDetails, hapticFeedbackEnabled = haptics),
+    launchSource = selected)
 }
 
 private data class ShelfCase(val depth: Int, val left: Dp, val width: Dp)
@@ -298,7 +301,7 @@ private fun CarouselShelf(
 private fun shelfLayout(gameCount: Int, perspective: Boolean, coverSize: Int, width: Dp, height: Dp): List<ShelfCase> {
   val inset = if (perspective) width * .067f else 0.dp
   val available = width - inset
-  val frontLimit = minOf((height - 8.dp).coerceAtLeast(0.dp) * (2f / 3f), available)
+  val frontLimit = minOf((height - 8.dp).coerceAtLeast(0.dp) * (2f / 3f), available) / FRONT_FOCUS_SCALE
   // Fit the number of cases to the width of a full-height cover. Perspective
   // cases taper towards one side, whereas the centered shelf needs whole pairs.
   val coverWidths = available / frontLimit.coerceAtLeast(1.dp)

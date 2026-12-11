@@ -230,7 +230,7 @@ class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
   val upscaleFilter get() = text(GameSetting.UPSCALE, app.upscaleFilter)
   fun picture(control: PictureControl): Int = control.sanitize(
     game?.get(control.setting)?.toIntOrNull() ?: app.picture(control))
-  val ramMb get() = XboxMemory.parse(game?.get(GameSetting.RAM_MB)) ?: XboxMemory.RETAIL
+  val ramMb get() = XboxMemory.configured(game?.game, game?.get(GameSetting.RAM_MB))
   val touchLightGun get() = bool(GameSetting.TOUCH_LIGHT_GUN, false)
   val touchControlProfile get() = TouchControlProfile.forGame(game?.game.orEmpty(), game?.get(GameSetting.TOUCH_PROFILE))
   val racingGyro get() = game?.racingGyro == true

@@ -8,6 +8,7 @@
  * (nc_present_set_fxaa, nc_present_set_upscale).
  */
 #include "native/app/app.h"
+#include "native/app/present_layout.h"
 #include "native/app/present_pace.h"
 #include "native/dev/dev.h"
 #include "hw/xbox/hle/vk/display.h"
@@ -38,6 +39,7 @@ static const struct {
     [NC_ASPECT_20_9] = { "20:9", 20.0f / 9.0f },
     [NC_ASPECT_21_9] = { "21:9", 21.0f / 9.0f },
     [NC_ASPECT_STRETCH] = { "stretch", 0 },
+    [NC_ASPECT_FILL] = { "fill", 0 },
 };
 
 NcAspect nc_aspect_parse(const char *name)
@@ -262,7 +264,7 @@ static void debug_poll(void)
     g_dbg.average = !strstr(v, "noaverage");
 }
 
-/* The frame's half size in the window (clip space), fitted to the chosen ratio. */
+/* The frame's half size in the window (clip space), before manual zoom and shift. */
 static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, bool expanded, float *sx, float *sy)
 {
     const float wa = (float)ww / (float)wh;
@@ -274,44 +276,35 @@ static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, bool expan
         fa = wa;
         break;
     case NC_ASPECT_AUTO:
-        fa = (float)fw / (float)fh;
-        /* A standard-definition frame (640x480, 720x480: under 16:10) from a
-         * console set to widescreen is anamorphic 16:9. */
-        if (g_widescreen && sd) {
-            fa = nc_aspect_ratio(NC_ASPECT_16_9);
-        }
+    case NC_ASPECT_FILL:
+        /* Fill uses the same source proportions as Auto, with the default
+         * 16:9 projection when Hor+ has expanded the current frame. */
+        fa = nc_present_source_aspect(fw, fh, g_widescreen,
+                                     aspect == NC_ASPECT_FILL && g_horplus && expanded);
         break;
     default:
         break;
     }
     if(g_movie_w&&g_movie_h)fa=(float)g_movie_w/g_movie_h;
     fa *= (100.0f - g_framing[0] - g_framing[1]) / (100.0f - g_framing[2] - g_framing[3]);
-    *sx = *sy = 1.0f;
-    if (wa > fa) {
-        *sx = fa / wa;
-    } else {
-        *sy = wa / fa;
-    }
     /* Some 20:9 panels round the pixel dimensions. Remove their small bars
      * with a uniform scale so the game keeps its projected proportions. */
-    const bool fill = g_horplus && aspect == NC_ASPECT_20_9 && !g_movie_w &&
-                      wa >= fa * 0.99f && wa <= fa * 1.01f;
-    if (fill) {
-        const float scale = wa > fa ? wa / fa : fa / wa;
-        *sx *= scale;
-        *sy *= scale;
-    }
+    const bool horplus_fill = g_horplus && aspect == NC_ASPECT_20_9 && !g_movie_w &&
+                              wa >= fa * 0.99f && wa <= fa * 1.01f;
+    nc_present_size(wa, fa, g_aspect == NC_ASPECT_FILL || horplus_fill, sx, sy);
     /* One line when the source/window/setting changes: verifies the actual
      * rectangle handed to the Vulkan presenter, without a per-frame trace. */
     static uint64_t last_frame, last_window;
     static int last_mode = -1;
     const uint64_t frame = (uint64_t)fw << 32 | fh, window = (uint64_t)ww << 32 | wh;
-    const int mode = aspect * 2 + g_widescreen + (g_movie_w ? (g_movie_w*4096+g_movie_h)*16:0);
+    const int mode = g_aspect * 4 + g_widescreen * 2 + expanded +
+                     (g_movie_w ? (g_movie_w*4096+g_movie_h)*64 : 0);
     if (frame != last_frame || window != last_window || mode != last_mode) {
         const uint32_t qw = (uint32_t)(ww * *sx + 0.5f), qh = (uint32_t)(wh * *sy + 0.5f);
         const uint32_t vw = qw < ww ? qw : ww, vh = qh < wh ? qh : wh;
         nc_log("hakuX-app", "present layout: aspect=%s frame=%ux%u window=%ux%u viewport=%ux%u offset=%u,%u",
-               aspect_modes[aspect].name, fw, fh, ww, wh, vw, vh, (ww - vw) / 2, (wh - vh) / 2);
+               aspect_modes[g_aspect == NC_ASPECT_FILL ? NC_ASPECT_FILL : aspect].name,
+               fw, fh, ww, wh, vw, vh, (ww - vw) / 2, (wh - vh) / 2);
         if (qw != vw || qh != vh) {
             nc_log("hakuX-app", "present layout: uniform fill quad=%ux%u", qw, qh);
         }

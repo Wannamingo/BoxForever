@@ -7,20 +7,26 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -46,7 +52,11 @@ import com.rfandango.haku_x.data.LibraryLaunchMode
 import com.rfandango.haku_x.data.LibraryPresentation
 import com.rfandango.haku_x.data.XboxDisc
 import com.rfandango.haku_x.ui.library.GameLaunchDialog
+import com.rfandango.haku_x.ui.library.LibraryLaunchOverlay
+import com.rfandango.haku_x.ui.library.LibraryLaunchTransition
+import com.rfandango.haku_x.ui.library.LocalLibraryLaunchTransition
 import com.rfandango.haku_x.data.GameOverrides
+import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.XboxMemory
 import com.rfandango.haku_x.data.PreviousVersion
 import com.rfandango.haku_x.data.SaveStateStore
@@ -81,7 +91,7 @@ class LauncherActivity : ComponentActivity() {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
   private data class Launch(val uri: Uri, val path: String?, val title: String?, val external: Boolean,
-    val state: String? = null, val ramMb: Int? = null, val expectedGameKey: String? = null)
+    val state: String? = null, val ramMb: Int? = null, val expectedGameKey: String? = null, val thumbnail: File? = null)
   private data class MemoryMismatch(val game: Game, val store: SaveStateStore, val slot: Int,
     val current: Int, val required: Int)
   private data class ShortcutLaunch(val game: Game, val disc: DiscInfo, val mode: LibraryLaunchMode)
@@ -93,6 +103,7 @@ class LauncherActivity : ComponentActivity() {
   private var preparationError by mutableStateOf<String?>(null)
   private var pending: Launch? = null
   private var preparationJob: Job? = null
+  private val libraryLaunch = LibraryLaunchTransition()
   private var appFullscreen by mutableStateOf(false)
   private val fullscreenListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
     if (key == null || key == AppPrefs.KEY_FULLSCREEN) applyFullscreen()
@@ -104,7 +115,9 @@ class LauncherActivity : ComponentActivity() {
     choices = null
     preparationError = null
     preparing = GameSources.Progress()
+    val animation = if (request.external) null else libraryLaunch.begin(request.uri)
     preparationJob = lifecycleScope.launch {
+      var opened = false
       try {
         val result = withContext(Dispatchers.IO) {
           val running = currentCoroutineContext()
@@ -114,7 +127,7 @@ class LauncherActivity : ComponentActivity() {
             val now = SystemClock.elapsedRealtime()
             if (now - last >= 100) {
               last = now
-              main.post { if (running.isActive) preparing = update }
+              main.post { if (running.isActive && preparing != null) preparing = update }
             }
           }, { !running.isActive })
         }
@@ -128,8 +141,15 @@ class LauncherActivity : ComponentActivity() {
             } else if (network != null && request.expectedGameKey != null && network.key != request.expectedGameKey) {
               preparationError = getString(R.string.network_disc_changed)
             } else {
-              startCore(request.uri, request.path, request.title, request.external, request.state,
-                request.ramMb, result.networkDisc)
+              if (request.state != null) {
+                val held = RelaunchActivity.heldFrame(this@LauncherActivity)
+                if (animation == null && request.thumbnail != null) {
+                  runCatching { request.thumbnail.copyTo(held, overwrite = true) }.onFailure { held.delete() }
+                } else held.delete()
+              }
+              animation?.finish()
+              opened = startCore(request.uri, request.path, request.title, request.external, request.state,
+                request.ramMb, result.networkDisc, animatedLaunch = animation != null)
             }
           }
         }
@@ -141,6 +161,8 @@ class LauncherActivity : ComponentActivity() {
         if (currentCoroutineContext().isActive) {
           preparationError = e.message ?: e.toString()
         }
+      } finally {
+        if (!opened) libraryLaunch.clear(animation)
       }
     }
   }
@@ -189,87 +211,103 @@ class LauncherActivity : ComponentActivity() {
         }
       }
       HakuXTheme(dark, appFullscreen) {
-        HakuXApp(
-          initialSettingsGameKey = intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY),
-          initialSettingsGameTitle = intent.getStringExtra(EXTRA_SETTINGS_GAME_TITLE),
-          initialSettingsGameSection = intent.getStringExtra(EXTRA_SETTINGS_GAME_SECTION),
-          onClose = { finish() },
-          needsMigration = needsMigration && !settingsFromGame,
-          needsSetup = !folderReady && !settingsFromGame,
-          onLaunchGame = { game: Game ->
-            startNewGame(game)
-          },
-          onLaunchState = { game: Game, store: SaveStateStore, slot: Int ->
-            chooseSavedGame(game, store, slot)
-          },
-          onLaunchDashboard = {
-            Log.i(TAG, "launch: the dashboard")
-            /* not remembered as the last game: no disc */
-            startActivity(Intent(this, NativeCoreActivity::class.java)
-              .putExtra(NativeCoreActivity.EXTRA_DVD_URI, Dashboard.URI))
-            finish()
-          },
-          onLaunchSetup = { uri: Uri ->
-            Log.i(TAG, "launch: $uri (Insignia's setup)")
-            /* not a library game: not remembered as the last one */
-            startActivity(Intent(this, NativeCoreActivity::class.java)
-              .putExtra(NativeCoreActivity.EXTRA_DVD_URI, uri.toString()))
-            finish()
-          },
-          openInsignia = openInsignia,
-          announceRelease = !openInsignia && intent.action != GameShortcuts.ACTION &&
-            intent.data == null && !intent.hasExtra("rom_path") &&
-            intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank(),
-        )
-        shortcutLaunch?.let { (game, disc, mode) ->
-          GameLaunchDialog(game, disc, ::startNewGame, ::chooseSavedGame, onDismiss = { shortcutLaunch = null },
-            autoResume = mode == LibraryLaunchMode.RESUME)
+        val isPreparing = preparing != null
+        var showProgress by remember { mutableStateOf(false) }
+        LaunchedEffect(isPreparing) {
+          showProgress = false
+          if (isPreparing) {
+            delay(700)
+            showProgress = true
+          }
         }
-        memoryMismatch?.let { mismatch ->
-          AlertDialog(
-            onDismissRequest = { memoryMismatch = null },
-            title = { Text(getString(R.string.state_memory_title)) },
-            text = { Text(getString(R.string.state_memory_message, mismatch.required, mismatch.current)) },
-            confirmButton = { TextButton(onClick = {
-              memoryMismatch = null
-              startSavedGame(mismatch.game, mismatch.store, mismatch.slot, mismatch.required)
-            }) { Text(getString(R.string.state_load_with_memory, mismatch.required)) } },
-            dismissButton = { TextButton(onClick = { memoryMismatch = null }) { Text(getString(android.R.string.cancel)) } },
-          )
-        }
-        preparing?.let {
-          AlertDialog(
-            onDismissRequest = { preparationJob?.cancel() },
-            title = { Text(getString(R.string.game_prepare_title)) },
-            text = {
-              Column {
-                Text(getString(R.string.game_prepare_index))
-                Spacer(Modifier.height(16.dp))
-                CircularProgressIndicator()
-              }
-            },
-            confirmButton = { TextButton(onClick = { preparationJob?.cancel() }) { Text(getString(android.R.string.cancel)) } },
-          )
-        }
-        choices?.let { list ->
-          AlertDialog(
-            onDismissRequest = { choices = null },
-            title = { Text(getString(R.string.game_prepare_choose)) },
-            text = {
-              Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                for (choice in list) TextButton(onClick = { pending?.let { prepareLaunch(it, choice.key) } }) { Text(choice.label) }
-              }
-            },
-            confirmButton = { TextButton(onClick = { choices = null }) { Text(getString(android.R.string.cancel)) } },
-          )
-        }
-        preparationError?.let { message ->
-          AlertDialog(
-            onDismissRequest = { preparationError = null },
-            title = { Text(getString(R.string.game_prepare_failed)) },
-            text = { Text(message) },
-            confirmButton = { TextButton(onClick = { preparationError = null }) { Text(getString(android.R.string.ok)) } },
-          )
+        CompositionLocalProvider(LocalLibraryLaunchTransition provides libraryLaunch) {
+          Box(Modifier.fillMaxSize()) {
+            HakuXApp(
+              initialSettingsGameKey = intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY),
+              initialSettingsGameTitle = intent.getStringExtra(EXTRA_SETTINGS_GAME_TITLE),
+              initialSettingsGameSection = intent.getStringExtra(EXTRA_SETTINGS_GAME_SECTION),
+              onClose = { finish() },
+              needsMigration = needsMigration && !settingsFromGame,
+              needsSetup = !folderReady && !settingsFromGame,
+              onLaunchGame = { game: Game ->
+                startNewGame(game)
+              },
+              onLaunchState = { game: Game, store: SaveStateStore, slot: Int ->
+                chooseSavedGame(game, store, slot)
+              },
+              onLaunchDashboard = {
+                Log.i(TAG, "launch: the dashboard")
+                /* not remembered as the last game: no disc */
+                startActivity(Intent(this@LauncherActivity, NativeCoreActivity::class.java)
+                  .putExtra(NativeCoreActivity.EXTRA_DVD_URI, Dashboard.URI))
+                finish()
+              },
+              onLaunchSetup = { uri: Uri ->
+                Log.i(TAG, "launch: $uri (Insignia's setup)")
+                /* not a library game: not remembered as the last one */
+                startActivity(Intent(this@LauncherActivity, NativeCoreActivity::class.java)
+                  .putExtra(NativeCoreActivity.EXTRA_DVD_URI, uri.toString()))
+                finish()
+              },
+              openInsignia = openInsignia,
+              announceRelease = !openInsignia && intent.action != GameShortcuts.ACTION &&
+                intent.data == null && !intent.hasExtra("rom_path") &&
+                intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank(),
+            )
+            shortcutLaunch?.let { (game, disc, mode) ->
+              GameLaunchDialog(game, disc, ::startNewGame, ::chooseSavedGame, onDismiss = { shortcutLaunch = null },
+                autoResume = mode == LibraryLaunchMode.RESUME)
+            }
+            memoryMismatch?.let { mismatch ->
+              AlertDialog(
+                onDismissRequest = { memoryMismatch = null },
+                title = { Text(getString(R.string.state_memory_title)) },
+                text = { Text(getString(R.string.state_memory_message, mismatch.required, mismatch.current)) },
+                confirmButton = { TextButton(onClick = {
+                  memoryMismatch = null
+                  startSavedGame(mismatch.game, mismatch.store, mismatch.slot, mismatch.required)
+                }) { Text(getString(R.string.state_load_with_memory, mismatch.required)) } },
+                dismissButton = { TextButton(onClick = { memoryMismatch = null }) { Text(getString(android.R.string.cancel)) } },
+              )
+            }
+            if (isPreparing && showProgress && libraryLaunch.active == null) {
+              AlertDialog(
+                onDismissRequest = { preparationJob?.cancel() },
+                title = { Text(getString(R.string.game_prepare_title)) },
+                text = {
+                  Column {
+                    Text(getString(R.string.game_prepare_index))
+                    Spacer(Modifier.height(16.dp))
+                    CircularProgressIndicator()
+                  }
+                },
+                confirmButton = { TextButton(onClick = { preparationJob?.cancel() }) { Text(getString(android.R.string.cancel)) } },
+              )
+            }
+            choices?.let { list ->
+              AlertDialog(
+                onDismissRequest = { choices = null },
+                title = { Text(getString(R.string.game_prepare_choose)) },
+                text = {
+                  Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    for (choice in list) TextButton(onClick = { pending?.let { prepareLaunch(it, choice.key) } }) { Text(choice.label) }
+                  }
+                },
+                confirmButton = { TextButton(onClick = { choices = null }) { Text(getString(android.R.string.cancel)) } },
+              )
+            }
+            preparationError?.let { message ->
+              AlertDialog(
+                onDismissRequest = { preparationError = null },
+                title = { Text(getString(R.string.game_prepare_failed)) },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = { preparationError = null }) { Text(getString(android.R.string.ok)) } },
+              )
+            }
+            libraryLaunch.active?.let { animation ->
+              LibraryLaunchOverlay(animation, isPreparing && showProgress) { preparationJob?.cancel() }
+            }
+          }
         }
       }
     }
@@ -314,8 +352,7 @@ class LauncherActivity : ComponentActivity() {
   }
 
   private fun chooseSavedGame(game: Game, store: SaveStateStore, slot: Int) {
-    val configured = XboxMemory.parse(GameOverrides(this, store.gameKey)[com.rfandango.haku_x.data.GameSetting.RAM_MB])
-      ?: XboxMemory.RETAIL
+    val configured = XboxMemory.configured(store.gameKey, GameOverrides(this, store.gameKey)[GameSetting.RAM_MB])
     val required = XboxMemory.savedRamMb(store.state(slot))
     if (required != null && required != configured) memoryMismatch = MemoryMismatch(game, store, slot, configured, required)
     else startSavedGame(game, store, slot, configured)
@@ -329,10 +366,8 @@ class LauncherActivity : ComponentActivity() {
     }
     Log.i(TAG, "launch: path=${game.relativePath} into savestate slot $slot at $memory MiB")
     Storage.persistPermission(this, game.uri)
-    val held = RelaunchActivity.heldFrame(this)
-    runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
     prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, state.absolutePath, memory,
-      store.gameKey))
+      store.gameKey, store.thumb(slot)))
   }
 
   /** The core runs in its own process; this one is done until the next launch. */
@@ -344,24 +379,30 @@ class LauncherActivity : ComponentActivity() {
     state: String? = null,
     memory: Int? = null,
     networkDisc: String? = null,
-  ) {
+    animatedLaunch: Boolean = false,
+  ): Boolean {
     if (com.rfandango.haku_x.data.LegacyMigration.pending(this)) {
       android.widget.Toast.makeText(this, R.string.migration_recovery_before_game, android.widget.Toast.LENGTH_LONG).show()
-      return
+      return false
     }
     AppPrefs(this).rememberLaunch(uri, relativePath, title)
     LibraryPresentation(this).record(uri.toString())
-    startActivity(Intent(this, NativeCoreActivity::class.java).apply {
+    val core = Intent(this, NativeCoreActivity::class.java).apply {
       putExtra(NativeCoreActivity.EXTRA_DVD_URI, uri.toString())
       putExtra(EXTRA_LAUNCHED_EXTERNALLY, launchedExternally)
       networkDisc?.let { putExtra(NativeCoreActivity.EXTRA_NETWORK_DISC, it) }
       if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
       if (memory != null) putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, memory)
+      if (animatedLaunch) putExtra(NativeCoreActivity.EXTRA_ANIMATED_LIBRARY_LAUNCH, true)
       /* a frontend's: the game alone in the app's task (a library left in it
        * goes), so that what's under it when it closes is the frontend */
       if (launchedExternally) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    })
+      else addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+    }
+    if (launchedExternally) startActivity(core) else startActivity(core, RelaunchActivity.noTransition(this).toBundle())
     finish()
+    if (!launchedExternally) RelaunchActivity.noCloseTransition(this)
+    return true
   }
 
   /* A frontend's launch while the library is open (singleTop). */
@@ -388,17 +429,13 @@ class LauncherActivity : ComponentActivity() {
     shortcutJob = lifecycleScope.launch {
       val game = chosen.game
       val found = withContext(Dispatchers.IO) {
-        val disc = XboxDisc.open(this@LauncherActivity, game.uri) {
+        XboxDisc.open(this@LauncherActivity, game.uri) {
           DiscInfo(it.titleName, it.titleId, it.version, it.regions, it.partitionOffset, null)
-        }?.takeIf(chosen::matches) ?: return@withContext null
-        val showPrompt = mode == LibraryLaunchMode.RESUME || (mode == LibraryLaunchMode.ASK &&
-          SaveStateStore(this@LauncherActivity, GameOverrides.gameKey(disc.titleId, disc.version, game.relativePath),
-            game.uri.toString()).latest() != null)
-        disc to showPrompt
+        }?.takeIf(chosen::matches)
       }
       if (found == null) preparationError = getString(R.string.game_pin_shortcut_unavailable)
-      else if (found.second) shortcutLaunch = ShortcutLaunch(game, found.first, mode)
-      else startNewGame(game)
+      else if (mode == LibraryLaunchMode.START) startNewGame(game)
+      else shortcutLaunch = ShortcutLaunch(game, found, mode)
     }
     return true
   }
@@ -421,10 +458,12 @@ class LauncherActivity : ComponentActivity() {
 
   /* Controllers' events to the controller settings first (InputCapture). */
   override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-    InputCapture.dispatch(event) || super.dispatchKeyEvent(event)
+    (libraryLaunch.active != null && !event.isSystem && event.keyCode != KeyEvent.KEYCODE_BACK) ||
+      InputCapture.dispatch(event) || super.dispatchKeyEvent(event)
 
   override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-    InputCapture.dispatch(event) || super.dispatchGenericMotionEvent(event)
+    (libraryLaunch.active != null && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) ||
+      InputCapture.dispatch(event) || super.dispatchGenericMotionEvent(event)
 
   companion object {
     const val EXTRA_SETTINGS_GAME_KEY = "settings_game_key"

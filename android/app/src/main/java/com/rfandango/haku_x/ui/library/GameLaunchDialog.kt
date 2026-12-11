@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.ui.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -76,8 +77,8 @@ internal fun GameLaunchDialog(
   var latest by remember(game.uri, key) { mutableStateOf<SaveStateStore.SavedState?>(null) }
   var checking by remember(game.uri, key) { mutableStateOf(true) }
   var failed by remember(game.uri, key) { mutableStateOf(false) }
-  var autoPending by remember(game.uri, autoResume) { mutableStateOf(autoResume) }
-  var showAutoProgress by remember(game.uri) { mutableStateOf(false) }
+  var initialCheck by remember(game.uri, key) { mutableStateOf(true) }
+  var showCheckProgress by remember(game.uri, key) { mutableStateOf(false) }
   var autoRejected by remember(game.uri) { mutableStateOf(false) }
   var rememberChoice by remember(game.uri) { mutableStateOf(false) }
   val presentation = remember(context) { LibraryPresentation(context) }
@@ -85,7 +86,6 @@ internal fun GameLaunchDialog(
 
   val cloudRevision by com.rfandango.haku_x.data.CloudSaves.revision.collectAsState()
   LaunchedEffect(game.uri, key, cloudRevision) {
-    val tryResume = autoPending
     val result = withContext(Dispatchers.IO) {
       runCatching {
         val identified = disc ?: resolveDisc?.invoke(game)
@@ -101,8 +101,13 @@ internal fun GameLaunchDialog(
     }
     val found = result.getOrNull()
     autoRejected = autoResume && found?.latest != null && !found.canResume
-    if (tryResume) {
-      autoPending = false
+    if (initialCheck) {
+      initialCheck = false
+      if (found != null && found.latest == null) {
+        onDismiss()
+        onLaunch(game)
+        return@LaunchedEffect
+      }
       if (found != null && found.canResume) {
         onDismiss()
         onLoadState(game, found.store, checkNotNull(found.latest).slot)
@@ -114,14 +119,15 @@ internal fun GameLaunchDialog(
     failed = result.isFailure
     checking = false
   }
-  LaunchedEffect(autoPending) {
-    if (autoPending) {
-      delay(300)
-      showAutoProgress = true
+  LaunchedEffect(game.uri, key, initialCheck, autoResume) {
+    if (initialCheck && !autoResume) {
+      delay(700)
+      showCheckProgress = true
     }
   }
-  if (autoPending) {
-    if (showAutoProgress) AlertDialog(
+  if (initialCheck) {
+    if (autoResume) BackHandler(onBack = onDismiss)
+    if (showCheckProgress) AlertDialog(
       onDismissRequest = onDismiss,
       title = { Text(stringResource(R.string.library_launch_title, game.title)) },
       text = {

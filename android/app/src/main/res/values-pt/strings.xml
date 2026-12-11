@@ -35,6 +35,7 @@
   <string name="game_settings_reset">Redefinir</string>
   <string name="game_settings_global">Configuração do aplicativo: %1$s</string>
   <string name="game_settings_use_global">Use a configuração do aplicativo (%1$s)</string>
+  <string name="game_memory_auto">Automático (%1$s)</string>
   <string name="game_settings_this_game">%1$s, para este jogo</string>
   <string name="game_settings_on">Ligado</string>
   <string name="game_settings_off">Desligado</string>
@@ -159,6 +160,7 @@
   <string name="settings_aspect_auto">Automática (a do jogo; 16:9 se o console estiver em modo widescreen)</string>
   <string name="settings_aspect_4_3">4:3</string>
   <string name="settings_aspect_16_9">16:9 (jogos widescreen)</string>
+  <string name="settings_aspect_fill">Preencher a tela mantendo as proporções</string>
   <string name="settings_aspect_stretch">Esticar para preencher a tela</string>
   <string name="settings_fxaa">FXAA anti-aliasing</string>
   <string name="settings_fxaa_desc">Alisa bordas irregulares de cada quadro. Mais útil em escalas de baixa resolução: uma escala acima da tela já as suaviza.</string>

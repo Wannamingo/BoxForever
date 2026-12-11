@@ -89,6 +89,8 @@ internal class LibraryGamepad {
   private val devices = mutableMapOf<Int, Device>()
   private val blockedKeys = mutableSetOf<Pair<Int, Int>>()
   private var stickDevice = -1
+  var connected by mutableStateOf(false)
+    private set
   var enabled = false
   var horizontal = false
   var onLetter: ((Int) -> Unit)? = null
@@ -100,6 +102,11 @@ internal class LibraryGamepad {
 
   fun showLetter(letter: String) { hint = LetterHint(letter) }
   fun clearHint() { hint = null }
+
+  fun refreshControllers() {
+    connected = Controllers.connected().isNotEmpty()
+    if (!connected) reset()
+  }
 
   fun stopStick() {
     stickDevice = -1
