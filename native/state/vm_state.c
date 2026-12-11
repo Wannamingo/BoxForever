@@ -287,6 +287,7 @@ bool nc_vm_state_load(NcRd *r, unsigned v)
     nc_rd_get(r, vm->page_used, pages);
     nc_rd_get(r, vm->rmap, (size_t)pages * sizeof(uint32_t));
     nc_rd_get(r, vm->pin, pages);
+    nc_vm_reserve_gpu_padding(vm);
     nc_log("hakuX-native-state", "VM: %u runs mapped", st.nruns);
     return !r->fail;
 }

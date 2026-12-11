@@ -25,6 +25,14 @@ static int memfd(const char *name)
     return (int)syscall(__NR_memfd_create, name, MFD_CLOEXEC);
 }
 
+void nc_vm_reserve_gpu_padding(NcVm *vm)
+{
+    if (vm->ram_size > NC_RAM_RETAIL) {
+        const uint32_t first = (vm->ram_size - NC_GPU_INSTANCE_PADDING) / NC_PAGE;
+        memset(vm->page_used + first, 1, NC_GPU_INSTANCE_PADDING / NC_PAGE);
+    }
+}
+
 bool nc_vm_init(NcVm *vm, uint32_t ram_size)
 {
     memset(vm, 0, sizeof(*vm));
@@ -84,6 +92,10 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
      * as on the Xbox: devices whose DMA pointers the title hasn't set yet
      * (the APU's notifiers and FE writes, for one) write near address 0. */
     nc_vm_claim_phys(vm, 0, 0x10000);
+    /* With expanded RAM, D3D's push DMA excludes the upper GPU padding.
+     * Reserve it before any contiguous allocation can prevent the later
+     * instance-memory claim from reserving the range. */
+    nc_vm_reserve_gpu_padding(vm);
     nc_log("hakuX-native", "vm: guest base %p, RAM %u MiB", (void *)vm->base, ram_size >> 20);
     return true;
 }
@@ -337,6 +349,9 @@ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
         }
         memset(vm->page_used + pa / NC_PAGE, 0, pages);
         memset(vm->pin + pa / NC_PAGE, 0, pages);
+        if (vm->ram_size > NC_RAM_RETAIL && pa + pages * NC_PAGE > vm->ram_size - NC_GPU_INSTANCE_PADDING) {
+            nc_vm_reserve_gpu_padding(vm);
+        }
     }
 }
 

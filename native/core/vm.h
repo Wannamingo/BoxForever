@@ -17,6 +17,7 @@ extern "C" {
 #endif
 
 #define NC_RAM_RETAIL    (64u << 20)
+#define NC_GPU_INSTANCE_PADDING 0x10000u
 #define NC_CONTIG_WINDOW 0x80000000u
 #define NC_GPU_WINDOW    0xF0000000u /* NV2A BAR1: another view of RAM */
 
@@ -132,6 +133,9 @@ uint32_t nc_vm_alloc_phys_top(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, 
 
 /* Mark physical [pa, pa+len) as in use (fixed layouts such as the kernel's). */
 bool nc_vm_claim_phys(NcVm *vm, uint32_t pa, uint32_t len);
+
+/* Preserve the top padding of expanded RAM across boot and state restores. */
+void nc_vm_reserve_gpu_padding(NcVm *vm);
 
 /* Allocate physical pages and map them at va. */
 bool nc_vm_alloc_at(NcVm *vm, uint32_t va, uint32_t len, uint32_t *pa_out);

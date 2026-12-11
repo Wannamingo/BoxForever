@@ -988,14 +988,16 @@ static uint64_t MmSetAddressProtect(NcKernel *k, NcFrame *f, const uint32_t *a)
  * the end of that block. */
 static uint64_t MmClaimGpuInstanceMemory(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
-    const uint32_t pad = 0x10000;
+    const uint32_t pad = NC_GPU_INSTANCE_PADDING;
     if (a[1]) {
         nc_vm_wr32(k->vm, a[1], pad);
     }
     if (!g_gpu_instance_end) {
         g_gpu_instance_end = k->vm->ram_size - pad;
-        uint32_t size = nc_align_up(a[0], NC_PAGE);
-        nc_vm_claim_phys(k->vm, g_gpu_instance_end - size, size + pad);
+        const uint32_t size = nc_align_up(a[0], NC_PAGE);
+        /* Expanded RAM's padding was already reserved at VM init. */
+        const uint32_t padding_to_claim = k->vm->ram_size > NC_RAM_RETAIL ? 0 : pad;
+        nc_vm_claim_phys(k->vm, g_gpu_instance_end - size, size + padding_to_claim);
     }
     return NC_CONTIG_WINDOW | g_gpu_instance_end;
 }
