@@ -1077,6 +1077,15 @@ static void writeback(uint32_t id)
         return;
     }
     if (bytes > WRITEBACK_MAX) {
+        /* Psychonauts decodes Bink frames into the double-width colour
+         * surface. It switches away from that target before sampling it.
+         * Preserve the CPU's pixels at the switch: a GPU readback would
+         * clear their dirty state and copy the previous image over them. */
+        if (g_hle.title.xbe.title_id == 0x4D4A0012u && d->xfmt == HLE_XFMT_LIN_A8R8G8B8 &&
+            d->w == 1280 && d->pitch == 5120 && (d->h == 480 || d->h == 576) &&
+            rt_cpu_sync(id)) {
+            return;
+        }
         /* The Android lazy fill applies only to a displayed surface. Keep
          * the old policy for other targets. Check for a pending CPU write
          * before expiry and still schedule this last writeback. */
