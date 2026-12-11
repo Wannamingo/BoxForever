@@ -6,7 +6,7 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.2.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-3.2.0-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
 [Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/) · [Игра через интернет](https://wannamingo.github.io/BoxForever/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
 
@@ -14,14 +14,14 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.2.0
+## Новое в BoxForever 3.2.1
 
-- Выделение карточек, навигация геймпадом и запоминаемый способ запуска игры.
-- Автосинхронизация внутриигровых сохранений с сохранением конфликтующих копий и импорт из дисков и снимков xemu.
-- Удаление снимков и клипов, совместная работа Slang и встроенного VHS.
-- Исправления для Serious Sam, Conflict, Tomb Raider: Legend, Project Gotham Racing, Riddick и The Sands of Time.
+- Выбор профиля геймпада и быстрый вход в настройки игры. Обложки сохраняются после очистки кэша.
+- Запуск и продолжение из библиотеки с более заметным фокусом геймпада. Добавлен режим заполнения экрана с сохранением пропорций.
+- Восстановлены заставки Psychonauts Buka и графика Focus Mode в Jade Empire. Исправлена загрузка в Morrowind GOTY и True Crime: New York City.
+- Для Prince of Persia: The Sands of Time автоматически выбираются 128 МиБ. Исправлено резервирование памяти NV2A в расширенном режиме.
 
-[Полный список изменений](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.0#русский)
+[Полный список изменений](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1#русский)
 
 ## Из BoxForever 3.1.9
 
@@ -124,7 +124,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.2.0 доступны по тегу `boxforever-v3.2.0` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.0/android/README.md)
+Исходники 3.2.1 доступны по тегу `boxforever-v3.2.1` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.1/android/README.md)
 
 ## Лицензия и авторство
 

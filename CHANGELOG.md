@@ -1,5 +1,103 @@
 # Changelog
 
+## BoxForever 3.2.1
+
+Restores Psychonauts Buka intro movies and Jade Empire Focus Mode rendering.
+Fixes loading in Morrowind GOTY and True Crime: New York City. Reserves NV2A
+memory correctly with expanded Xbox RAM and defaults The Sands of Time to
+128 MiB. Adds per-game controller profiles, quick access to game settings,
+persistent cover art, proportional screen fill, and Vulkan diagnostics.
+
+[Release notes in Russian and English](releases/3.2.1.md)
+
+## BoxForever 3.2.0
+
+Improves controller navigation and resume options in the library. Adds per-game
+cloud save sync with conflict copies, direct xemu disk and snapshot import,
+individual screenshot and clip deletion, and combined Slang and built-in VHS.
+Improves frame pacing and fixes game-specific issues in Serious Sam, Conflict,
+Tomb Raider: Legend, Project Gotham Racing, Riddick and The Sands of Time.
+
+[Release notes in Russian and English](releases/3.2.0.md)
+
+## BoxForever 3.1.9
+
+Adds experimental per-game Xbox refresh settings, assignable exit shortcuts
+and fullscreen mode for the library and settings. Problem reports retain
+frame intervals across pause. Fixes Arctic Thunder's right black bar and
+the green haze in the tested Psychonauts scenes.
+
+[Release notes in Russian and English](releases/3.1.9.md)
+
+## BoxForever 3.1.8
+
+Fixes the first-courtyard freeze in The Sands of Time, lingering Speed Kill
+glow in The Two Thrones, named events in Arctic Thunder and spectator
+rendering in Top Spin. Restores open files in transferred quick slots,
+persists the pause-menu HUD toggle and improves frame pacing diagnostics.
+
+[Release notes in Russian and English](releases/3.1.8.md)
+
+## BoxForever 3.1.5
+
+Adds gameplay rewind and hold-to-fast-forward at 1.5× or 2×. Fixes the race clock
+and texture flicker in OutRun 2006, updates the library and cover download
+controls, and adds selective removal of imported Slang presets and trainers.
+
+[Release notes in Russian and English](releases/3.1.5.md)
+
+## BoxForever 3.1.4
+
+Fixes an OutRun 2006 startup video crash and restores dynamic shadows and parking
+garage geometry in Splinter Cell. Adds a configurable VHS effect and beta import
+of libretro Slang presets. Change order now scrolls with the other pause actions.
+
+[Release notes in Russian and English](releases/3.1.4.md)
+
+## BoxForever 3.1.3
+
+Adds pause menu reordering, an optional game launch dialog, IPS and BPS patches,
+and beta XISO streaming from a home SMB share. Updates the ES-DE profile and
+fixes rendering and loading issues in The Sims and Return of the King.
+
+[Release notes in Russian and English](releases/3.1.3.md)
+
+## BoxForever 3.1.2
+
+Adds a selectable Racing touch layout and per-game button remapping. Reorganizes
+settings, adds pinned pause controls, and improves the renderer on several games.
+
+[Release notes in Russian and English](releases/3.1.2.md)
+
+## BoxForever 3.1.1
+
+[Release notes in Russian and English](releases/3.1.1.md)
+
+## BoxForever 3.1.0
+
+Adds direct Xbox CSO playback, two game box carousels, a title wheel, automatic
+cover downloads, optional recent games, and video replays up to three minutes.
+Improves the pause menu and portrait library header, adds Hor+ 20:9, and fixes
+the Crazy Taxi 3 timer spacing in widescreen.
+
+[Release notes in Russian and English](releases/3.1.0.md)
+
+## BoxForever 3.0.0
+
+Adds cross-device save-state sync through Google Drive and Yandex Disk, slot
+sharing, and a one-time update summary. Fixes XIII hanging after the Ubisoft
+logo and includes the Psychonauts renderer fixes and library changes from 2.1.0.
+
+[Release notes in Russian and English](releases/3.0.0.md)
+
+## BoxForever 2.1.0
+
+Keeps the library usable while scanning, adds a shorter pause menu and a Basics
+screen, expands per-game settings and action search, and adds protected save slots,
+on-frame picture previews, and per-game media. Includes Psychonauts graphics fixes.
+
+[Release notes in Russian and English](releases/2.1.0.md)
+
 ## BoxForever 2.0.0
 
 Adds CCI, video replay, an in-game magnifier, mod conflict selection, per-game drivers,
