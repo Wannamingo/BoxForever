@@ -2923,6 +2923,19 @@ static void dispatch(const HleCmdHdr *h)
             if (g_pix.active) {
                 pix_after(p);
             }
+            if (((const HleCmdDraw *)p)->flags & HLE_DRAW_STENCIL_VOLUME) {
+                HleVkSurf *ds = hle_surf_get(g_back.ds);
+                if (ds && ds->img) {
+                    /* The next colour pass tests the stencil just written. */
+                    close_pass();
+                    hle_img_barrier(cb_get(), ds->img, ds->aspect, ds->layout, ds->layout);
+                    static bool logged;
+                    if (!logged) {
+                        logged = true;
+                        hle_log("hakuX-hle-back", "Jade Empire: two-sided stencil shadows");
+                    }
+                }
+            }
         } else {
             draw_nopass();
         }

@@ -3196,6 +3196,24 @@ static void state(void)
     g_phase = 0;
 }
 
+/* Jade Empire aliases Z24S8 as A8R8G8B8 and adds -1 (oD0.b) to the
+ * stencil byte on front faces, +1 (oB0.b) on back faces. Vulkan can apply
+ * both operations directly to the stencil attachment on depth pass. */
+static bool jade_stencil_volume(const HleCmdDraw *d)
+{
+    if (g_hle.title.xbe.title_id != 0x4d53006du || d->vsh != 0x9205675513de0b6full ||
+        !g_pd.rt_obj || !g_pd.ds_obj) {
+        return false;
+    }
+    const HleSurfDesc *colour = &g_pd.rt_obj->d;
+    const HleSurfDesc *depth = &g_pd.ds_obj->d;
+    return colour->xfmt == HLE_XFMT_LIN_A8R8G8B8 && depth->xfmt == HLE_XFMT_LIN_D24S8 &&
+           colour->pa == depth->pa && colour->pitch && colour->pitch == depth->pitch &&
+           colour->w == depth->w && colour->h == depth->h &&
+           R(0x0304) && R(0x0344) == 1 && R(0x0348) == 1 && R(0x0350) == 0xf006 &&
+           R(0x0358) == 1 && R(0x030C) && !R(0x035C) && !R(0x0300) && !R(0x032C);
+}
+
 /* debug: a new value of debug.hakux.pbdraws=<n> logs the next n draws: the
  * target, each stage's texture registers and object, the vertex source, the
  * skinning mode and the first two attributes' formats (position, weights) */
@@ -3579,6 +3597,10 @@ static void emit(HleCmdDraw *d)
     state();
     uint32_t zf = (R(NV097_SET_SURFACE_FORMAT) >> 4) & 0xF;
     d->vsh = ff ? ff_program() : program();
+    if (jade_stencil_volume(d)) {
+        d->flags |= HLE_DRAW_STENCIL_VOLUME;
+        ds_written();
+    }
     d->consts_off = c_off;
     /* the integer formats' 2^-n, the shaders adding the rest (HLE_ZNORM_GLSL);
      * a float format's own (zfloat_scale) */

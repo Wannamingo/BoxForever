@@ -1228,7 +1228,7 @@ static unsigned ff_fb_stages(const HleCmdDraw *c, uint32_t rt_id)
 /* Several times a draw: the target is looked up only when a stage samples it. */
 unsigned hle_draw_fb_stages(const HleCmdDraw *c, uint32_t rt_id)
 {
-    if (!g_hvk.caps.fbfetch || !rt_id || !g_dr.st_valid) {
+    if (!g_hvk.caps.fbfetch || !rt_id || !g_dr.st_valid || (c->flags & HLE_DRAW_STENCIL_VOLUME)) {
         return 0;
     }
     if (signed_blend(&g_dr.st)) {
@@ -1551,7 +1551,7 @@ static bool riddick_target_blend(const HleCmdDraw *c, uint32_t rt_id)
 
 bool hle_draw_snap_needed(const HleCmdDraw *c, uint32_t rt_id)
 {
-    if (!rt_id || !g_dr.st_valid) {
+    if (!rt_id || !g_dr.st_valid || (c->flags & HLE_DRAW_STENCIL_VOLUME)) {
         return false;
     }
     if (!g_hvk.caps.fbfetch && signed_blend(&g_dr.st) && signed_blend_can_copy(hle_surf_get(rt_id))) {
@@ -2038,6 +2038,7 @@ typedef struct DsKey {
     uint16_t stride[HLE_DRAW_MAX_BIND]; /* caps.vids off too */
     /* eds2: */
     uint8_t bias;
+    uint8_t stencil_back_incr;         /* stencil volume: front and back use different pass ops */
 } DsKey;
 
 typedef struct PipeKey {
@@ -2441,7 +2442,9 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             ds.depthCompareOp = (VkCompareOp)d->zop;
             ds.stencilTestEnable = d->stn;
             ds.front.failOp = ds.back.failOp = (VkStencilOp)d->sop[0];
-            ds.front.passOp = ds.back.passOp = (VkStencilOp)d->sop[1];
+            ds.front.passOp = (VkStencilOp)d->sop[1];
+            ds.back.passOp = d->stencil_back_incr ? VK_STENCIL_OP_INCREMENT_AND_CLAMP
+                                                  : ds.front.passOp;
             ds.front.depthFailOp = ds.back.depthFailOp = (VkStencilOp)d->sop[2];
             ds.front.compareOp = ds.back.compareOp = (VkCompareOp)d->sop[3];
         }
@@ -3474,6 +3477,7 @@ static struct {
     HleFfPush pc;
     uint32_t cull, ff, topo, zt, zw, zop, bias_en, stn, sop[4], smask, swmask, sref;
     uint32_t sraw[4];               /* the registers sop was translated from */
+    bool stencil_volume;
     float bias[2], bc[4];
     bool bc_lost;                   /* a pipeline without colour zeroed the driver's
                                        blend constants (HLE_QUIRK_BLEND_CONST_RESET) */
@@ -4230,7 +4234,9 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         k.ps.point_sprite = c->prim == 0 && s->rs[RS_POINTSPRITEENABLE] != 0;
         k.ps.out_bgra = rt && hle_surf_out_bgra(rt->fmt);
     }
-    k.blend_en = s->rs[RS_ALPHABLENDENABLE] &&
+    const bool stencil_volume = ds && (ds->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) &&
+                                (c->flags & HLE_DRAW_STENCIL_VOLUME);
+    k.blend_en = !stencil_volume && s->rs[RS_ALPHABLENDENABLE] &&
                  !(s->psh && k.pk.debug == 17 && (k.pk.shadow & 15))  /* debug view 17 */
                  ? BLEND_GUEST : BLEND_DISABLED;
     k.src = s->rs[RS_SRCBLEND];
@@ -4277,7 +4283,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             k.op = k.op == 0xF005 ? 0x800B : 0x8006;
         }
     }
-    uint32_t cw = s->rs[RS_COLORWRITEENABLE];
+    uint32_t cw = stencil_volume ? 0 : s->rs[RS_COLORWRITEENABLE];
     bool bgra = rt && hle_surf_out_bgra(rt->fmt);       /* red and blue swap places */
     k.wmask = ((cw >> 16) & 1 ? (bgra ? VK_COLOR_COMPONENT_B_BIT : VK_COLOR_COMPONENT_R_BIT) : 0) |
               ((cw >> 8) & 1 ? VK_COLOR_COMPONENT_G_BIT : 0) |
@@ -4407,10 +4413,14 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             }
         }
     }
-    const bool stn = ds && s->rs[RS_STENCILENABLE] && (ds->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) &&
-                     !(dbgf & 1);
-    const uint32_t sraw[4] = { s->rs[RS_STENCILFAIL], s->rs[RS_STENCILPASS],
-                               s->rs[RS_STENCILZFAIL], s->rs[RS_STENCILFUNC] };
+    const bool stn = ds && (stencil_volume || s->rs[RS_STENCILENABLE]) &&
+                     (ds->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) && !(dbgf & 1);
+    const uint32_t sraw[4] = {
+        stencil_volume ? 0x1e00 : s->rs[RS_STENCILFAIL],
+        stencil_volume ? 0x1e03 : s->rs[RS_STENCILPASS],
+        stencil_volume ? 0x1e00 : s->rs[RS_STENCILZFAIL],
+        stencil_volume ? 0x207 : s->rs[RS_STENCILFUNC],
+    };
     if (!g_hvk.caps.eds1 || g_static_primitive_topology) {
         k.ds.topo = (uint8_t)c->prim;
     }
@@ -4422,6 +4432,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         d->zw = (uint8_t)zwv;
         d->zop = (uint8_t)zopv;
         d->stn = stn;
+        d->stencil_back_incr = stencil_volume;
         for (unsigned i = 0; i < 3; i++) {
             d->sop[i] = (uint8_t)stencil_op(sraw[i]);
         }
@@ -4707,15 +4718,22 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         T.vkCmdSetStencilTestEnable(cb, stn);
         g_dr.emits[EM_DYN]++;
     }
-    if (!g_rec.valid || memcmp(g_rec.sraw, sraw, sizeof(sraw))) {
+    const bool stencil_faces_changed = REC_CHANGED(stencil_volume, stencil_volume);
+    if (stencil_faces_changed || memcmp(g_rec.sraw, sraw, sizeof(sraw))) {
         memcpy(g_rec.sraw, sraw, sizeof(sraw));
         uint32_t so[4] = { stencil_op(sraw[0]), stencil_op(sraw[1]), stencil_op(sraw[2]),
                            cmp_op(sraw[3]) };
-        if (!g_rec.valid || memcmp(g_rec.sop, so, sizeof(so))) {
+        if (stencil_faces_changed || memcmp(g_rec.sop, so, sizeof(so))) {
             memcpy(g_rec.sop, so, sizeof(so));
             if (eds1) {
-                T.vkCmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_AND_BACK, (VkStencilOp)so[0],
+                T.vkCmdSetStencilOp(cb, stencil_volume ? VK_STENCIL_FACE_FRONT_BIT : VK_STENCIL_FACE_FRONT_AND_BACK,
+                                    (VkStencilOp)so[0],
                                     (VkStencilOp)so[1], (VkStencilOp)so[2], (VkCompareOp)so[3]);
+                if (stencil_volume) {
+                    T.vkCmdSetStencilOp(cb, VK_STENCIL_FACE_BACK_BIT, VK_STENCIL_OP_KEEP,
+                                        VK_STENCIL_OP_INCREMENT_AND_CLAMP, VK_STENCIL_OP_KEEP,
+                                        VK_COMPARE_OP_ALWAYS);
+                }
                 g_dr.emits[EM_DYN]++;
             }
         }
@@ -4724,7 +4742,8 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         T.vkCmdSetStencilCompareMask(cb, VK_STENCIL_FACE_FRONT_AND_BACK, g_rec.smask);
         g_dr.emits[EM_DYN]++;
     }
-    if (REC_CHANGED(swmask, s->rs[RS_STENCILWRITEMASK] & 0xFF)) {
+    const uint32_t swmask = stencil_volume ? 0xff : s->rs[RS_STENCILWRITEMASK] & 0xff;
+    if (REC_CHANGED(swmask, swmask)) {
         T.vkCmdSetStencilWriteMask(cb, VK_STENCIL_FACE_FRONT_AND_BACK, g_rec.swmask);
         g_dr.emits[EM_DYN]++;
     }

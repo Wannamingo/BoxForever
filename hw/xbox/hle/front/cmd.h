@@ -308,8 +308,10 @@ typedef struct HleCmdDraw {
                                    diffuse register's current value (float4), 0 = none */
     float wscale;               /* untransformed FF draws: 1 / the projection's W-buffer
                                    far w (W-buffering stores w / wfar); 0 = keep z */
+    uint32_t flags;             /* HLE_DRAW_* rendering flags */
 } HleCmdDraw;
 
+#define HLE_DRAW_STENCIL_VOLUME 1u
 #define HLE_DRAW_GUEST_FVF (1u << 31)
 #define HLE_DRAW_NO_UBO   0xFFFFFFFFu
 #define HLE_DRAW_LIT_DATA (1u << 31)

@@ -565,6 +565,12 @@ int hle_vk_init(void)
         hle_log("hakuX-hle-back", "%s: using static EDS1 state on stock Mali-G57 r40p0", static_eds1);
     }
     c->fbfetch = c->fbfetch && c->dyn_render;  /* local read is dynamic rendering's */
+    /* Jade Empire's Focus Mode distorts the scene when the draw reads its
+     * colour attachment directly. Sample the copy taken before the draw. */
+    if (g_hle.title.xbe.title_id == 0x4d53006du) {
+        c->fbfetch = false;
+        hle_log("hakuX-hle-back", "Jade Empire: framebuffer fetch disabled for Focus Mode");
+    }
     c->cbc_any = c->cbc_any && c->cbc;
     if (!c->bindless) {                 /* the draw sets' arrays, by the push block's index */
         need(c, q.features.shaderSampledImageArrayDynamicIndexing, "sampledImageDynamicIndexing");
