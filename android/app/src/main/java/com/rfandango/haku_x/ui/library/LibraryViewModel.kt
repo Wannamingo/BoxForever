@@ -58,7 +58,6 @@ data class LibraryState(
   val games: List<Game> = emptyList(),
   val unavailableGames: Set<Uri> = emptySet(),
   val unavailableFolders: Set<Uri> = emptySet(),
-  val query: String = "",
   /** What the discs read so far say (ID, regions, icon), by the game's URI. */
   val info: Map<Uri, DiscInfo> = emptyMap(),
   /** The discs' icons, decoded (LibraryViewModel.loadIcons), by the game's URI. */
@@ -71,7 +70,7 @@ data class LibraryState(
   val dashboardInstall: DashboardInstall? = null,
 ) {
   /** null includes both sources for recent games, favorites and collections. */
-  internal fun visibleGames(network: Boolean? = null): List<Game> {
+  internal fun visibleGames(query: String, network: Boolean? = null): List<Game> {
     val candidates = if (network == null) games else games.filter { NetworkFolders.isNetwork(it.uri) == network }
     val shown = distinctTitles(onePerDisc(candidates))
     return if (query.isBlank()) shown else shown.filter { it.title.contains(query.trim(), ignoreCase = true) }
@@ -381,7 +380,6 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
-  fun setQuery(query: String) = _state.update { it.copy(query = query) }
 
   private fun sorted(games: List<Game>) = games.sortedBy { it.title.lowercase(Locale.ROOT) }
 

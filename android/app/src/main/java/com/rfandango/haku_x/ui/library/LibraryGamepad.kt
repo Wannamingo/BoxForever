@@ -32,21 +32,29 @@ import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** A trigger may report a key, an axis, or both for a single physical press. */
 internal class LibraryTrigger {
   private var key = false
+  private var keyDownTime = 0L
   private var axis = false
+  val pressed: Boolean get() = key || axis
 
-  fun key(down: Boolean): Boolean {
-    val wasPressed = key || axis
+  fun key(down: Boolean, downTime: Long = 0L): Boolean {
+    val wasPressed = pressed
+    // A modal window may receive the old key-up. A new Android press has a new down time.
+    val freshKey = down && key && !axis && keyDownTime != 0L && downTime != 0L && keyDownTime != downTime
     key = down
-    return !wasPressed && key
+    keyDownTime = if (down) downTime else 0L
+    return key && (!wasPressed || freshKey)
   }
 
   fun axis(value: Float): Boolean {
-    val wasPressed = key || axis
+    val wasPressed = pressed
     axis = value >= if (axis) .40f else .60f
     return !wasPressed && axis
   }
@@ -71,7 +79,7 @@ internal class LibraryLetters(titles: List<String>) {
   }
 }
 
-internal class LibraryGamepad {
+internal class LibraryGamepad(private val scope: CoroutineScope) {
   private class Device(val device: InputDevice) {
     private val bindings = Controllers.defaults(device).bind
     val left = LibraryTrigger()
@@ -89,11 +97,18 @@ internal class LibraryGamepad {
   private val devices = mutableMapOf<Int, Device>()
   private val blockedKeys = mutableSetOf<Pair<Int, Int>>()
   private var stickDevice = -1
+  private var repeatingTrigger: LibraryTrigger? = null
+  private var letterRepeat: Job? = null
   var connected by mutableStateOf(false)
     private set
   var enabled = false
   var horizontal = false
-  var onLetter: ((Int) -> Unit)? = null
+  var onVerticalMove: ((Int) -> Boolean)? = null
+  var onLetter: ((Int) -> Boolean)? = null
+    set(value) {
+      if (field !== value) cancelLetterRepeat()
+      field = value
+    }
   var axis by mutableFloatStateOf(0f)
     private set
   var focusPending = false
@@ -105,7 +120,10 @@ internal class LibraryGamepad {
 
   fun refreshControllers() {
     connected = Controllers.connected().isNotEmpty()
-    if (!connected) reset()
+    if (!connected) {
+      devices.clear()
+      reset()
+    }
   }
 
   fun stopStick() {
@@ -114,25 +132,34 @@ internal class LibraryGamepad {
   }
 
   fun removeDevice(id: Int) {
-    devices.remove(id)
+    devices.remove(id)?.let { pad ->
+      if (repeatingTrigger === pad.left || repeatingTrigger === pad.right) cancelLetterRepeat()
+    }
     blockedKeys.removeAll { it.first == id }
     if (id == stickDevice) stopStick()
   }
 
   fun reset() {
-    devices.clear()
+    // Keep the physical trigger state across group changes and modal windows.
+    cancelLetterRepeat()
     blockedKeys.clear()
     stopStick()
     focusPending = false
     clearHint()
   }
 
-  fun dispatch(event: InputEvent): Boolean {
-    if (!enabled) return false
+  fun cancelLetterRepeat() {
+    letterRepeat?.cancel()
+    letterRepeat = null
+    repeatingTrigger = null
+  }
+
+  fun dispatch(event: InputEvent, controlsAvailable: Boolean): Boolean {
+    val active = enabled && controlsAvailable
     return when (event) {
-      is KeyEvent -> key(event)
+      is KeyEvent -> key(event, active)
       is MotionEvent -> {
-        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) motion(event)
+        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) motion(event, active)
         // Android still synthesizes navigation events from the left stick and hat.
         false
       }
@@ -140,10 +167,28 @@ internal class LibraryGamepad {
     }
   }
 
-  private fun key(event: KeyEvent): Boolean {
+  private fun key(event: KeyEvent, active: Boolean): Boolean {
+    val vertical = when (event.keyCode) {
+      KeyEvent.KEYCODE_DPAD_UP -> -1
+      KeyEvent.KEYCODE_DPAD_DOWN -> 1
+      else -> 0
+    }
+    if (vertical != 0) {
+      val key = event.deviceId to event.keyCode
+      if (event.action == KeyEvent.ACTION_UP) return blockedKeys.remove(key)
+      if (active && event.action == KeyEvent.ACTION_DOWN && !event.isCanceled && onVerticalMove?.invoke(vertical) == true) {
+        blockedKeys.add(key)
+        return true
+      }
+      return false
+    }
     when (event.keyCode) {
       KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
         val key = event.deviceId to event.keyCode
+        if (!active) {
+          if (event.action == KeyEvent.ACTION_UP) blockedKeys.remove(key)
+          return false
+        }
         if (event.action == KeyEvent.ACTION_DOWN && (axis != 0f || focusPending)) blockedKeys.add(key)
         return if (event.action == KeyEvent.ACTION_UP) blockedKeys.remove(key) || axis != 0f || focusPending
         else key in blockedKeys
@@ -154,19 +199,19 @@ internal class LibraryGamepad {
       KeyEvent.KEYCODE_BUTTON_R2 -> 1
       else -> return false
     }
-    val step = onLetter ?: return false
     val device = event.device ?: return false
     val pad = devices.getOrPut(device.id) { Device(device) }
     val trigger = if (direction < 0) pad.left else pad.right
-    if (trigger.key(event.action == KeyEvent.ACTION_DOWN && !event.isCanceled) && event.repeatCount == 0) step(direction)
-    return true
+    val pressed = trigger.key(event.action == KeyEvent.ACTION_DOWN && !event.isCanceled, event.downTime)
+    updateLetterTrigger(trigger, direction, active && pressed && event.repeatCount == 0)
+    return active && onLetter != null
   }
 
-  private fun motion(event: MotionEvent) {
+  private fun motion(event: MotionEvent, active: Boolean) {
     val device = event.device ?: return
     val pad = devices.getOrPut(device.id) { Device(device) }
     val stickAxis = if (horizontal) pad.horizontal else pad.vertical
-    if (stickAxis != null) {
+    if (active && stickAxis != null) {
       val value = event.getAxisValue(stickAxis)
       val deadZone = maxOf(.20f, device.getMotionRange(stickAxis)?.flat ?: 0f).coerceAtMost(.95f)
       val strength = ((abs(value) - deadZone) / (1f - deadZone)).coerceIn(0f, 1f) * value.sign
@@ -175,9 +220,27 @@ internal class LibraryGamepad {
         axis = strength
       }
     }
+    pad.leftAxis?.let {
+      val pressed = pad.left.axis(event.getAxisValue(it))
+      updateLetterTrigger(pad.left, -1, active && pressed)
+    }
+    pad.rightAxis?.let {
+      val pressed = pad.right.axis(event.getAxisValue(it))
+      updateLetterTrigger(pad.right, 1, active && pressed)
+    }
+  }
+
+  private fun updateLetterTrigger(trigger: LibraryTrigger, direction: Int, start: Boolean) {
+    if (!trigger.pressed && repeatingTrigger === trigger) cancelLetterRepeat()
     val step = onLetter ?: return
-    if (pad.leftAxis?.let { pad.left.axis(event.getAxisValue(it)) } == true) step(-1)
-    if (pad.rightAxis?.let { pad.right.axis(event.getAxisValue(it)) } == true) step(1)
+    if (!start) return
+    cancelLetterRepeat()
+    if (!step(direction)) return
+    repeatingTrigger = trigger
+    letterRepeat = scope.launch {
+      delay(350)
+      while (enabled && trigger.pressed && onLetter === step && step(direction)) delay(130)
+    }
   }
 }
 
@@ -191,16 +254,17 @@ internal fun LibraryLetterNavigation(
 ) {
   val letters = remember(games, enabled) { if (enabled) LibraryLetters(games.map { it.title }) else null }
   val input = LocalInputModeManager.current
-  val move by rememberUpdatedState<(Int) -> Unit> { direction ->
-    letters?.step(current(), direction)?.let { (letter, index) ->
-      input.requestInputMode(InputMode.Keyboard)
-      gamepad.stopStick()
-      jump(index)
-      gamepad.showLetter(letter)
-    }
+  val move by rememberUpdatedState<(Int) -> Boolean> move@ { direction ->
+    val (letter, index) = letters?.step(current(), direction) ?: return@move false
+    input.requestInputMode(InputMode.Keyboard)
+    gamepad.stopStick()
+    jump(index)
+    gamepad.showLetter(letter)
+    true
   }
-  DisposableEffect(gamepad, letters) {
-    val action: ((Int) -> Unit)? = if (letters == null) null else { direction -> move(direction) }
+  val available = enabled && games.isNotEmpty()
+  DisposableEffect(gamepad, available) {
+    val action: ((Int) -> Boolean)? = if (available) { direction -> move(direction) } else null
     gamepad.onLetter = action
     onDispose { if (gamepad.onLetter === action) gamepad.onLetter = null }
   }
@@ -229,9 +293,10 @@ internal fun LibraryLetterHint(gamepad: LibraryGamepad, modifier: Modifier = Mod
     delay(850)
     if (gamepad.hint === hint) gamepad.clearHint()
   }
+  val colors = MaterialTheme.colorScheme
   Surface(modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.inverseSurface) {
+    shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHighest, contentColor = colors.onSurface) {
     Text(hint.text, Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-      color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.displaySmall)
+      style = MaterialTheme.typography.displaySmall)
   }
 }
