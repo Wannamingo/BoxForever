@@ -89,6 +89,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -175,7 +176,8 @@ fun LibraryScreen(
   val state by vm.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val presentation = remember { LibraryPresentation(context) }
-  val gamepad = remember { LibraryGamepad() }
+  val inputScope = rememberCoroutineScope()
+  val gamepad = remember(inputScope) { LibraryGamepad(inputScope) }
   val inputMode = LocalInputModeManager.current
   var libraryView by remember { mutableStateOf(presentation.view) }
   val covers = libraryView == LibraryView.COVERS
@@ -236,6 +238,7 @@ fun LibraryScreen(
   val pullToRefresh = rememberPullToRefreshState()
   fun selectFilter(next: LibraryFilter, group: String? = null) {
     if (filter != next || selectedCollection != group) {
+      gamepad.cancelLetterRepeat()
       clearReturn()
       gridState.requestScrollToItem(0)
     }
@@ -321,11 +324,10 @@ fun LibraryScreen(
       KeyEvent.KEYCODE_BUTTON_R1 -> 1
       else -> 0
     }
-    if (!controlsAvailable) false
-    else if (step != 0 && event is KeyEvent) {
+    if (controlsAvailable && step != 0 && event is KeyEvent) {
       if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) changeFilterPage(step)
       true
-    } else gamepad.dispatch(event)
+    } else gamepad.dispatch(event, controlsAvailable)
   }
   DisposableEffect(gamepad, context) {
     val handler: (android.view.InputEvent) -> Boolean = { handleInput(it) }

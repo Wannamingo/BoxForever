@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -64,9 +66,12 @@ internal class LibraryGridFocus {
 internal fun LazyGridState.isCardFullyVisible(index: Int, focusScale: Float): Boolean {
   val viewport = layoutInfo
   val item = viewport.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
-  val margin = item.size.height * (focusScale - 1f) / 2f
-  return item.offset.y - margin >= viewport.viewportStartOffset &&
-    item.offset.y + item.size.height + margin <= viewport.viewportEndOffset
+  return item.isFullyVisible(viewport, focusScale)
+}
+
+private fun LazyGridItemInfo.isFullyVisible(viewport: LazyGridLayoutInfo, focusScale: Float): Boolean {
+  val margin = size.height * (focusScale - 1f) / 2f
+  return offset.y - margin >= viewport.viewportStartOffset && offset.y + size.height + margin <= viewport.viewportEndOffset
 }
 
 @Composable
@@ -108,14 +113,17 @@ internal fun rememberLibraryGridFocus(
     }
   }
 
-  LaunchedEffect(gamepad, grid, enabled, games, maxSpeed) {
+  LaunchedEffect(gamepad, grid, enabled, maxSpeed, focusScale) {
     if (!enabled) return@LaunchedEffect
     var scrolled = false
+    var startColumn = 0
     snapshotFlow { gamepad.axis != 0f }.collectLatest { active ->
       if (active) {
         input.requestInputMode(InputMode.Keyboard)
         gamepad.focusPending = true
         scrolled = true
+        val focusedKey = focus.current?.toString()
+        startColumn = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == focusedKey }?.column ?: 0
         coroutineScope {
           // A touch scroll can preempt this mutation without dropping the stick listener.
           launch {
@@ -137,15 +145,17 @@ internal fun rememberLibraryGridFocus(
           if (focus.jumpTo == null) {
             val layout = grid.layoutInfo
             val visible = layout.visibleItemsInfo
-            val current = visible.firstOrNull { games.getOrNull(it.index)?.uri == focus.current }
-            val fullyVisible = current?.let { grid.isCardFullyVisible(it.index, focusScale) } ?: false
-            if (!fullyVisible) {
+            val focusedKey = focus.current?.toString()
+            val current = visible.firstOrNull { it.key == focusedKey }
+            if (current?.isFullyVisible(layout, focusScale) != true) {
               val middle = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
-              val column = current?.column ?: 0
               val nearest = visible.minWithOrNull(compareBy(
-                { abs(it.offset.y + it.size.height / 2f - middle) }, { abs(it.column - column) },
+                { !it.isFullyVisible(layout, focusScale) },
+                { abs(it.column - startColumn) },
+                { abs(it.offset.y + it.size.height / 2f - middle) },
               ))
-              if (games.getOrNull(nearest?.index ?: -1)?.uri?.let { focus.focus(it) } != true) {
+              val uri = (nearest?.key as? String)?.let(Uri::parse)
+              if (uri?.let { focus.focus(it) } != true) {
                 focusManager.clearFocus(force = true)
               }
             }
