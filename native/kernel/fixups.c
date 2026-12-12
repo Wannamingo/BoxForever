@@ -171,10 +171,68 @@ static void pgr_idle_voice_fixup(NcKernel *k, uint32_t title_id)
     nc_log("hakuX-native", "fixups: ignore orphan DirectSound idle callbacks for %08x", title_id);
 }
 
+/* Colin McRae Rally 3 USA rev. 4 can receive an idle-voice trap after
+ * DirectSound has cleared the corresponding slot. Guard the call made by
+ * the trap handler. Its caller still acknowledges the trap after the call. */
+static void colin3_idle_voice_fixup(NcKernel *k, uint32_t title_id)
+{
+    const uint32_t dispatch = 0x00144b1cu, call = dispatch + 14;
+    const uint32_t handler = 0x00144687u, lookup = 0x001446b2u;
+    static const uint8_t expected_dispatch[] = {
+        0x81, 0x7c, 0x24, 0x04, 0x00, 0x80, 0x00, 0x00, /* cmp [esp+4], SE2FE_IDLE_VOICE */
+        0x75, 0x09,                                     /* jne return */
+        0xff, 0x74, 0x24, 0x08,                         /* push [esp+8] */
+        0xe8, 0x58, 0xfb, 0xff, 0xff,                   /* call handler */
+        0xc2, 0x08, 0x00,                               /* ret 8 */
+    };
+    static const uint8_t expected_handler[] = {
+        0x8b, 0x44, 0x24, 0x04,             /* mov eax,[esp+4] */
+        0x3d, 0x00, 0x01, 0x00, 0x00,       /* cmp eax,256 */
+        0x73, 0x58,                         /* jae return */
+    };
+    static const uint8_t expected_lookup[] = {
+        0x8b, 0x8c, 0x81, 0x28, 0x03, 0x00, 0x00, /* mov ecx,[ecx+eax*4+0x328] */
+        0x0f, 0xb6, 0x51, 0x64,                   /* movzx edx,byte [ecx+0x64] */
+    };
+    if (title_id != 0x434d0001u ||
+        !section_mapped(k->vm, dispatch, sizeof(expected_dispatch)) ||
+        !section_mapped(k->vm, handler, lookup - handler + sizeof(expected_lookup)) ||
+        memcmp(nc_vm_host(k->vm, dispatch), expected_dispatch, sizeof(expected_dispatch)) ||
+        memcmp(nc_vm_host(k->vm, handler), expected_handler, sizeof(expected_handler)) ||
+        memcmp(nc_vm_host(k->vm, lookup), expected_lookup, sizeof(expected_lookup))) {
+        return;
+    }
+
+    uint8_t code[] = {
+        0x8b, 0x44, 0x24, 0x04,                         /* mov eax,[esp+4] */
+        0x3d, 0x00, 0x01, 0x00, 0x00,                   /* cmp eax,256 */
+        0x73, 0x0f,                                     /* jae return */
+        0x83, 0xbc, 0x81, 0x28, 0x03, 0x00, 0x00, 0x00, /* cmp dword [ecx+eax*4+0x328],0 */
+        0x74, 0x05,                                     /* je return */
+        0xe9, 0x00, 0x00, 0x00, 0x00,                   /* jmp handler with original argument */
+        0xc2, 0x04, 0x00,                               /* return: ret 4 */
+    };
+    const uint32_t stub = nc_kernel_code_alloc(k, sizeof(code));
+    if (!stub) {
+        return;
+    }
+    const unsigned jump_end = sizeof(code) - 3;
+    const uint32_t handler_rel = handler - (stub + jump_end);
+    memcpy(code + jump_end - sizeof(handler_rel), &handler_rel, sizeof(handler_rel));
+    memcpy(nc_vm_host(k->vm, stub), code, sizeof(code));
+
+    nc_vm_wr32(k->vm, call + 1, stub - (call + 5));
+    if (k->cpu) {
+        nc_cpu_invalidate(k->cpu, call, 5);
+    }
+    nc_log("hakuX-native", "fixups: ignore orphan DirectSound idle callbacks for %08x", title_id);
+}
+
 void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
 {
     akella_bink_fixup(k, xbe->title_id);
     pgr_idle_voice_fixup(k, xbe->title_id);
+    colin3_idle_voice_fixup(k, xbe->title_id);
     for (unsigned i = 0; i < xbe->nsections; i++) {
         const HleXbeSection *s = &xbe->sections[i];
         if (s->vsize && section_mapped(k->vm, s->va, s->vsize)) {
@@ -365,6 +423,7 @@ void nc_kernel_loaded_fixups(NcKernel *k, uint32_t title_id)
 {
     akella_bink_fixup(k, title_id);
     pgr_idle_voice_fixup(k, title_id);
+    colin3_idle_voice_fixup(k, title_id);
     const uint32_t base = k->xbe_base;
     const uint32_t header_size = nc_vm_rd32(k->vm, base + 0x108);
     const uint32_t nsec = nc_vm_rd32(k->vm, base + 0x11C), secs = nc_vm_rd32(k->vm, base + 0x120);
