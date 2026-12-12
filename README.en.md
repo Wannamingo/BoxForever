@@ -6,30 +6,34 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.2.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-3.2.2-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-[Official BoxForever website](https://boxforever.net/en/) · [Play over the internet](https://boxforever.net/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
-
-## Game compatibility database
-
-The catalog has 1,021 original Xbox game cards and 1,911 observations covering 759 games. Search by title or Title ID, switch between cards and a list, and filter by emulator, device, driver, or source. BoxForever, hakuX, and xbased reports are shown separately. Each report shows its emulator version and test conditions when available. A successful scene does not guarantee a full playthrough.
-
-**Help expand the database by reporting both successful runs and problems.** Open a game in the catalog and select “Add report”. Include the emulator version, device, result, and scene if available.
-
-[Open the catalog and add a report](https://boxforever.net/games/#build=boxforever&lang=en)
+[Official BoxForever website](https://boxforever.net/en/) · [Play over the internet](https://boxforever.net/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-Host-Windows.exe)
 
 ## Support BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.2.1
+## What's new in BoxForever 3.2.2
 
-- Per-game controller profiles and direct access to game settings. Downloaded covers survive cache clearing.
-- Improved library focus and launch transitions. Added proportional screen fill.
-- Restored Psychonauts Buka intro movies and Jade Empire Focus Mode graphics. Fixed loading in Morrowind GOTY and True Crime: New York City.
-- Prince of Persia: The Sands of Time defaults to 128 MiB. Fixed NV2A memory reservation in expanded memory mode.
+- The library keeps the selected column and focus while scrolling. Holding L2 or R2 repeats letter jumps. Search and the selected game are restored on exit.
+- Launch covers stay visible when system animations are disabled. Each game card has compatibility settings for Xbox memory and read timing.
+- Fixed a black screen in Marvel vs. Capcom 2 USA rev. 2 and a race crash in Colin McRae Rally 3.
 
-[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1#english)
+[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2)
+
+## Game compatibility database
+
+The catalog has 1,021 original Xbox game cards and 1,911 observations covering 759 games. Search by title or Title ID, switch between cards and a list, and filter by emulator, device, driver, or source. BoxForever, hakuX, and xbased reports are shown separately. Each report shows its emulator version and test conditions when available. A successful scene does not guarantee a full playthrough.
+
+**Help expand the database by reporting both successful runs and problems.**
+
+- **On the website** — open a game in the catalog and select “Add report”. Include the emulator version, device, result, and scene if available.
+- **In the app** — select “Compatibility report” from the game card or pause menu, review the session summary, and confirm sending.
+
+Reports are reviewed before publication. The app sends its session summary only after you confirm.
+
+[Open the catalog and add a report](https://boxforever.net/games/#build=boxforever&lang=en)
 
 ## From BoxForever 3.1.9
 
@@ -132,7 +136,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.2.1 source is available under the `boxforever-v3.2.1` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.1/android/README.md)
+The 3.2.2 source is available under the `boxforever-v3.2.2` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.2/android/README.md)
 
 ## License and credits
 

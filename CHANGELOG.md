@@ -1,5 +1,14 @@
 # Changelog
 
+## BoxForever 3.2.2
+
+- Refined library focus, scrolling, trigger repeat, and launch covers. Returning from a game restores search and selection.
+- Added per-game Xbox memory and read timing controls.
+- Added voluntary compatibility reports from the game card and pause menu, with automatic retry when connectivity returns.
+- Fixed Marvel vs. Capcom 2 USA rev. 2 startup (#77) and a Colin McRae Rally 3 racing crash (#80).
+
+[Release notes in Russian and English](releases/3.2.2.md)
+
 ## BoxForever 3.2.1
 
 Restores Psychonauts Buka intro movies and Jade Empire Focus Mode rendering.

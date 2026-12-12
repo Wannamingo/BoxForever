@@ -6,30 +6,34 @@
 
 O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
 
-**[Baixar APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+**[Baixar APK 3.2.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-3.2.2-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
 
-[Site oficial do BoxForever](https://boxforever.net/pt-br/) · [Jogar pela internet](https://boxforever.net/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
-
-## Banco de dados de compatibilidade
-
-O catálogo reúne 1.021 fichas de jogos do Xbox original e 1.911 observações sobre 759 jogos. Pesquise por nome ou Title ID, alterne entre fichas e lista e filtre por emulador, dispositivo, driver ou fonte. Os relatórios de BoxForever, hakuX e xbased aparecem separadamente. Cada relatório indica a versão e as condições conhecidas. Uma cena que funciona não garante que o jogo possa ser concluído.
-
-**Ajude a ampliar o banco enviando relatos de jogos que funcionam e de problemas.** Abra um jogo no catálogo e selecione a opção para adicionar um relatório. Inclua a versão do emulador, o dispositivo, o resultado e, se possível, a cena.
-
-[Abrir o catálogo e adicionar um relatório](https://boxforever.net/games/#build=boxforever&lang=pt-br)
+[Site oficial do BoxForever](https://boxforever.net/pt-br/) · [Jogar pela internet](https://boxforever.net/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-Host-Windows.exe)
 
 ## Apoie o BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novidades do BoxForever 3.2.1
+## Novidades do BoxForever 3.2.2
 
-- Perfis de controle por jogo e acesso direto às configurações do jogo. As capas baixadas permanecem após limpar o cache.
-- Melhorias no foco e nas transições da biblioteca. Novo modo de preenchimento da tela com proporções preservadas.
-- As introduções de Psychonauts Buka e os gráficos do modo Foco de Jade Empire foram restaurados. Corrigido o carregamento de Morrowind GOTY e True Crime: New York City.
-- Prince of Persia: The Sands of Time usa 128 MiB por padrão. Corrigida a reserva de memória da NV2A no modo expandido.
+- A biblioteca mantém a coluna e o foco ao rolar. Segurar L2 ou R2 repete a navegação por letras. A busca e o jogo selecionado voltam ao sair.
+- A capa continua visível na inicialização com as animações do sistema desativadas. Cada jogo tem ajustes de memória Xbox e ritmo de leitura.
+- Foram corrigidos a tela preta de Marvel vs. Capcom 2 USA rev. 2 e um travamento durante as corridas de Colin McRae Rally 3.
 
-[Notas completas da versão (inglês)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1#english)
+[Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2)
+
+## Banco de dados de compatibilidade
+
+O catálogo reúne 1.021 fichas de jogos do Xbox original e 1.911 observações sobre 759 jogos. Pesquise por nome ou Title ID, alterne entre fichas e lista e filtre por emulador, dispositivo, driver ou fonte. Os relatórios de BoxForever, hakuX e xbased aparecem separadamente. Cada relatório indica a versão e as condições conhecidas. Uma cena que funciona não garante que o jogo possa ser concluído.
+
+**Ajude a ampliar o banco enviando relatos de jogos que funcionam e de problemas.**
+
+- **No site** — abra um jogo no catálogo e selecione a opção para adicionar um relatório. Inclua a versão do emulador, o dispositivo, o resultado e, se possível, a cena.
+- **No aplicativo** — abra o relatório de compatibilidade pela ficha do jogo ou pelo menu de pausa, confira o resumo da sessão e confirme o envio.
+
+Os relatórios passam por moderação. O aplicativo só envia o resumo após a sua confirmação.
+
+[Abrir o catálogo e adicionar um relatório](https://boxforever.net/games/#build=boxforever&lang=pt-br)
 
 ## Do BoxForever 3.1.9
 
@@ -132,7 +136,7 @@ O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), 
 
 ## Compilação e código-fonte
 
-O código da versão 3.2.1 está disponível na tag `boxforever-v3.2.1` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.1/android/README.md)
+O código da versão 3.2.2 está disponível na tag `boxforever-v3.2.2` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.2/android/README.md)
 
 ## Licença e créditos
 
