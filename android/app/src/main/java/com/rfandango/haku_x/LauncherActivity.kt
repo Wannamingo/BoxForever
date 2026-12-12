@@ -116,7 +116,8 @@ class LauncherActivity : ComponentActivity() {
     choices = null
     preparationError = null
     preparing = GameSources.Progress()
-    val animation = if (request.external || !ValueAnimator.areAnimatorsEnabled()) null else libraryLaunch.begin(request.uri)
+    val transition = if (request.external) null
+      else libraryLaunch.begin(request.uri, animateCover = ValueAnimator.areAnimatorsEnabled())
     preparationJob = lifecycleScope.launch {
       var opened = false
       try {
@@ -144,14 +145,14 @@ class LauncherActivity : ComponentActivity() {
             } else {
               if (request.state != null) {
                 val held = RelaunchActivity.heldFrame(this@LauncherActivity)
-                if (animation == null && request.thumbnail != null) {
+                if (transition == null && request.thumbnail != null) {
                   runCatching { request.thumbnail.copyTo(held, overwrite = true) }.onFailure { held.delete() }
                 } else held.delete()
               }
-              val libraryCover = animation?.let { withContext(Dispatchers.IO) { it.encodeCover() } }
-              animation?.finish(keepCover = libraryCover != null)
+              val libraryCover = transition?.let { withContext(Dispatchers.IO) { it.encodeCover() } }
+              transition?.finish(keepCover = libraryCover != null)
               opened = startCore(request.uri, request.path, request.title, request.external, request.state,
-                request.ramMb, result.networkDisc, animatedLaunch = animation != null, libraryCover = libraryCover)
+                request.ramMb, result.networkDisc, animatedLaunch = transition != null, libraryCover = libraryCover)
             }
           }
         }
@@ -164,7 +165,7 @@ class LauncherActivity : ComponentActivity() {
           preparationError = e.message ?: e.toString()
         }
       } finally {
-        if (!opened) libraryLaunch.clear(animation)
+        if (!opened) libraryLaunch.clear(transition)
       }
     }
   }

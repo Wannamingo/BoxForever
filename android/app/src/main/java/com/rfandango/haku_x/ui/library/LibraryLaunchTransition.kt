@@ -61,7 +61,8 @@ internal class LibraryCoverSource {
 
 /** Freeze the selected cover before the library scrolls or the launch dialog closes. */
 internal class LibraryLaunchTransition {
-  class Run(val origin: Rect, val icon: ImageBitmap?, val artwork: CoverArtwork?, val source: LibraryCoverSource) {
+  class Run(val origin: Rect, val icon: ImageBitmap?, val artwork: CoverArtwork?, val source: LibraryCoverSource,
+    val animateCover: Boolean) {
     val placeholderTitle = source.placeholderTitle
     val handoffDrawn = CompletableDeferred<Unit>()
     var coverInOverlay by mutableStateOf(false)
@@ -92,8 +93,8 @@ internal class LibraryLaunchTransition {
     suspend fun finish(keepCover: Boolean) {
       handoffCover = keepCover
       leaving = true
-      // Draw the handoff without waiting for the remainder of the animation.
-      withTimeoutOrNull(100L) { handoffDrawn.await() }
+      // Reuse a static cover that is already on screen. Otherwise give the handoff a frame to draw.
+      if (animateCover || !coverInOverlay || !keepCover) withTimeoutOrNull(100L) { handoffDrawn.await() }
     }
   }
 
@@ -111,14 +112,14 @@ internal class LibraryLaunchTransition {
     if (entries.isEmpty()) sources.remove(uri)
   }
 
-  fun begin(uri: Uri): Run? {
+  fun begin(uri: Uri, animateCover: Boolean): Run? {
     val source = sources[uri]?.lastOrNull { it.coordinates?.isAttached == true } ?: return null
     val coordinates = source.coordinates ?: return null
     val topLeft = coordinates.positionInWindow()
     val bottomRight = coordinates.localToWindow(Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
     if (!topLeft.x.isFinite() || !topLeft.y.isFinite() || !bottomRight.x.isFinite() || !bottomRight.y.isFinite() ||
       bottomRight.x <= topLeft.x || bottomRight.y <= topLeft.y) return null
-    return Run(Rect(topLeft, bottomRight), source.icon, source.artwork, source).also { active = it }
+    return Run(Rect(topLeft, bottomRight), source.icon, source.artwork, source, animateCover).also { active = it }
   }
 
   fun clear(run: Run?) {
@@ -136,7 +137,7 @@ internal fun centeredLaunchCover(viewport: Size, origin: Rect): Rect {
 
 @Composable
 internal fun LibraryLaunchOverlay(run: LibraryLaunchTransition.Run, showProgress: Boolean, onCancel: () -> Unit) {
-  val move = remember(run) { Animatable(0f) }
+  val move = remember(run) { Animatable(if (run.animateCover) 0f else 1f) }
   val fade = remember(run) { Animatable(1f) }
   var windowOrigin by remember(run) { mutableStateOf<Offset?>(null) }
   LaunchedEffect(run, run.leaving) {
@@ -147,8 +148,10 @@ internal fun LibraryLaunchOverlay(run: LibraryLaunchTransition.Run, showProgress
     } else {
       snapshotFlow { windowOrigin }.first { it != null }
       run.coverInOverlay = true
-      move.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
-      if (run.artwork?.bitmap == null && run.icon == null) fade.animateTo(0f, tween(90))
+      if (run.animateCover) {
+        move.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        if (run.artwork?.bitmap == null && run.icon == null) fade.animateTo(0f, tween(90))
+      }
     }
   }
   BackHandler(onBack = onCancel)
@@ -178,7 +181,7 @@ internal fun LibraryLaunchOverlay(run: LibraryLaunchTransition.Run, showProgress
     }
     if (showProgress && !run.leaving) Column(Modifier.align(Alignment.BottomCenter).padding(16.dp),
       horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      CircularProgressIndicator(color = Color.White)
+      if (run.animateCover) CircularProgressIndicator(color = Color.White)
       Text(stringResource(R.string.game_prepare_title), color = Color.White)
       TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel), color = Color.White) }
     }
