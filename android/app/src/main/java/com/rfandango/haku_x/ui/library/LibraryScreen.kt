@@ -53,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -92,7 +93,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -199,9 +199,8 @@ fun LibraryScreen(
   var returnTo by rememberSaveable { mutableStateOf(initialReturnGame) }
   var returningGame by remember { mutableStateOf(returnTo) }
   val returnPosition = remember { returningGame?.let(presentation::returnPosition) }
-  LaunchedEffect(Unit) {
-    if (returnTo == initialReturnGame) returnPosition?.let { vm.setQuery(it.query) }
-  }
+  val search = rememberTextFieldState(initialText = returnPosition?.query.orEmpty())
+  val query = search.text.toString()
   fun clearReturn() {
     if (returnTo == returningGame) returnTo = null
     returningGame = null
@@ -217,8 +216,8 @@ fun LibraryScreen(
     LibraryFilter.NETWORK -> true
     else -> null
   }
-  val visibleGames = remember(state.games, state.info, state.query, state.unavailableGames, network) {
-    state.visibleGames(network)
+  val visibleGames = remember(state.games, state.info, query, state.unavailableGames, network) {
+    state.visibleGames(query, network)
   }
   var recentUris by remember { mutableStateOf(presentation.recent) }
   val displayedGames = remember(recentOnly, favoritesOnly, collection, organization.favorites, recentUris, visibleGames, state.info) {
@@ -249,7 +248,7 @@ fun LibraryScreen(
   fun rememberPosition(game: Game) {
     val anchor = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == gridState.firstVisibleItemIndex }
     presentation.rememberPosition(LibraryPosition(game.uri.toString(), activeFilter.name, selectedCollection,
-      state.query, anchor?.key as? String, gridState.firstVisibleItemScrollOffset,
+      query, anchor?.key as? String, gridState.firstVisibleItemScrollOffset,
       keyboard = inputMode.inputMode == InputMode.Keyboard))
   }
   if (showCollections) LibraryCollectionsDialog(vm.organization, onDismiss = { showCollections = false }, onPick = {
@@ -484,7 +483,7 @@ fun LibraryScreen(
           if (withWordmark) Text("BoxForever", Modifier.padding(end = 16.dp),
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
           BoxWithConstraints(Modifier.weight(1f)) {
-            SearchField(state.query, vm::setQuery, Modifier.fillMaxWidth().then(toolbarTarget(LibraryAction.SEARCH)),
+            SearchField(search, Modifier.fillMaxWidth().then(toolbarTarget(LibraryAction.SEARCH)),
               compact = true, showHint = maxWidth >= 102.dp)
           }
           if (!covers) IconButton(onClick = vm::refresh, modifier = button.then(toolbarTarget(LibraryAction.REFRESH, vm::refresh))) {
@@ -551,7 +550,7 @@ fun LibraryScreen(
         ) {
           Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.library_dashboard))
         }
-        SearchField(state.query, vm::setQuery, Modifier.weight(1f).then(toolbarTarget(LibraryAction.SEARCH)))
+        SearchField(search, Modifier.weight(1f).then(toolbarTarget(LibraryAction.SEARCH)))
         // a newer release found by a check: its notes and download
         if (update != null) {
           val open = { updateDialog = true }
@@ -640,9 +639,9 @@ fun LibraryScreen(
               }
             }, { game, store, slot -> rememberPosition(game); onLoadState(game, store, slot) },
             vm::resolveDisc, libraryView, coverSize, presentation, coverRevision,
-            gridState, state.query, recentOnly, returningGame, carouselCoverSize, presentation.libraryHaptics,
+            gridState, query, recentOnly, returningGame, carouselCoverSize, presentation.libraryHaptics,
             gamepad, controlsAvailable, returnPosition?.takeIf { it.game == returningGame },
-            restoreReady = !state.loading && (returnPosition?.query == null || returnPosition.query == state.query),
+            restoreReady = !state.loading && (returnPosition == null || returnPosition.query == query),
             onRestored = ::clearReturn,
           ) }
           state.loading -> Unit
@@ -657,10 +656,10 @@ fun LibraryScreen(
           activeFilter == LibraryFilter.ALL && !state.localFolderReady -> Message(stringResource(R.string.library_no_folder)) {
             TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_games_folder_title)) }
           }
-          recentOnly -> Message(stringResource(if (state.query.isBlank()) R.string.ui_library_recent_empty
+          recentOnly -> Message(stringResource(if (query.isBlank()) R.string.ui_library_recent_empty
             else R.string.ui_library_no_matches))
-          (favoritesOnly || collection != null) && state.query.isBlank() -> Message(stringResource(R.string.library_group_empty))
-          state.query.isNotBlank() -> Message(stringResource(R.string.ui_library_no_matches))
+          (favoritesOnly || collection != null) && query.isBlank() -> Message(stringResource(R.string.library_group_empty))
+          query.isNotBlank() -> Message(stringResource(R.string.ui_library_no_matches))
           activeFilter == LibraryFilter.NETWORK -> Message(stringResource(R.string.network_folder_no_games))
           else -> Message(stringResource(R.string.library_empty_games))
         }
@@ -1029,7 +1028,7 @@ private fun ConversionDialog(c: Conversion, vm: LibraryViewModel) {
 }
 
 /**
- * The search field (query: its text to start with), slimmer than an OutlinedTextField's 56 dp
+ * The search field, slimmer than an OutlinedTextField's 56 dp
  * minimum. A controller's d-pad passes through it (sideways too while it's empty) and its A opens
  * the keyboard: the focus alone doesn't, which would cover the screen on the way to the buttons
  * beside it; a tap does. It is the state-based field: the value-based one opens the keyboard on any
@@ -1037,15 +1036,10 @@ private fun ConversionDialog(c: Conversion, vm: LibraryViewModel) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier,
+private fun SearchField(state: TextFieldState, modifier: Modifier = Modifier,
   compact: Boolean = false, showHint: Boolean = true) {
   val interaction = remember { MutableInteractionSource() }
   val shape = RoundedCornerShape(22.dp)
-  val state = rememberTextFieldState(query)
-  val change by rememberUpdatedState(onQueryChange)
-  LaunchedEffect(state) {
-    snapshotFlow { state.text.toString() }.collect { change(it) }
-  }
   val focus = LocalFocusManager.current
   val keyboard = LocalSoftwareKeyboardController.current
   // A pressed: the keyboard on focus, which starts the field's input session now; off as it leaves
