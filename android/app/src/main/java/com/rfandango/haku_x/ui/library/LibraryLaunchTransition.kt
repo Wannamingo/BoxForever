@@ -165,13 +165,14 @@ internal fun LibraryLaunchOverlay(run: LibraryLaunchTransition.Run, showProgress
         while (true) awaitPointerEvent(PointerEventPass.Main).changes.forEach { it.consume() }
       }
     }) {
-    windowOrigin?.takeIf { !run.leaving || run.handoffCover }?.let { window ->
+    val moving = run.animateCover && !run.leaving
+    val window = windowOrigin
+    if ((!run.leaving || run.handoffCover) && (!moving || window != null)) {
       Layout(content = { GameCover(run.icon, run.artwork, Modifier.fillMaxSize(), placeholderTitle = run.placeholderTitle) }) { children, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val origin = run.origin.translate(-window)
-        val center = centeredLaunchCover(Size(width.toFloat(), height.toFloat()), origin)
-        val bounds = if (run.leaving) center else lerp(origin, center, move.value)
+        val center = centeredLaunchCover(Size(width.toFloat(), height.toFloat()), run.origin)
+        val bounds = if (moving && window != null) lerp(run.origin.translate(-window), center, move.value) else center
         val cover = children.single().measure(Constraints.fixed(bounds.width.roundToInt().coerceAtLeast(1),
           bounds.height.roundToInt().coerceAtLeast(1)))
         layout(width, height) {
