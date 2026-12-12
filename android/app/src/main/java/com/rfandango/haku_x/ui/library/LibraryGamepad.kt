@@ -103,6 +103,7 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
     private set
   var enabled = false
   var horizontal = false
+  var onVerticalMove: ((Int) -> Boolean)? = null
   var onLetter: ((Int) -> Boolean)? = null
     set(value) {
       if (field !== value) cancelLetterRepeat()
@@ -167,6 +168,20 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
   }
 
   private fun key(event: KeyEvent, active: Boolean): Boolean {
+    val vertical = when (event.keyCode) {
+      KeyEvent.KEYCODE_DPAD_UP -> -1
+      KeyEvent.KEYCODE_DPAD_DOWN -> 1
+      else -> 0
+    }
+    if (vertical != 0) {
+      val key = event.deviceId to event.keyCode
+      if (event.action == KeyEvent.ACTION_UP) return blockedKeys.remove(key)
+      if (active && event.action == KeyEvent.ACTION_DOWN && !event.isCanceled && onVerticalMove?.invoke(vertical) == true) {
+        blockedKeys.add(key)
+        return true
+      }
+      return false
+    }
     when (event.keyCode) {
       KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
         val key = event.deviceId to event.keyCode

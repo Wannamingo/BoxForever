@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.data.Game
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -40,9 +42,14 @@ internal class LibraryCardBringIntoView(private val focusScale: Float) : BringIn
 }
 
 internal class LibraryGridFocus {
+  data class RowMove(val uri: Uri, val direction: Int)
+  data class ColumnAnchor(val uri: Uri, val columns: Int, val column: Int)
+
   private val visible = mutableMapOf<Uri, FocusRequester>()
   var current: Uri? = null
   var jumpTo by mutableStateOf<Int?>(null)
+  var rowMove by mutableStateOf<RowMove?>(null)
+  var columnAnchor: ColumnAnchor? = null
 
   @Composable
   fun register(uri: Uri, requester: FocusRequester) {
@@ -61,6 +68,13 @@ internal class LibraryGridFocus {
     withFrameNanos { }
     return visible[uri]?.requestFocus() == true
   }
+}
+
+internal fun adjacentLibraryRow(index: Int, count: Int, columns: Int, column: Int, direction: Int): Int? {
+  if (columns <= 0 || index !in 0 until count) return null
+  val start = (index / columns + direction) * columns
+  if (start !in 0 until count) return null
+  return (start + column).coerceAtMost(count - 1)
 }
 
 internal fun LazyGridState.isCardFullyVisible(index: Int, focusScale: Float): Boolean {
@@ -85,9 +99,60 @@ internal fun rememberLibraryGridFocus(
   val focusManager = LocalFocusManager.current
   val maxSpeed = with(LocalDensity.current) { 1800.dp.toPx() }
 
+  val moveRow by rememberUpdatedState<(Int) -> Boolean> move@ { direction ->
+    if (gamepad.axis != 0f || focus.jumpTo != null) return@move true
+    val from = focus.rowMove?.uri ?: focus.current ?: return@move false
+    val index = indices[from] ?: return@move false
+    val columns = grid.layoutInfo.maxSpan
+    if (columns <= 0) return@move false
+    val column = focus.columnAnchor?.takeIf { it.uri == from && it.columns == columns }?.column ?: index % columns
+    val target = adjacentLibraryRow(index, games.size, columns, column, direction)
+      ?: return@move (direction > 0 || focus.rowMove != null)
+    val uri = games[target].uri
+    focus.columnAnchor = LibraryGridFocus.ColumnAnchor(uri, columns, column)
+    focus.rowMove = LibraryGridFocus.RowMove(uri, direction)
+    gamepad.focusPending = true
+    true
+  }
+  DisposableEffect(gamepad, enabled) {
+    val action: ((Int) -> Boolean)? = if (enabled) { direction -> moveRow(direction) } else null
+    gamepad.onVerticalMove = action
+    onDispose { if (gamepad.onVerticalMove === action) gamepad.onVerticalMove = null }
+  }
+
+  val rowMove = focus.rowMove
+  LaunchedEffect(enabled, rowMove, indices) {
+    if (!enabled) {
+      focus.rowMove = null
+      focus.columnAnchor = null
+      return@LaunchedEffect
+    }
+    if (rowMove == null) return@LaunchedEffect
+    try {
+      val index = indices[rowMove.uri] ?: return@LaunchedEffect
+      val viewport = grid.layoutInfo
+      if (viewport.visibleItemsInfo.none { it.key == rowMove.uri.toString() }) {
+        val height = viewport.visibleItemsInfo.firstOrNull { it.key == focus.current?.toString() }?.size?.height
+          ?: viewport.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
+        val margin = (height * (focusScale - 1f) / 2f).roundToInt()
+        val offset = if (rowMove.direction > 0) height + margin - viewport.viewportEndOffset
+          else -viewport.viewportStartOffset - margin
+        grid.animateScrollToItem(index, offset)
+      }
+      if (!focus.focus(rowMove.uri)) focusManager.clearFocus(force = true)
+    } finally {
+      if (focus.rowMove === rowMove) {
+        focus.rowMove = null
+        if (focus.jumpTo == null && gamepad.axis == 0f) gamepad.focusPending = false
+      }
+    }
+  }
+
   LibraryLetterNavigation(gamepad, games, enabled && !recentOnly,
     current = { focus.jumpTo ?: indices[focus.current] },
     jump = {
+      focus.rowMove = null
+      focus.columnAnchor = null
       gamepad.focusPending = true
       focus.jumpTo = it
     })
@@ -120,6 +185,8 @@ internal fun rememberLibraryGridFocus(
     snapshotFlow { gamepad.axis != 0f }.collectLatest { active ->
       if (active) {
         input.requestInputMode(InputMode.Keyboard)
+        focus.rowMove = null
+        focus.columnAnchor = null
         gamepad.focusPending = true
         scrolled = true
         val focusedKey = focus.current?.toString()

@@ -77,7 +77,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,6 +97,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -617,6 +618,16 @@ fun LibraryScreen(
       }
       val pullEnabled = inputMode.inputMode == InputMode.Touch
       Box(Modifier.weight(1f).fillMaxWidth().padding(top = if (shortLandscape) 0.dp else 4.dp)
+        .drawWithContent {
+          drawContent()
+          if (pullEnabled && !scan.loading) {
+            val fraction = pullToRefresh.distanceFraction.coerceIn(0f, 1f)
+            if (fraction > 0f) {
+              val stroke = 2.dp.toPx()
+              drawLine(colors.primary, Offset(0f, stroke / 2f), Offset(size.width * fraction, stroke / 2f), stroke)
+            }
+          }
+        }
         .pullToRefresh(state.loading, pullToRefresh, enabled = pullEnabled, onRefresh = vm::refresh)) {
         when {
           displayedGames.isNotEmpty() -> key(activeFilter, selectedCollection) { GameList(displayedGames, state.info, state.icons, state.unavailableGames,
@@ -653,8 +664,6 @@ fun LibraryScreen(
           activeFilter == LibraryFilter.NETWORK -> Message(stringResource(R.string.network_folder_no_games))
           else -> Message(stringResource(R.string.library_empty_games))
         }
-        if (pullEnabled && !state.loading) PullToRefreshDefaults.Indicator(pullToRefresh, isRefreshing = false,
-          modifier = Modifier.align(Alignment.TopCenter))
       }
     }
   }
