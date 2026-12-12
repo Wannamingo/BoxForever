@@ -229,9 +229,10 @@ internal fun LibraryLetterHint(gamepad: LibraryGamepad, modifier: Modifier = Mod
     delay(850)
     if (gamepad.hint === hint) gamepad.clearHint()
   }
+  val colors = MaterialTheme.colorScheme
   Surface(modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.inverseSurface) {
+    shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHighest, contentColor = colors.onSurface) {
     Text(hint.text, Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-      color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.displaySmall)
+      style = MaterialTheme.typography.displaySmall)
   }
 }

@@ -56,6 +56,14 @@ internal class LibraryGridFocus {
   }
 }
 
+internal fun LazyGridState.isCardFullyVisible(index: Int, focusScale: Float): Boolean {
+  val viewport = layoutInfo
+  val item = viewport.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
+  val margin = item.size.height * (focusScale - 1f) / 2f
+  return item.offset.y - margin >= viewport.viewportStartOffset &&
+    item.offset.y + item.size.height + margin <= viewport.viewportEndOffset
+}
+
 @Composable
 internal fun rememberLibraryGridFocus(
   gamepad: LibraryGamepad, grid: LazyGridState, games: List<Game>, enabled: Boolean, recentOnly: Boolean,
@@ -125,11 +133,7 @@ internal fun rememberLibraryGridFocus(
             val layout = grid.layoutInfo
             val visible = layout.visibleItemsInfo
             val current = visible.firstOrNull { games.getOrNull(it.index)?.uri == focus.current }
-            val fullyVisible = current?.let {
-              val margin = (it.size.height * (focusScale - 1f)) / 2f
-              it.offset.y - margin >= layout.viewportStartOffset &&
-                it.offset.y + it.size.height + margin <= layout.viewportEndOffset
-            } ?: false
+            val fullyVisible = current?.let { grid.isCardFullyVisible(it.index, focusScale) } ?: false
             if (!fullyVisible) {
               val middle = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
               val column = current?.column ?: 0

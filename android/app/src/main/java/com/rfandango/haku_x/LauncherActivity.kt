@@ -2,6 +2,7 @@ package com.rfandango.haku_x
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -115,7 +116,7 @@ class LauncherActivity : ComponentActivity() {
     choices = null
     preparationError = null
     preparing = GameSources.Progress()
-    val animation = if (request.external) null else libraryLaunch.begin(request.uri)
+    val animation = if (request.external || !ValueAnimator.areAnimatorsEnabled()) null else libraryLaunch.begin(request.uri)
     preparationJob = lifecycleScope.launch {
       var opened = false
       try {
@@ -147,9 +148,10 @@ class LauncherActivity : ComponentActivity() {
                   runCatching { request.thumbnail.copyTo(held, overwrite = true) }.onFailure { held.delete() }
                 } else held.delete()
               }
-              animation?.finish()
+              val libraryCover = animation?.let { withContext(Dispatchers.IO) { it.encodeCover() } }
+              animation?.finish(keepCover = libraryCover != null)
               opened = startCore(request.uri, request.path, request.title, request.external, request.state,
-                request.ramMb, result.networkDisc, animatedLaunch = animation != null)
+                request.ramMb, result.networkDisc, animatedLaunch = animation != null, libraryCover = libraryCover)
             }
           }
         }
@@ -216,7 +218,7 @@ class LauncherActivity : ComponentActivity() {
         LaunchedEffect(isPreparing) {
           showProgress = false
           if (isPreparing) {
-            delay(700)
+            delay(400)
             showProgress = true
           }
         }
@@ -226,6 +228,7 @@ class LauncherActivity : ComponentActivity() {
               initialSettingsGameKey = intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY),
               initialSettingsGameTitle = intent.getStringExtra(EXTRA_SETTINGS_GAME_TITLE),
               initialSettingsGameSection = intent.getStringExtra(EXTRA_SETTINGS_GAME_SECTION),
+              initialReturnGame = intent.getStringExtra(EXTRA_RETURN_GAME),
               onClose = { finish() },
               needsMigration = needsMigration && !settingsFromGame,
               needsSetup = !folderReady && !settingsFromGame,
@@ -380,6 +383,7 @@ class LauncherActivity : ComponentActivity() {
     memory: Int? = null,
     networkDisc: String? = null,
     animatedLaunch: Boolean = false,
+    libraryCover: ByteArray? = null,
   ): Boolean {
     if (com.rfandango.haku_x.data.LegacyMigration.pending(this)) {
       android.widget.Toast.makeText(this, R.string.migration_recovery_before_game, android.widget.Toast.LENGTH_LONG).show()
@@ -394,6 +398,7 @@ class LauncherActivity : ComponentActivity() {
       if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
       if (memory != null) putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, memory)
       if (animatedLaunch) putExtra(NativeCoreActivity.EXTRA_ANIMATED_LIBRARY_LAUNCH, true)
+      libraryCover?.let { putExtra(NativeCoreActivity.EXTRA_LIBRARY_COVER, it) }
       /* a frontend's: the game alone in the app's task (a library left in it
        * goes), so that what's under it when it closes is the frontend */
       if (launchedExternally) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -469,6 +474,7 @@ class LauncherActivity : ComponentActivity() {
     const val EXTRA_SETTINGS_GAME_KEY = "settings_game_key"
     const val EXTRA_SETTINGS_GAME_TITLE = "settings_game_title"
     const val EXTRA_SETTINGS_GAME_SECTION = "settings_game_section"
+    internal const val EXTRA_RETURN_GAME = "return_game"
     private const val TAG = "hakuX-library"
     /** The dark theme's background (ui/theme Theme.kt), behind Compose. */
     private const val DARK_WINDOW = 0xFF121212.toInt()

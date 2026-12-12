@@ -90,6 +90,7 @@ fun HakuXApp(
   initialSettingsGameKey: String? = null,
   initialSettingsGameTitle: String? = null,
   initialSettingsGameSection: String? = null,
+  initialReturnGame: String? = null,
   onClose: () -> Unit = {},
   needsMigration: Boolean,
   needsSetup: Boolean,
@@ -197,6 +198,7 @@ fun HakuXApp(
         onDashboard = onLaunchDashboard,
         onOpenSettings = { nav.navigate(Routes.SETTINGS) },
         onOpenGame = { game, _ -> nav.navigate(Routes.details(game)) },
+        initialReturnGame = initialReturnGame,
         vm = library,
       )
     }

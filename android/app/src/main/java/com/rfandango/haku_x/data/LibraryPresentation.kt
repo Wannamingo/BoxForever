@@ -8,6 +8,7 @@ import android.util.AtomicFile
 import androidx.core.content.edit
 import com.rfandango.haku_x.R
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -26,6 +27,16 @@ internal enum class LibraryLaunchMode(val id: String, val labelRes: Int) {
       ?: if (legacyAsk) ASK else START
   }
 }
+
+internal data class LibraryPosition(
+  val game: String,
+  val filter: String,
+  val collection: String?,
+  val query: String,
+  val anchor: String?,
+  val offset: Int,
+  val keyboard: Boolean,
+)
 
 /** UI-only preferences and bounded, app-owned cover copies; never writes to game folders. */
 class LibraryPresentation(private val context: Context) {
@@ -71,6 +82,24 @@ class LibraryPresentation(private val context: Context) {
     (0 until minOf(array.length(), 12)).map { array.getString(it) }
   }.getOrDefault(emptyList())
   fun record(uri: String) { prefs.edit { putString("recent", JSONArray(RecentGames.record(recent, uri)).toString()) } }
+
+  internal fun rememberPosition(position: LibraryPosition) {
+    val value = JSONObject().put("game", position.game).put("filter", position.filter)
+      .put("collection", position.collection).put("query", position.query)
+      .put("anchor", position.anchor).put("offset", position.offset).put("keyboard", position.keyboard)
+    prefs.edit { putString("return_position", value.toString()) }
+  }
+
+  internal fun returnPosition(game: String): LibraryPosition? {
+    val raw = prefs.getString("return_position", null) ?: return null
+    return runCatching {
+      val value = JSONObject(raw)
+      if (value.getString("game") != game) return null
+      LibraryPosition(game, value.getString("filter"), value.optString("collection").ifEmpty { null },
+        value.optString("query"), value.optString("anchor").ifEmpty { null }, value.optInt("offset").coerceAtLeast(0),
+        value.optBoolean("keyboard"))
+    }.getOrNull()
+  }
 
   fun coverFile(game: Game, disc: DiscInfo?): File {
     val key = if (disc != null && disc.titleId != 0L) "${disc.titleId}.${disc.version}" else game.uri.toString()

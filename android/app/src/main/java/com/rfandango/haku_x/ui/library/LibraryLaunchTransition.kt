@@ -1,5 +1,6 @@
 package com.rfandango.haku_x.ui.library
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -7,7 +8,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -38,7 +42,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,22 +56,44 @@ internal class LibraryCoverSource {
   var coordinates: LayoutCoordinates? = null
   var icon: ImageBitmap? = null
   var artwork: CoverArtwork? = null
+  var placeholderTitle: String? = null
 }
 
 /** Freeze the selected cover before the library scrolls or the launch dialog closes. */
 internal class LibraryLaunchTransition {
   class Run(val origin: Rect, val icon: ImageBitmap?, val artwork: CoverArtwork?, val source: LibraryCoverSource) {
-    val centered = CompletableDeferred<Unit>()
-    val black = CompletableDeferred<Unit>()
+    val placeholderTitle = source.placeholderTitle
+    val handoffDrawn = CompletableDeferred<Unit>()
     var coverInOverlay by mutableStateOf(false)
     var leaving by mutableStateOf(false)
       private set
+    var handoffCover = false
+      private set
 
-    suspend fun finish() {
-      // Launch can continue even if the activity stops drawing during preparation.
-      withTimeoutOrNull(1200L) { centered.await() }
+    /** A small snapshot for the game activity in the core process. */
+    fun encodeCover(): ByteArray? {
+      val image = artwork?.bitmap ?: icon ?: return null
+      return runCatching {
+        val source = image.asAndroidBitmap()
+        val scale = (384f / maxOf(source.width, source.height)).coerceAtMost(1f)
+        val thumbnail = if (scale == 1f) source else Bitmap.createScaledBitmap(source,
+          (source.width * scale).roundToInt().coerceAtLeast(1), (source.height * scale).roundToInt().coerceAtLeast(1), true)
+        try {
+          ByteArrayOutputStream().use { output ->
+            if (thumbnail.compress(Bitmap.CompressFormat.JPEG, 85, output) && output.size() <= 96 * 1024) output.toByteArray()
+            else null
+          }
+        } finally {
+          if (thumbnail !== source) thumbnail.recycle()
+        }
+      }.getOrNull()
+    }
+
+    suspend fun finish(keepCover: Boolean) {
+      handoffCover = keepCover
       leaving = true
-      withTimeoutOrNull(500L) { black.await() }
+      // Draw the handoff without waiting for the remainder of the animation.
+      withTimeoutOrNull(100L) { handoffDrawn.await() }
     }
   }
 
@@ -100,8 +128,8 @@ internal class LibraryLaunchTransition {
 
 internal fun centeredLaunchCover(viewport: Size, origin: Rect): Rect {
   val aspect = origin.width / origin.height
-  val height = maxOf(viewport.height * .76f, origin.height * 1.12f)
-    .coerceAtMost(minOf(viewport.height * .94f, viewport.width * .9f / aspect))
+  val height = maxOf(viewport.height * .54f, origin.height * 1.2f)
+    .coerceAtMost(minOf(viewport.height * .82f, viewport.width * .9f / aspect))
   val width = height * aspect
   return Rect(Offset((viewport.width - width) / 2f, (viewport.height - height) / 2f), Size(width, height))
 }
@@ -111,46 +139,47 @@ internal fun LibraryLaunchOverlay(run: LibraryLaunchTransition.Run, showProgress
   val move = remember(run) { Animatable(0f) }
   val fade = remember(run) { Animatable(1f) }
   var windowOrigin by remember(run) { mutableStateOf<Offset?>(null) }
-  LaunchedEffect(run) {
-    snapshotFlow { windowOrigin }.first { it != null }
-    run.coverInOverlay = true
-    move.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
-    run.centered.complete(Unit)
-  }
   LaunchedEffect(run, run.leaving) {
     if (run.leaving) {
-      fade.animateTo(0f, tween(140))
       withFrameNanos { }
-      run.black.complete(Unit)
+      withFrameNanos { }
+      run.handoffDrawn.complete(Unit)
+    } else {
+      snapshotFlow { windowOrigin }.first { it != null }
+      run.coverInOverlay = true
+      move.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+      if (run.artwork?.bitmap == null && run.icon == null) fade.animateTo(0f, tween(90))
     }
   }
   BackHandler(onBack = onCancel)
   Box(Modifier.fillMaxSize()
     .clipToBounds()
     .onGloballyPositioned { windowOrigin = it.positionInWindow() }
-    .drawBehind { drawRect(Color.Black.copy(alpha = move.value)) }
+    .drawBehind { drawRect(Color.Black.copy(alpha = if (run.leaving) 1f else .20f + .80f * move.value)) }
     .pointerInput(run) {
       awaitPointerEventScope {
         // Consume taps behind the overlay and allow its own cancel button to handle theirs.
         while (true) awaitPointerEvent(PointerEventPass.Main).changes.forEach { it.consume() }
       }
     }) {
-    windowOrigin?.let { window ->
-      Layout(content = { GameCover(run.icon, run.artwork, Modifier.fillMaxSize()) }) { children, constraints ->
+    windowOrigin?.takeIf { !run.leaving || run.handoffCover }?.let { window ->
+      Layout(content = { GameCover(run.icon, run.artwork, Modifier.fillMaxSize(), placeholderTitle = run.placeholderTitle) }) { children, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val origin = run.origin.translate(-window)
-        val bounds = lerp(origin, centeredLaunchCover(Size(width.toFloat(), height.toFloat()), origin), move.value)
+        val center = centeredLaunchCover(Size(width.toFloat(), height.toFloat()), origin)
+        val bounds = if (run.leaving) center else lerp(origin, center, move.value)
         val cover = children.single().measure(Constraints.fixed(bounds.width.roundToInt().coerceAtLeast(1),
           bounds.height.roundToInt().coerceAtLeast(1)))
         layout(width, height) {
-          cover.placeWithLayer(bounds.left.roundToInt(), bounds.top.roundToInt()) { alpha = fade.value }
+          cover.placeWithLayer(bounds.left.roundToInt(), bounds.top.roundToInt()) { alpha = if (run.leaving) 1f else fade.value }
         }
       }
     }
-    if (showProgress && !run.leaving) Column(Modifier.align(Alignment.BottomCenter),
-      horizontalAlignment = Alignment.CenterHorizontally) {
+    if (showProgress && !run.leaving) Column(Modifier.align(Alignment.BottomCenter).padding(16.dp),
+      horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
       CircularProgressIndicator(color = Color.White)
+      Text(stringResource(R.string.game_prepare_title), color = Color.White)
       TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel), color = Color.White) }
     }
   }

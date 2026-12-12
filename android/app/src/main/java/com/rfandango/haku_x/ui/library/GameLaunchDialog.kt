@@ -103,7 +103,7 @@ internal fun GameLaunchDialog(
     autoRejected = autoResume && found?.latest != null && !found.canResume
     if (initialCheck) {
       initialCheck = false
-      if (found != null && found.latest == null) {
+      if (autoResume && found != null && found.latest == null) {
         onDismiss()
         onLaunch(game)
         return@LaunchedEffect
@@ -120,8 +120,8 @@ internal fun GameLaunchDialog(
     checking = false
   }
   LaunchedEffect(game.uri, key, initialCheck, autoResume) {
-    if (initialCheck && !autoResume) {
-      delay(700)
+    if (initialCheck) {
+      delay(400)
       showCheckProgress = true
     }
   }

@@ -10,11 +10,16 @@ import androidx.compose.ui.zIndex
 
 @Composable
 internal fun Modifier.libraryCardFeedback(
-  enabled: Boolean, focused: Boolean, focusScale: Float = 1.055f,
+  enabled: Boolean, focused: Boolean, focusScale: Float = 1.055f, pressed: Boolean? = null,
 ): Modifier {
-  if (!enabled) return this
-  val scale = animateFloatAsState(if (focused) focusScale else 1f, tween(135), label = "Library focus")
-  return zIndex(if (focused) 1f else 0f).graphicsLayer {
+  if (!enabled && pressed == null) return this
+  val highlighted = enabled && focused
+  val scale = animateFloatAsState(
+    (if (highlighted) focusScale else 1f) * (if (pressed == true) .98f else 1f),
+    tween(if (pressed == true) 80 else 120),
+    label = "Library card feedback",
+  )
+  return zIndex(if (highlighted) 1f else 0f).graphicsLayer {
     scaleX = scale.value
     scaleY = scaleX
   }

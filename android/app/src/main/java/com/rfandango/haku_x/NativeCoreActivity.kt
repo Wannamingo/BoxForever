@@ -647,7 +647,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     updateControllerVisibility()
     setupFpsOverlay()
     setupShaderBuildLine()
-    if (!intent.getBooleanExtra(EXTRA_ANIMATED_LIBRARY_LAUNCH, false) &&
+    val launchCover = intent.getByteArrayExtra(EXTRA_LIBRARY_COVER)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    if (launchCover != null) {
+      showHeldFrame(null, launchCover)
+    } else if (!intent.getBooleanExtra(EXTRA_ANIMATED_LIBRARY_LAUNCH, false) &&
       (intent.getBooleanExtra(EXTRA_RELAUNCH, false) || intent.hasExtra(EXTRA_LOADSTATE))) {
       showHeldFrame(intent.getStringExtra(EXTRA_LOADSTATE))
     }
@@ -2166,6 +2169,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         startActivity(
           Intent(this, LauncherActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .apply {
+              if (!launchedExternally && !dashboard) {
+                putExtra(LauncherActivity.EXTRA_RETURN_GAME, AppPrefs(this@NativeCoreActivity).lastGameUri?.toString())
+              }
+            }
         )
         finish()
       }
@@ -2266,11 +2274,21 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   /** state: the savestate being loaded, or null (the title's own reboot). */
-  private fun showHeldFrame(state: String?) {
+  private fun showHeldFrame(state: String?, launchCover: Bitmap? = null) {
     val layout = mLayout ?: return
-    BitmapFactory.decodeFile(RelaunchActivity.heldFrame(this).path)?.let { frame ->
-      val v = ImageView(this).apply {
-        scaleType = ImageView.ScaleType.FIT_XY
+    (launchCover ?: BitmapFactory.decodeFile(RelaunchActivity.heldFrame(this).path))?.let { frame ->
+      val v = object : ImageView(this) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+          super.onSizeChanged(w, h, oldw, oldh)
+          if (launchCover != null) {
+            val horizontal = (w * .05f).toInt()
+            val vertical = (h * .23f).toInt()
+            setPadding(horizontal, vertical, horizontal, vertical)
+          }
+        }
+      }.apply {
+        scaleType = if (launchCover == null) ImageView.ScaleType.FIT_XY else ImageView.ScaleType.FIT_CENTER
+        if (launchCover != null) setBackgroundColor(Color.BLACK)
         setImageBitmap(frame)
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
       }
@@ -2487,6 +2505,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     const val EXTRA_BOOT_RAM = "boot_ram_mb"
     const val EXTRA_LOADSTATE = "loadstate"
     internal const val EXTRA_ANIMATED_LIBRARY_LAUNCH = "animated_library_launch"
+    internal const val EXTRA_LIBRARY_COVER = "library_cover"
     internal const val EXTRA_REWIND_SESSION = "rewind_session"
     internal const val EXTRA_SESSION_TOUCH_PROFILE = "session_touch_profile"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */
