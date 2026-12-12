@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -337,6 +338,47 @@ static const OvEntry *ov_find(const NcDiscOverlay *o, const char *norm)
         }
     }
     return NULL;
+}
+
+static bool mvc2_sounds_overlay(const NcDiscOverlay *o)
+{
+    static const char target[] = "media\\sounds";
+    if (!o) {
+        return false;
+    }
+    for (unsigned i = 0; i < o->n; i++) {
+        const char *path = o->e[i].path;
+        const size_t n = strlen(path), len = sizeof(target) - 1;
+        const size_t common = n < len ? n : len;
+        if (!strncmp(path, target, common) &&
+            (n == len || (n < len ? target[n] : path[len]) == '\\')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void nc_disc_mvc2_configure(NcDisc *d, uint32_t version, uint32_t region, bool enable)
+{
+    NcDiscFile file = {0};
+    const bool found = disc_find(d, NC_MVC2_SOUNDS_PATH, &file);
+    const bool overlay = mvc2_sounds_overlay(d->ov);
+    d->mvc2_sounds_trace = true;
+    /* Verified USA disc: the empty entry has the archive bit in place of
+     * the directory bit. Match the metadata of the working copy (#62/#77). */
+    d->mvc2_sounds_fix = enable && version == 2 && region == 1 && !overlay && found &&
+                        file.size == 0 && file.attr == 0x20;
+    nc_log("hakuX-native-io", "mvc2-dvd-v1 boot title=43430007 version=%u region=%08x "
+           "path=Media/Sounds overlay=%u found=%u attr=%02x bytes=%u sector=%u enabled=%u policy=%u",
+           version, region, overlay, found, file.attr, file.size, file.sector, enable, d->mvc2_sounds_fix);
+}
+
+void nc_disc_guest_entry(const NcDisc *d, const char *path, NcDiscFile *file)
+{
+    if (d->mvc2_sounds_fix && file->sector < NC_DISC_OVERLAY &&
+        file->size == 0 && file->attr == 0x20 && !strcasecmp(path, NC_MVC2_SOUNDS_PATH)) {
+        file->attr = 0x10;
+    }
 }
 
 bool nc_disc_find(const NcDisc *d, const char *path, NcDiscFile *out)

@@ -93,4 +93,19 @@ class ProblemReportTest {
     assertTrue(evidence.vulkan.getValue("Vulkan prebuild").contains("cache_only=0 full_build_attempts=8"))
     assertTrue(evidence.vulkan.values.none { "/data/" in it })
   }
+
+  @Test fun exportsOnlyStructuredDvdEvidenceFromTheLatestBoot() {
+    val log = """
+      12-02 10:00:00.001 23 24 I hakuX-native-io: mvc2-dvd-v1 boot title=43430007 version=2 region=00000001
+      12-02 10:00:00.002 23 24 I hakuX-native-io: mvc2-dvd-v1 open path=Media/Sounds lookup_status=c0000103
+      12-02 10:01:00.001 25 26 I hakuX-native-io: mvc2-dvd-v1 boot title=43430007 version=2 region=00000001
+      12-02 10:01:00.002 25 26 I hakuX-native-io: mvc2-dvd-v1 attributes path=Media/Sounds raw=20 effective=10
+      12-02 10:01:00.003 25 26 I hakuX-native-io: mvc2-dvd-v1 open path=/data/user/0/private/file.iso
+    """.trimIndent()
+    val evidence = ProblemReport.readEvidence(log.reader().buffered())
+    assertEquals(2, evidence.mvc2Dvd.size)
+    assertTrue(evidence.mvc2Dvd.first().startsWith("12-02 10:01:00.001"))
+    assertTrue(evidence.mvc2Dvd.last().endsWith("raw=20 effective=10"))
+    assertTrue(evidence.errors.isEmpty())
+  }
 }

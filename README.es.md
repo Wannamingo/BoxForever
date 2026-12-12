@@ -6,22 +6,34 @@
 
 BoxForever es un emulador de la Xbox original para Android. Requiere un dispositivo ARM64 con Android 9 o posterior.
 
-**[Descargar APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
+**[Descargar APK 3.2.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-3.2.2-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
-[Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/) · [Jugar por Internet](https://wannamingo.github.io/BoxForever/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+[Sitio oficial de BoxForever](https://boxforever.net/es/) · [Jugar por Internet](https://boxforever.net/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-Host-Windows.exe)
 
 ## Apoya a BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — apoyar en rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novedades de BoxForever 3.2.1
+## Novedades de BoxForever 3.2.2
 
-- Perfiles de mando por juego y acceso directo a sus ajustes. Las carátulas descargadas se conservan al borrar la caché.
-- Mejoras en el foco y las transiciones de la biblioteca. Nuevo modo para llenar la pantalla manteniendo las proporciones.
-- Se han restaurado las introducciones de Psychonauts Buka y los gráficos del modo Concentración de Jade Empire. Se ha corregido la carga de Morrowind GOTY y True Crime: New York City.
-- Prince of Persia: The Sands of Time usa 128 MiB por defecto. Se ha corregido la reserva de memoria de NV2A en el modo ampliado.
+- La biblioteca conserva la columna y el foco al desplazarse. Mantén L2 o R2 para avanzar por letras. Al salir del juego se restauran la búsqueda y la ficha seleccionada.
+- La portada sigue visible al iniciar con las animaciones del sistema desactivadas. Cada ficha incluye ajustes de memoria Xbox y del ritmo de lectura.
+- Se corrigieron la pantalla negra de Marvel vs. Capcom 2 USA rev. 2 y un cierre durante las carreras de Colin McRae Rally 3.
 
-[Notas completas de la versión (inglés)](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1#english)
+[Notas completas de la versión](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2)
+
+## Base de datos de compatibilidad
+
+El catálogo reúne 1021 fichas de Xbox original y 1911 observaciones de 759 juegos. Busca por título o Title ID, alterna entre fichas y lista y filtra por emulador, dispositivo, controlador o fuente. Los informes de BoxForever, hakuX y xbased aparecen por separado. Cada informe indica la versión y las condiciones disponibles. Una escena que funciona no garantiza que se pueda completar el juego.
+
+**Ayuda a ampliar la base enviando informes de partidas correctas y de problemas.**
+
+- **En el sitio** — abre un juego del catálogo y pulsa «Añadir informe». Indica la versión del emulador, el dispositivo, el resultado y, si puedes, la escena.
+- **En la aplicación** — elige el informe de compatibilidad desde la ficha o el menú de pausa, revisa el resumen de la sesión y confirma el envío.
+
+Los informes se revisan antes de publicarse. La aplicación envía el resumen solo después de tu confirmación.
+
+[Abrir el catálogo y añadir un informe](https://boxforever.net/games/#build=boxforever&lang=es)
 
 ## De BoxForever 3.1.9
 
@@ -124,7 +136,7 @@ BoxForever es compatible con ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG 
 
 ## Compilación y código fuente
 
-El código de la versión 3.2.1 está en la etiqueta `boxforever-v3.2.1` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.1/android/README.md)
+El código de la versión 3.2.2 está en la etiqueta `boxforever-v3.2.2` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.2/android/README.md)
 
 ## Licencia y créditos
 

@@ -6,22 +6,34 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 3.2.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-3.2.2-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
-[Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/) · [Игра через интернет](https://wannamingo.github.io/BoxForever/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+[Официальный сайт BoxForever](https://boxforever.net/) · [Игра через интернет](https://boxforever.net/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-Host-Windows.exe)
 
 ## Поддержать BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.2.1
+## Новое в BoxForever 3.2.2
 
-- Выбор профиля геймпада и быстрый вход в настройки игры. Обложки сохраняются после очистки кэша.
-- Запуск и продолжение из библиотеки с более заметным фокусом геймпада. Добавлен режим заполнения экрана с сохранением пропорций.
-- Восстановлены заставки Psychonauts Buka и графика Focus Mode в Jade Empire. Исправлена загрузка в Morrowind GOTY и True Crime: New York City.
-- Для Prince of Persia: The Sands of Time автоматически выбираются 128 МиБ. Исправлено резервирование памяти NV2A в расширенном режиме.
+- Библиотека сохраняет колонку и фокус при навигации. Удержание L2/R2 повторяет переходы по буквам. После игры восстанавливаются поиск и выбранная карточка.
+- Обложка остаётся при запуске даже при выключенных системных анимациях. В карточке игры появился раздел «Совместимость» с памятью Xbox и темпом чтения.
+- Исправлены чёрный экран в Marvel vs. Capcom 2 USA rev. 2 и вылет во время заезда в Colin McRae Rally 3.
 
-[Полный список изменений](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1#русский)
+[Подробности релиза](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2)
+
+## База совместимости игр
+
+В каталоге 1 021 карточка игр первой Xbox и 1 911 наблюдений по 759 играм. Ищите игру по названию или Title ID, переключайтесь между карточками и списком. Фильтры позволяют выбрать эмулятор, устройство, драйвер и источник. Отчёты BoxForever, hakuX и xbased показаны отдельно. В карточке можно посмотреть версию эмулятора, условия и проверенный участок. Успешный запуск одной сцены не гарантирует полное прохождение.
+
+**Помогите пополнить базу. Присылайте отчёты об удачных запусках и проблемах.**
+
+- **На сайте** — откройте игру в каталоге и нажмите «Добавить отчёт». Укажите версию эмулятора, устройство, результат и, если возможно, сцену.
+- **В приложении** — в карточке игры или меню паузы выберите «Отчёт о совместимости», проверьте сводку и подтвердите отправку.
+
+Поступившие отчёты проходят модерацию. Сводка приложения отправляется только после подтверждения.
+
+[Открыть базу и добавить отчёт](https://boxforever.net/games/#build=boxforever&lang=ru)
 
 ## Из BoxForever 3.1.9
 
@@ -124,7 +136,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.2.1 доступны по тегу `boxforever-v3.2.1` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.1/android/README.md)
+Исходники 3.2.2 доступны по тегу `boxforever-v3.2.2` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.2/android/README.md)
 
 ## Лицензия и авторство
 

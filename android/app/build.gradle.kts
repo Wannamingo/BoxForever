@@ -24,7 +24,8 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
-val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl").orNull.orEmpty()
+val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl")
+  .getOrElse("https://boxforever.net/games/")
 val compatibilityReportUrl = providers.gradleProperty("boxForeverCompatibilityReportUrl")
   .getOrElse("https://boxforever.net/api/reports")
 require(!compatibilityReportUrl.any { it == '"' || it == '\\' || it.isWhitespace() })
@@ -53,8 +54,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 65
-    versionName = if (boxForeverBridge) "1.9.1" else "3.2.1"
+    versionCode = if (boxForeverBridge) 42 else 66
+    versionName = if (boxForeverBridge) "1.9.1" else "3.2.2"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())

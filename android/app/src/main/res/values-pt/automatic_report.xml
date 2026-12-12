@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="automatic_report_consent">Enviar os dados do jogo, do dispositivo, das configurações e do desempenho desta sessão para o site de compatibilidade do BoxForever? O relatório será revisto antes da publicação.</string>
+  <string name="automatic_report_send">Enviar relatório</string>
+  <string name="automatic_report_duration">Tempo desde o início · %1$d s</string>
+  <string name="automatic_report_captured">Estatísticas recolhidas · %1$s</string>
+  <string name="automatic_report_no_session">Inicia este jogo para recolher um relatório da sessão.</string>
+  <string name="automatic_report_queued">Relatório em fila. O envio será repetido quando houver ligação à Internet.</string>
+  <string name="automatic_report_received">Relatório recebido. Referência %1$s</string>
+  <string name="automatic_report_rejected">O servidor rejeitou o relatório. Continua guardado neste dispositivo.</string>
+  <string name="automatic_report_save_failed">Não foi possível pôr o relatório em fila. Tenta novamente.</string>
+</resources>

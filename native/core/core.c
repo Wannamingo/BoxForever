@@ -44,7 +44,7 @@ void nc_core_set_loadstate(const char *path)
 static bool core_hook_query(void *opaque, uint32_t eip);
 
 /* An XBE header's certificate: the title ID and version. */
-static bool xbe_title(const uint8_t *h, size_t len, uint32_t *tid, uint32_t *ver)
+static bool xbe_title(const uint8_t *h, size_t len, uint32_t *tid, uint32_t *ver, uint32_t *region)
 {
     if (len < 0x180 || memcmp(h, "XBEH", 4)) {
         return false;
@@ -55,6 +55,9 @@ static bool xbe_title(const uint8_t *h, size_t len, uint32_t *tid, uint32_t *ver
     }
     *tid = nc_rd32(h + cert + 0x08);
     *ver = nc_rd32(h + cert + 0xAC);
+    if (region) {
+        *region = nc_rd32(h + cert + 0xA0);
+    }
     return true;
 }
 
@@ -73,7 +76,7 @@ static bool title_update(const NcDisc *disc, const char *path, char *out, size_t
     uint8_t h[0x1000], u[0x1000];
     uint32_t tid, ver, utid = 0, uver = 0;
     if (!rel || strchr(rel, '\\') || !nc_disc_find(disc, rel, &f) || f.size < sizeof(h) ||
-        !nc_disc_read(disc, &f, 0, h, sizeof(h)) || !xbe_title(h, sizeof(h), &tid, &ver)) {
+        !nc_disc_read(disc, &f, 0, h, sizeof(h)) || !xbe_title(h, sizeof(h), &tid, &ver, NULL)) {
         return false;
     }
     char host[512];
@@ -86,7 +89,7 @@ static bool title_update(const NcDisc *disc, const char *path, char *out, size_t
     if (fp) {
         fclose(fp);
     }
-    if (!read || !xbe_title(u, sizeof(u), &utid, &uver) || utid != tid || uver < ver) {
+    if (!read || !xbe_title(u, sizeof(u), &utid, &uver, NULL) || utid != tid || uver < ver) {
         nc_log("hakuX-native-frontier", "title update %s: not this title's newer version (title %08x version %x, "
                "the disc's %08x %x): the disc's boots", out, read ? utid : 0, read ? uver : 0, tid, ver);
         return false;
@@ -236,6 +239,16 @@ bool nc_core_boot(NcCore *c, int disc_fd, const NcOptions *options)
     if (options->compatibility_session) {
         nc_log("hakuX-native-io", "compat-v1: %s timing %s %08x",
                options->compatibility_session, nc_read_profile_name(c->read_timing_profile), title_id);
+    }
+    if (title_id == 0x43430007u && c->xbe.fd < 0 && c->disc.fd >= 0) {
+        uint8_t header[0x1000];
+        uint32_t disc_title, version, region;
+        if (nc_disc_read(&c->disc, &c->xbe.file, 0, header, sizeof(header)) &&
+            xbe_title(header, sizeof(header), &disc_title, &version, &region) && disc_title == title_id) {
+            /* QA can capture the same DVD diagnostics with the workaround off. */
+            const char *off = getenv("NC_MVC2_SOUNDS_FIX_OFF");
+            nc_disc_mvc2_configure(&c->disc, version, region, !off || strcmp(off, "1"));
+        }
     }
 
     NcCpuConfig cfg = {

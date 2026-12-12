@@ -1069,8 +1069,6 @@ static bool resolve_name(NcKernel *k, uint32_t root, char *name, size_t cap)
     return true;
 }
 
-/* Opens (and creates) a file for NtCreateFile/NtOpenFile. Returns the status;
- * *info receives the IoStatusBlock information. */
 /* An open whose FILE_DIRECTORY_FILE / FILE_NON_DIRECTORY_FILE doesn't fit
  * what the path is: logged (the first 20), as the title may retry it. */
 static uint32_t dir_mismatch(const char *path, uint32_t options, uint32_t st)
@@ -1083,8 +1081,28 @@ static uint32_t dir_mismatch(const char *path, uint32_t options, uint32_t st)
     return st;
 }
 
+typedef enum DiscIoCall {
+    DISC_IO_CREATE,
+    DISC_IO_OPEN,
+    DISC_IO_ATTRIBUTES,
+    DISC_IO_LIST,
+} DiscIoCall;
+
+/* Keep one scoped line per operation, even when the guest retries its probe. */
+static bool mvc2_first_io(NcKernel *k, const char *rel, DiscIoCall call)
+{
+    const unsigned bit = 1u << call;
+    if (!k->disc->mvc2_sounds_trace || (k->mvc2_io_logged & bit) || strcasecmp(rel, NC_MVC2_SOUNDS_PATH)) {
+        return false;
+    }
+    k->mvc2_io_logged |= bit;
+    return true;
+}
+
+/* Opens (and creates) a file for NtCreateFile/NtOpenFile. Returns the status;
+ * *info receives the IoStatusBlock information. */
 static uint32_t do_open(NcKernel *k, uint32_t access, uint32_t share, uint32_t attrs, uint32_t disposition, uint32_t options,
-                        uint32_t *handle, uint32_t *info)
+                        uint32_t *handle, uint32_t *info, DiscIoCall call)
 {
     char name[512], path[512];
     ansi(k, nc_vm_rd32(k->vm, attrs + 4), name, sizeof(name));
@@ -1122,17 +1140,30 @@ static uint32_t do_open(NcKernel *k, uint32_t access, uint32_t share, uint32_t a
         if (disposition != FILE_OPEN && disposition != FILE_OPEN_IF) {
             return STATUS_MEDIA_WRITE_PROTECTED;
         }
-        NcDiscFile df;
-        if (!nc_disc_find(k->disc, rel, &df)) {
-            nc_log("hakuX-native-io", "open %s: not on the disc", path);
-            return STATUS_OBJECT_NAME_NOT_FOUND;
+        NcDiscFile df = {0};
+        const bool found = nc_disc_find(k->disc, rel, &df);
+        const uint8_t raw_attr = df.attr;
+        if (found) {
+            nc_disc_guest_entry(k->disc, rel, &df);
         }
         const bool dir = df.attr & 0x10;
-        if ((options & FILE_DIRECTORY_FILE) && !dir) {
-            return dir_mismatch(path, options, STATUS_NOT_A_DIRECTORY);
+        const uint32_t status = !found ? STATUS_OBJECT_NAME_NOT_FOUND
+                              : (options & FILE_DIRECTORY_FILE) && !dir ? STATUS_NOT_A_DIRECTORY
+                              : (options & FILE_NON_DIRECTORY_FILE) && dir ? STATUS_FILE_IS_A_DIRECTORY
+                              : NC_STATUS_SUCCESS;
+        if (mvc2_first_io(k, rel, call)) {
+            static const char *const operations[] = {"create", "open", "attributes"};
+            nc_log("hakuX-native-io", "mvc2-dvd-v1 %s path=Media/Sounds found=%u overlay=%u "
+                   "raw=%02x effective=%02x bytes=%u sector=%u access=%08x share=%x disposition=%x "
+                   "options=%08x lookup_status=%08x", operations[call], found, df.sector >= NC_DISC_OVERLAY,
+                   raw_attr, df.attr, df.size, df.sector, access, share, disposition, options, status);
         }
-        if ((options & FILE_NON_DIRECTORY_FILE) && dir) {
-            return dir_mismatch(path, options, STATUS_FILE_IS_A_DIRECTORY);
+        if (!found) {
+            nc_log("hakuX-native-io", "open %s: not on the disc", path);
+            return status;
+        }
+        if (status != NC_STATUS_SUCCESS) {
+            return dir_mismatch(path, options, status);
         }
         nf = file_new();
         if (!nf) {
@@ -1265,7 +1296,7 @@ static uint32_t do_open(NcKernel *k, uint32_t access, uint32_t share, uint32_t a
 static uint64_t NtCreateFile(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     uint32_t h = 0, info = 0;
-    uint32_t st = do_open(k, a[1], a[6], a[2], a[7], a[8], &h, &info);
+    uint32_t st = do_open(k, a[1], a[6], a[2], a[7], a[8], &h, &info, DISC_IO_CREATE);
     io_status(k, a[3], st, info);
     if (st == NC_STATUS_SUCCESS) {
         nc_vm_wr32(k->vm, a[0], h);
@@ -1277,7 +1308,7 @@ static uint64_t NtCreateFile(NcKernel *k, NcFrame *f, const uint32_t *a)
 static uint64_t NtOpenFile(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     uint32_t h = 0, info = 0;
-    uint32_t st = do_open(k, a[1], a[4], a[2], FILE_OPEN, a[5], &h, &info);
+    uint32_t st = do_open(k, a[1], a[4], a[2], FILE_OPEN, a[5], &h, &info, DISC_IO_OPEN);
     io_status(k, a[3], st, info);
     if (st == NC_STATUS_SUCCESS) {
         nc_vm_wr32(k->vm, a[0], h);
@@ -2278,9 +2309,23 @@ static unsigned list_dir(NcKernel *k, const NcFile *nf, DirEntry *out, unsigned 
             free(dir);
         }
         const char *rel;
-        if (k->disc->ov && device_of(nf->path, &rel) == -1) {
-            OvList l = {out, &n, cap};
-            nc_disc_overlay_list(k->disc, rel, ov_entry, &l);
+        if (device_of(nf->path, &rel) == -1) {
+            if (k->disc->ov) {
+                OvList l = {out, &n, cap};
+                nc_disc_overlay_list(k->disc, rel, ov_entry, &l);
+            }
+            if (k->disc->mvc2_sounds_fix && !strcasecmp(rel, "\\Media")) {
+                NcDiscFile sounds;
+                if (nc_disc_find(k->disc, NC_MVC2_SOUNDS_PATH, &sounds)) {
+                    nc_disc_guest_entry(k->disc, NC_MVC2_SOUNDS_PATH, &sounds);
+                    for (unsigned i = 0; i < n; i++) {
+                        if (!strcasecmp(out[i].name, "Sounds")) {
+                            out[i].dir = (sounds.attr & 0x10) != 0;
+                            break;
+                        }
+                    }
+                }
+            }
         }
         return n;
     }
@@ -2311,7 +2356,14 @@ static unsigned list_dir(NcKernel *k, const NcFile *nf, DirEntry *out, unsigned 
 static uint64_t NtQueryDirectoryFile(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     NcFile *nf = file_of(k, a[0]);
+    const char *rel;
+    const bool trace_sounds = nf && nf->kind == F_DISC && device_of(nf->path, &rel) == -1 &&
+                              mvc2_first_io(k, rel, DISC_IO_LIST);
     if (!nf || !nf->is_dir) {
+        if (trace_sounds) {
+            nc_log("hakuX-native-io", "mvc2-dvd-v1 list path=Media/Sounds dir=0 status=%08x",
+                   STATUS_INVALID_DEVICE_REQUEST);
+        }
         return nf ? STATUS_INVALID_DEVICE_REQUEST : NC_STATUS_INVALID_HANDLE;
     }
     if (a[7] != 1) {
@@ -2359,6 +2411,9 @@ static uint64_t NtQueryDirectoryFile(NcKernel *k, NcFrame *f, const uint32_t *a)
     }
     if (i >= n) {
         st = nf->dir_next == 0 ? STATUS_NO_SUCH_FILE : STATUS_NO_MORE_FILES;
+        if (trace_sounds) {
+            nc_log("hakuX-native-io", "mvc2-dvd-v1 list path=Media/Sounds dir=1 entries=%u status=%08x", n, st);
+        }
         static unsigned none_logged;
         if (st == STATUS_NO_SUCH_FILE && none_logged++ < 50) {
             nc_log("hakuX-native-io", "list %s mask '%s': nothing matches (%u entries)", nf->path, nf->mask, n);
@@ -2385,6 +2440,9 @@ static uint64_t NtQueryDirectoryFile(NcKernel *k, NcFrame *f, const uint32_t *a)
     nc_wr32(o + 0x3C, nlen);
     memcpy(o + 0x40, e->name, nlen);
     io_status(k, a[4], NC_STATUS_SUCCESS, 0x40 + nlen);
+    if (trace_sounds) {
+        nc_log("hakuX-native-io", "mvc2-dvd-v1 list path=Media/Sounds dir=1 entries=%u status=00000000", n);
+    }
     complete(k, a);
     return NC_STATUS_SUCCESS;
 }
@@ -2395,7 +2453,7 @@ static uint64_t NtQueryDirectoryFile(NcKernel *k, NcFrame *f, const uint32_t *a)
 static uint64_t NtQueryFullAttributesFile(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     uint32_t h = 0, info = 0;
-    uint32_t st = do_open(k, 0, 7, a[0], FILE_OPEN, 0, &h, &info);
+    uint32_t st = do_open(k, 0, 7, a[0], FILE_OPEN, 0, &h, &info, DISC_IO_ATTRIBUTES);
     if (st != NC_STATUS_SUCCESS) {
         return st;
     }

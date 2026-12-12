@@ -26,6 +26,7 @@ internal object ProblemReport {
   private val bootTiming = Regex("compat-v1: ([0-9a-f]{32}) timing (none|console|dvd_streaming) ([0-9a-f]{8})")
   private val sensitive = Regex("(?i)authorization|access.token|refresh.token|client.secret|bearer |oauth|password|cookie")
   private val locations = Regex("(?i)(?:https?://|content://|file://|/(?:storage|sdcard|mnt|data)/)\\S+")
+  private val mvc2DvdLine = Regex("mvc2-dvd-v1 (boot|create|open|attributes|list) ([a-z0-9=/ A-Z_-]+)")
   private val vulkanFields = mapOf(
     "hakuX-hle-back" to mapOf(
       "vk: driver family " to "Vulkan driver family",
@@ -62,7 +63,8 @@ internal object ProblemReport {
     val readProfile: String? = null, val xbeTitle: String? = null)
 
   internal data class Evidence(val driver: String?, val metrics: Metrics?, val errors: List<String>,
-    val scale: String?, val ramMb: String?, val vulkan: Map<String, String>, val compatibility: CompatibilityEvidence?)
+    val scale: String?, val ramMb: String?, val vulkan: Map<String, String>, val compatibility: CompatibilityEvidence?,
+    val mvc2Dvd: List<String>)
 
   fun logId(key: String): String = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
     .joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -98,6 +100,7 @@ internal object ProblemReport {
     var ram: String? = null
     var compatibility: CompatibilityEvidence? = null
     val vulkan = linkedMapOf<String, String>()
+    val mvc2Dvd = linkedMapOf<String, String>()
     val errors = ArrayDeque<String>()
     reader.forEachLine { line ->
       val fields = logLine.matchEntire(line)?.groupValues ?: return@forEachLine
@@ -115,6 +118,13 @@ internal object ProblemReport {
           }
           bootTiming.matchEntire(message)?.destructured?.let { (id, profile, title) ->
             if (id == current.id) compatibility = current.copy(readProfile = profile, xbeTitle = title)
+          }
+        }
+        if (raw.length <= 320) {
+          mvc2DvdLine.matchEntire(raw)?.let { record ->
+            val operation = record.groupValues[1]
+            if (operation == "boot") mvc2Dvd.clear()
+            if (operation == "boot" || "boot" in mvc2Dvd) mvc2Dvd[operation] = "$time $raw"
           }
         }
       }
@@ -144,7 +154,7 @@ internal object ProblemReport {
       }
     }
     return Evidence(listOfNotNull(device, driver).joinToString(" · ").ifEmpty { null },
-      metrics?.copy(presentation = presentation), errors, scale, ram, vulkan, compatibility)
+      metrics?.copy(presentation = presentation), errors, scale, ram, vulkan, compatibility, mvc2Dvd.values.toList())
   }
 
   fun create(context: Context, run: Run): Draft {
@@ -167,6 +177,11 @@ internal object ProblemReport {
         appendLine("Xbox RAM (MiB): requested ${compatibility.ramRequested}, active ${compatibility.ram ?: "not recorded"}, source ${compatibility.ramSource}")
         appendLine("Read timing: requested ${compatibility.readRequested}, active ${compatibility.readProfile ?: "not recorded"}, policy 1")
         appendLine("Launch: ${compatibility.launch}, PID ${compatibility.pid}, loaded XBE title ${compatibility.xbeTitle ?: "not recorded"}")
+      }
+      if (title?.get(1) == "43430007") {
+        val dvd = evidence?.mvc2Dvd.orEmpty()
+        appendLine("Marvel vs. Capcom 2 DVD evidence (last recorded run):")
+        if (dvd.isEmpty()) appendLine("Not recorded") else dvd.forEach { appendLine(it) }
       }
       appendLine()
       if (metrics != null) {

@@ -11,7 +11,6 @@ uint32_t nc_ob_handle(NcKernel *k,uint32_t obj,enum NcObType type) {
     return 0;
 }
 void nc_kernel_trace_trigger(const char *p) { (void)p; }
-bool nc_disc_find(const NcDisc *d,const char *path,NcDiscFile *out) { (void)d;(void)path;(void)out;return false; }
 unsigned test_sharing(NcKernel *k) {
     char dir[]="/data/local/tmp/hakux-share-test-XXXXXX";assert(mkdtemp(dir));nc_io_set_hdd_root(dir);
     char part[512],path[512];snprintf(part,sizeof(part),"%s/Partition1",dir);assert(mkdir(part,0700)==0);
@@ -21,17 +20,17 @@ unsigned test_sharing(NcKernel *k) {
     nc_vm_wr32(k->vm,0x800,0);nc_vm_wr32(k->vm,0x804,0x820);
     nc_wr16(nc_vm_host(k->vm,0x820),(uint16_t)strlen(name));nc_vm_wr32(k->vm,0x824,0x840);
     memcpy(nc_vm_host(k->vm,0x840),name,strlen(name));uint32_t h=0,info=0,h2=0;
-    assert(do_open(k,0x40000000,0,0x800,FILE_OPEN,FILE_SYNCHRONOUS_IO,&h,&info)==0);
-    assert(do_open(k,0x80000000,7,0x800,FILE_OPEN,FILE_SYNCHRONOUS_IO,&h2,&info)==STATUS_SHARING_VIOLATION);
+    assert(do_open(k,0x40000000,0,0x800,FILE_OPEN,FILE_SYNCHRONOUS_IO,&h,&info,DISC_IO_OPEN)==0);
+    assert(do_open(k,0x80000000,7,0x800,FILE_OPEN,FILE_SYNCHRONOUS_IO,&h2,&info,DISC_IO_OPEN)==STATUS_SHARING_VIOLATION);
     /* Conflict must be refused before an overwrite can truncate or rename. */
-    assert(do_open(k,0x40000000,7,0x800,FILE_OVERWRITE,0,&h2,&info)==STATUS_SHARING_VIOLATION);
+    assert(do_open(k,0x40000000,7,0x800,FILE_OVERWRITE,0,&h2,&info,DISC_IO_CREATE)==STATUS_SHARING_VIOLATION);
     struct stat st;assert(stat(path,&st)==0&&st.st_size==8);
     NcFile *nf=file_of(k,h);assert(nf);close(nf->fd);nf->used=false;
-    assert(do_open(k,0x80000000,SHARE_READ,0x800,FILE_OPEN,0,&h,&info)==0);
-    assert(do_open(k,0x80000000,SHARE_READ,0x800,FILE_OPEN,0,&h2,&info)==0);
-    assert(do_open(k,0x40000000,7,0x800,FILE_OPEN,0,&h2,&info)==STATUS_SHARING_VIOLATION);
+    assert(do_open(k,0x80000000,SHARE_READ,0x800,FILE_OPEN,0,&h,&info,DISC_IO_OPEN)==0);
+    assert(do_open(k,0x80000000,SHARE_READ,0x800,FILE_OPEN,0,&h2,&info,DISC_IO_OPEN)==0);
+    assert(do_open(k,0x40000000,7,0x800,FILE_OPEN,0,&h2,&info,DISC_IO_OPEN)==STATUS_SHARING_VIOLATION);
     /* Attribute-only access does not participate in data sharing. */
-    assert(do_open(k,0x80,0,0x800,FILE_OPEN,0,&h2,&info)==0);
+    assert(do_open(k,0x80,0,0x800,FILE_OPEN,0,&h2,&info,DISC_IO_OPEN)==0);
     assert(share_granted(0x10000000)==7);assert(share_granted(0x80)==0);
     for(unsigned i=0;i<MAX_FILES;i++)if(g_files[i].used){if(g_files[i].fd>=0)close(g_files[i].fd);g_files[i].used=false;}
     unlink(path);rmdir(part);rmdir(dir);return 12;
@@ -55,6 +54,107 @@ static bool reload_files(unsigned version)
     assert(!record.fail && record.pos == length);
     nc_buf_free(&bytes);
     return restored;
+}
+
+bool nc_ob_close(NcKernel *k, uint32_t handle)
+{
+    NcFile *file = file_of(k, handle);
+    if (!file) {
+        return false;
+    }
+    file_drop(file);
+    k->handle_table[handle / 4] = (NcHandle){0};
+    return true;
+}
+
+static void dvd_entry(uint8_t *entry, const char *name, uint32_t sector, uint32_t size, uint8_t attr)
+{
+    nc_wr32(entry + 4, sector);
+    nc_wr32(entry + 8, size);
+    entry[12] = attr;
+    entry[13] = (uint8_t)strlen(name);
+    memcpy(entry + 14, name, entry[13]);
+}
+
+static void dvd_name(NcVm *vm, uint32_t root, const char *name)
+{
+    nc_vm_wr32(vm, 0x800, root);
+    nc_vm_wr32(vm, 0x804, 0x820);
+    nc_wr16(nc_vm_host(vm, 0x820), (uint16_t)strlen(name));
+    nc_vm_wr32(vm, 0x824, 0x840);
+    memcpy(nc_vm_host(vm, 0x840), name, strlen(name));
+}
+
+unsigned test_mvc2_dvd(NcKernel *k)
+{
+    char image[] = "/data/local/tmp/hakux-mvc2-XXXXXX";
+    const int fd = mkstemp(image);
+    assert(fd >= 0);
+    uint8_t root[NC_XDVDFS_SECTOR] = {0}, media[NC_XDVDFS_SECTOR] = {0};
+    dvd_entry(root, "Media", 1, sizeof(media), 0x10);
+    dvd_entry(media, "Sounds", 2, 0, 0x20);
+    assert(pwrite(fd, root, sizeof(root), 0) == sizeof(root));
+    assert(pwrite(fd, media, sizeof(media), sizeof(root)) == sizeof(media));
+    NcDisc disc = {.fd = fd, .root_sector = 0, .root_size = sizeof(root)};
+    k->disc = &disc;
+    nc_disc_mvc2_configure(&disc, 2, 1, false);
+
+    uint32_t handle = 0, info = 0;
+    dvd_name(k->vm, 0, "\\Device\\CdRom0\\Media\\Sounds");
+    const uint32_t args_attributes[] = {0x800, 0x900};
+    uint32_t args_list[] = {0, 0, 0, 0, 0x970, 0xa00, 0x100, 1, 0, 1};
+    assert(do_open(k, 0, 7, 0x800, FILE_OPEN, FILE_DIRECTORY_FILE, &handle, &info,
+                   DISC_IO_OPEN) == STATUS_NOT_A_DIRECTORY);
+    assert(NtQueryFullAttributesFile(k, NULL, args_attributes) == NC_STATUS_SUCCESS);
+    assert(!(nc_vm_rd32(k->vm, 0x930) & FILE_ATTRIBUTE_DIRECTORY));
+    assert(do_open(k, 0, 7, 0x800, FILE_OPEN, 0, &handle, &info, DISC_IO_OPEN) == NC_STATUS_SUCCESS);
+    args_list[0] = handle;
+    assert(NtQueryDirectoryFile(k, NULL, args_list) == STATUS_INVALID_DEVICE_REQUEST);
+    assert(nc_ob_close(k, handle));
+
+    nc_disc_mvc2_configure(&disc, 2, 1, true);
+    assert(NtQueryFullAttributesFile(k, NULL, args_attributes) == NC_STATUS_SUCCESS);
+    assert(nc_vm_rd32(k->vm, 0x930) & FILE_ATTRIBUTE_DIRECTORY);
+    assert(nc_vm_rd32(k->vm, 0x928) == 0);
+    assert(do_open(k, 0, 7, 0x800, FILE_OPEN, FILE_NON_DIRECTORY_FILE, &handle, &info,
+                   DISC_IO_OPEN) == STATUS_FILE_IS_A_DIRECTORY);
+    assert(do_open(k, 0, 7, 0x800, FILE_OVERWRITE, 0, &handle, &info,
+                   DISC_IO_CREATE) == STATUS_MEDIA_WRITE_PROTECTED);
+
+    dvd_name(k->vm, 0, "\\Device\\CdRom0\\Media");
+    assert(do_open(k, 0, 7, 0x800, FILE_OPEN, FILE_DIRECTORY_FILE, &handle, &info, DISC_IO_OPEN) == NC_STATUS_SUCCESS);
+    const uint32_t parent = handle;
+    args_list[0] = parent;
+    assert(NtQueryDirectoryFile(k, NULL, args_list) == NC_STATUS_SUCCESS);
+    assert(nc_vm_rd32(k->vm, 0xa38) == FILE_ATTRIBUTE_DIRECTORY);
+    assert(nc_vm_rd32(k->vm, 0xa3c) == 6 && !memcmp(nc_vm_host(k->vm, 0xa40), "Sounds", 6));
+
+    dvd_name(k->vm, parent, "sOuNdS");
+    assert(do_open(k, 0, 7, 0x800, FILE_OPEN_IF, FILE_DIRECTORY_FILE, &handle, &info, DISC_IO_CREATE) == NC_STATUS_SUCCESS);
+    assert(info == 1 && file_of(k, handle)->disc.attr == 0x10 && file_of(k, handle)->is_dir);
+    args_list[0] = handle;
+    assert(NtQueryDirectoryFile(k, NULL, args_list) == STATUS_NO_SUCH_FILE);
+    assert(nc_vm_rd32(k->vm, 0x970) == STATUS_NO_SUCH_FILE && nc_vm_rd32(k->vm, 0x974) == 0);
+    args_list[9] = 0;
+    assert(NtQueryDirectoryFile(k, NULL, args_list) == STATUS_NO_SUCH_FILE);
+
+    NcBuf bytes = {0};
+    assert(nc_file_state_save(&bytes) && !bytes.fail);
+    NcRd record = {.p = bytes.p, .len = bytes.len};
+    assert(nc_file_state_load(&record, 4) && !record.fail && record.pos == record.len);
+    nc_buf_free(&bytes);
+    assert(file_of(k, handle)->is_dir && file_of(k, handle)->disc.attr == 0x10);
+    assert(file_of(k, parent)->nlisting == 1 && file_of(k, parent)->listing[0].dir);
+    assert(NtQueryDirectoryFile(k, NULL, args_list) == STATUS_NO_SUCH_FILE);
+    assert(nc_ob_close(k, handle) && nc_ob_close(k, parent));
+
+    uint8_t unchanged[NC_XDVDFS_SECTOR];
+    assert(pread(fd, unchanged, sizeof(unchanged), sizeof(root)) == sizeof(unchanged));
+    assert(!memcmp(media, unchanged, sizeof(media)));
+    k->disc = NULL;
+    assert(!close(fd) && !unlink(image));
+    puts("PASS MvC2 DVD open, attributes, enumeration and FILE round trip");
+    return 33;
 }
 
 static bool restore_file(const char *saved_host, const char *guest, uint64_t position, unsigned version, int saved_partition)

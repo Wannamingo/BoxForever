@@ -6,19 +6,29 @@
 
 static unsigned checks;
 NcSchedStats g_nc_sched;
+bool nc_apu_timeline_enabled;
 #define CHECK(x) do { checks++; if (!(x)) { fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#x); abort(); } } while(0)
 void nc_log(const char *tag,const char *fmt,...) { (void)tag; (void)fmt; }
+void nc_apu_timeline_write(const char *event, uint32_t a, uint32_t b, uint32_t c)
+{
+    (void)event;
+    (void)a;
+    (void)b;
+    (void)c;
+}
 void nc_kernel_request_stop(NcKernel *k,NcFrame *f,const char *fmt,...) { (void)k;(void)f;(void)fmt; abort(); }
 void nc_kernel_clock_arm(NcKernel *k) { (void)k; }
 void nc_context_set_gpr(NcCpuContext *c,int reg,uint32_t v) { c->blob[reg]=v; }
 bool nc_apc_pending(const NcThread *t) { (void)t;return false; }
 bool nc_apc_deliver(NcKernel *k,NcFrame *f) { (void)k;(void)f;return false; }
+bool nc_apc_queue(NcKernel *k, NcThread *t, const NcApc *a) { (void)k; (void)t; (void)a; return false; }
 uint32_t nc_ob_lookup(NcKernel *k,uint32_t h,enum NcObType *ty) {
     if((h&3)||h/4>=NC_MAX_HANDLES||!k->handle_table[h/4].object)return 0;
     if(ty)*ty=k->handle_table[h/4].type;return k->handle_table[h/4].object;
 }
 extern unsigned test_sharing(NcKernel *k);
 extern unsigned test_file_reopen(void);
+extern unsigned test_mvc2_dvd(NcKernel *k);
 int main(void) {
     NcKernel *k=calloc(1,sizeof(*k));NcVm vm={0};vm.base=calloc(1,1<<20);k->vm=&vm;
     NcThread *a=&k->threads[0],*b=&k->threads[1];k->current=a;k->threads_hi=2;
@@ -58,7 +68,8 @@ int main(void) {
     CHECK(nc_vm_rd32(&vm,0x30c)==45);CHECK(p->n==0);
     /* Truncation is rejected; no stale queue is retained by the next boot. */
     NcRd bad={.p=saved.p,.len=3};CHECK(!nc_ke_ports_load(&bad));nc_ke_ports_reset();CHECK(g_nports==0);
-    checks+=test_sharing(k); checks+=test_file_reopen();free(saved.p);free(vm.base);free(k);
+    checks+=test_sharing(k); checks+=test_file_reopen(); checks+=test_mvc2_dvd(k);
+    free(saved.p);free(vm.base);free(k);
     printf("PASS xbased Android ARM64 CPU-only kernel/I-O regression: %u checks\n",checks);
     return 0;
 }

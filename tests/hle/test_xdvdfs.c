@@ -54,6 +54,57 @@ static void test_tournament_file_lookup(int fd)
     HT_CHECK(!nc_disc_find(&disc, "flash/loadscreen_career_tournament_DetMuscle2.xbck", &file));
 }
 
+static void test_mvc2_sounds_entry(int fd, const char *host)
+{
+    uint8_t root[NC_XDVDFS_SECTOR] = {0}, media[NC_XDVDFS_SECTOR] = {0};
+    NcDisc disc = {.fd = fd, .root_sector = 0, .root_size = sizeof(root)};
+    NcDiscFile file;
+    put_entry(root, "Media", 1, 0x10, 0);
+    put_entry(media, "Sounds", 2, 0x20, 0);
+    nc_wr32(media + 8, 0);
+    HT_CHECK(pwrite(fd, root, sizeof(root), 0) == sizeof(root));
+    HT_CHECK(pwrite(fd, media, sizeof(media), sizeof(root)) == sizeof(media));
+    HT_CHECK(nc_disc_find(&disc, NC_MVC2_SOUNDS_PATH, &file));
+    nc_disc_mvc2_configure(&disc, 2, 4, true);
+    nc_disc_guest_entry(&disc, NC_MVC2_SOUNDS_PATH, &file);
+    HT_CHECK(file.attr == 0x20);
+    nc_disc_mvc2_configure(&disc, 1, 1, true);
+    nc_disc_guest_entry(&disc, NC_MVC2_SOUNDS_PATH, &file);
+    HT_CHECK(file.attr == 0x20);
+    nc_disc_mvc2_configure(&disc, 2, 1, false);
+    nc_disc_guest_entry(&disc, NC_MVC2_SOUNDS_PATH, &file);
+    HT_CHECK(file.attr == 0x20);
+    nc_disc_mvc2_configure(&disc, 2, 1, true);
+    nc_disc_guest_entry(&disc, "\\Media\\Sounds2", &file);
+    HT_CHECK(file.attr == 0x20);
+    nc_disc_guest_entry(&disc, "\\mEdIa\\sOuNdS", &file);
+    HT_CHECK(file.attr == 0x10 && file.size == 0 && file.sector == 2);
+    HT_CHECK(nc_disc_find_orig(&disc, NC_MVC2_SOUNDS_PATH, &file) && file.attr == 0x20);
+    HT_CHECK(nc_disc_find(&disc, NC_MVC2_SOUNDS_PATH, &file) && file.attr == 0x20);
+    HT_CHECK(!nc_disc_find(&disc, "\\Media\\Sounds\\Child", &file));
+
+    nc_wr32(media + 8, 1);
+    HT_CHECK(pwrite(fd, media, sizeof(media), sizeof(root)) == sizeof(media));
+    nc_disc_mvc2_configure(&disc, 2, 1, true);
+    HT_CHECK(!disc.mvc2_sounds_fix);
+    nc_wr32(media + 8, 0);
+    media[12] = 0x10;
+    HT_CHECK(pwrite(fd, media, sizeof(media), sizeof(root)) == sizeof(media));
+    nc_disc_mvc2_configure(&disc, 2, 1, true);
+    HT_CHECK(!disc.mvc2_sounds_fix);
+    HT_CHECK(nc_disc_find(&disc, NC_MVC2_SOUNDS_PATH, &file) && file.attr == 0x10);
+
+    media[12] = 0x20;
+    HT_CHECK(pwrite(fd, media, sizeof(media), sizeof(root)) == sizeof(media));
+    HT_CHECK(nc_disc_overlay_file(&disc, "media/sounds2/file", host));
+    nc_disc_mvc2_configure(&disc, 2, 1, true);
+    HT_CHECK(disc.mvc2_sounds_fix);
+    HT_CHECK(nc_disc_overlay_file(&disc, "media/sounds/file", host));
+    nc_disc_overlay_seal(&disc);
+    nc_disc_mvc2_configure(&disc, 2, 1, true);
+    HT_CHECK(!disc.mvc2_sounds_fix);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -64,6 +115,7 @@ int main(int argc, char **argv)
     HT_CHECK(fd >= 0);
     if (fd >= 0) {
         test_tournament_file_lookup(fd);
+        test_mvc2_sounds_entry(fd, argv[1]);
         close(fd);
         unlink(argv[1]);
     }

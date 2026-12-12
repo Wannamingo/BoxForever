@@ -19,6 +19,7 @@ extern "C" {
  * its files. An overlay file or folder's sector is NC_DISC_OVERLAY plus its
  * index in the overlay, sorted by path (the same whatever the mods' order). */
 #define NC_DISC_OVERLAY 0xF0000000u
+#define NC_MVC2_SOUNDS_PATH "\\Media\\Sounds"
 
 typedef struct NcDiscOverlay NcDiscOverlay;
 
@@ -28,6 +29,8 @@ typedef struct NcDisc {
     uint32_t root_sector;
     uint32_t root_size;
     NcDiscOverlay *ov;     /* NULL: the disc as it is */
+    bool mvc2_sounds_fix;
+    bool mvc2_sounds_trace;
 } NcDisc;
 
 typedef struct NcDiscFile {
@@ -42,6 +45,11 @@ void nc_disc_close(NcDisc *d);
 /* Finds a path such as "\\default.xbe" or "media/x.bin" (either slash,
  * case-insensitive). */
 bool nc_disc_find(const NcDisc *d, const char *path, NcDiscFile *out);
+
+/* Marvel vs. Capcom 2 disc metadata seen by the guest. The raw lookup and
+ * the reader retain the original sectors, sizes and attributes. */
+void nc_disc_mvc2_configure(NcDisc *d, uint32_t version, uint32_t region, bool enable);
+void nc_disc_guest_entry(const NcDisc *d, const char *path, NcDiscFile *file);
 
 /* Reads len bytes at offset off of a file. */
 bool nc_disc_read(const NcDisc *d, const NcDiscFile *f, uint64_t off, void *buf, size_t len);

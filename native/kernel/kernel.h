@@ -299,6 +299,7 @@ struct NcKernel {
     char image_path[128];      /* XeImageFileName ("" = \Device\CdRom0\default.xbe) */
     uint64_t calls;
     unsigned first_ordinal;    /* first kernel call made (0: none yet) */
+    uint8_t mvc2_io_logged;     /* run-local DVD diagnostics, one bit per operation */
 };
 
 bool nc_kernel_init(NcKernel *k, NcVm *vm);

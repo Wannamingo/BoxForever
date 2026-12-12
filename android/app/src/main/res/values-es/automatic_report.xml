@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="automatic_report_consent">¿Enviar al sitio de compatibilidad de BoxForever los datos de este juego, el dispositivo, los ajustes y las estadísticas de rendimiento de la sesión? El informe se revisará antes de publicarse.</string>
+  <string name="automatic_report_send">Enviar informe</string>
+  <string name="automatic_report_duration">Tiempo desde el inicio · %1$d s</string>
+  <string name="automatic_report_captured">Estadísticas recogidas · %1$s</string>
+  <string name="automatic_report_no_session">Inicia este juego para recopilar un informe de sesión.</string>
+  <string name="automatic_report_queued">Informe en cola. El envío se reintentará cuando haya conexión.</string>
+  <string name="automatic_report_received">Informe recibido. Referencia %1$s</string>
+  <string name="automatic_report_rejected">El servidor rechazó el informe. Sigue guardado en este dispositivo.</string>
+  <string name="automatic_report_save_failed">No se pudo poner el informe en cola. Inténtalo de nuevo.</string>
+</resources>
