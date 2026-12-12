@@ -53,6 +53,7 @@ import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.CompatibilityStatus
+import com.rfandango.haku_x.data.CompatibilityWebReport
 import com.rfandango.haku_x.data.ReadTimingMode
 import com.rfandango.haku_x.data.XboxMemory
 import com.rfandango.haku_x.data.GyroscopeMode
@@ -1678,6 +1679,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT)
     }
     item(PauseActionId.REPORT, R.string.problem_report_title, ::showProblemReport)
+    if (!dashboard && CompatibilityWebReport.available) {
+      item(PauseActionId.COMPATIBILITY_REPORT, R.string.compatibility_web_report_title, ::showCompatibilityReport)
+    }
     val panel = PauseMenu(this, title, items)
     val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
     panel.onAction = { action ->
@@ -1932,6 +1936,22 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
           Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_LONG).show()
         }
       }.setNegativeButton(android.R.string.cancel, null))
+  }
+
+  private fun showCompatibilityReport() {
+    val compatibility = compatibilityStatus()
+    val name = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
+    val start = when {
+      intent.hasExtra(EXTRA_LOADSTATE) -> "emulator_state"
+      intent.getBooleanExtra(EXTRA_RELAUNCH, false) -> null
+      else -> "cold"
+    }
+    showMenuDialog(CompatibilityWebReport.confirmation(this, CompatibilityWebReport.Draft(
+      name, gameKey(), version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+      device = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).joinToString(" "),
+      android = android.os.Build.VERSION.RELEASE, ramMb = compatibility?.ramMb,
+      readProfile = compatibility?.readProfile?.id, start = start,
+    )))
   }
 
   private fun showProblemReport() {

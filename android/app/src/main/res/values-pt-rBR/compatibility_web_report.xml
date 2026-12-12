@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="compatibility_web_report_title">Relatório de compatibilidade</string>
+  <string name="compatibility_web_report_intro">O BoxForever abre um rascunho no navegador. Confira o jogo e as configurações e adicione o resultado do teste. Os registros e os jogos salvos ficam no aplicativo.</string>
+  <string name="compatibility_web_report_open">Abrir site</string>
+  <string name="compatibility_web_report_failed">Não foi possível abrir o catálogo de compatibilidade.</string>
+</resources>

@@ -23,6 +23,10 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
+val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl").orNull.orEmpty()
+if (compatibilityUrl.isNotEmpty()) {
+  require(!compatibilityUrl.any { it == '"' || it == '\\' || it.isWhitespace() })
+}
 val slangJniDirectory = providers.gradleProperty("boxForeverSlangJniLibs").orNull?.let { file(it) }
 if (slangJniDirectory != null) {
   require(slangJniDirectory.resolve("arm64-v8a/liblibrashader_capi.so").isFile) {
@@ -48,6 +52,7 @@ android {
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
+    buildConfigField("String", "COMPATIBILITY_CATALOG_URL", "\"$compatibilityUrl\"")
     manifestPlaceholders["boxForeverCleartext"] = httpXisoPrototype.toString()
     manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="compatibility_web_report_title">Отчёт о совместимости</string>
+  <string name="compatibility_web_report_intro">BoxForever откроет черновик в браузере. Проверьте игру и параметры, затем добавьте результат. Журналы и сохранения останутся в приложении.</string>
+  <string name="compatibility_web_report_open">Открыть сайт</string>
+  <string name="compatibility_web_report_failed">Не удалось открыть каталог совместимости.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="compatibility_web_report_title">Informe de compatibilidad</string>
+  <string name="compatibility_web_report_intro">BoxForever abrirá un borrador en el navegador. Revisa el juego y los ajustes y añade el resultado. Los registros y las partidas guardadas permanecen en la aplicación.</string>
+  <string name="compatibility_web_report_open">Abrir sitio</string>
+  <string name="compatibility_web_report_failed">No se pudo abrir el catálogo de compatibilidad.</string>
+</resources>

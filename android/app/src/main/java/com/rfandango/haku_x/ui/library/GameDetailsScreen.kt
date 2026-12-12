@@ -294,6 +294,11 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
         }
       }
       ActionItem(stringResource(R.string.ux_media), null, null) { media = true }
+      if (CompatibilityWebReport.available) {
+        ActionItem(stringResource(R.string.compatibility_web_report_title), null, null) {
+          CompatibilityWebReport.confirmation(context, CompatibilityWebReport.Draft(game.title, key)).show()
+        }
+      }
       ActionItem(stringResource(R.string.problem_report_title), null, null, enabled = !preparingReport) {
         preparingReport = true
         scope.launch {

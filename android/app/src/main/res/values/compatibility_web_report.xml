@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="compatibility_web_report_title">Compatibility report</string>
+  <string name="compatibility_web_report_intro">BoxForever will open a draft in your browser. Review the game and settings there, then add your test result. Logs and save files stay in the app.</string>
+  <string name="compatibility_web_report_open">Open website</string>
+  <string name="compatibility_web_report_failed">Could not open the compatibility catalog.</string>
+</resources>
