@@ -20,6 +20,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -804,7 +806,8 @@ private fun GameList(
         if (input.inputMode == InputMode.Keyboard) gridFocus.focus(games[index].uri)
         onRestored()
       }
-      val focusScroll = if (highlightFocus) LibraryCenteredFocus else LocalBringIntoViewSpec.current
+      val revealCard = remember(focusScale) { LibraryCardBringIntoView(focusScale) }
+      val focusScroll = if (highlightFocus) revealCard else LocalBringIntoViewSpec.current
       CompositionLocalProvider(LocalBringIntoViewSpec provides focusScroll) {
         LibraryGrid(games, info, icons, unavailable, ::launchGame, onOpenGame, coverSize, presentation, coverRevision,
           gridState, libraryHaptics, covers, gridFocus, highlightFocus, focusScale)
@@ -875,10 +878,11 @@ private fun LibraryGrid(
         val disc = info[game.uri]
         var focused by remember { mutableStateOf(false) }
         val highlighted = focused && highlightFocus
+        val revealCard = remember { BringIntoViewRequester() }
         LaunchedEffect(highlighted, index, focusScale) {
           if (highlighted) {
             withFrameNanos { }
-            if (!gridState.isCardFullyVisible(index, focusScale)) gridState.scrollToItem(index)
+            if (!gridState.isCardFullyVisible(index, focusScale)) revealCard.bringIntoView()
           }
         }
         val returnFocus = remember { FocusRequester() }
@@ -898,6 +902,7 @@ private fun LibraryGrid(
               .then(cardWidth)
               .focusRequester(returnFocus)
               .fillMaxWidth()
+              .bringIntoViewRequester(revealCard)
               .onFocusChanged {
                 focused = it.isFocused
                 if (focused) gridFocus.current = game.uri

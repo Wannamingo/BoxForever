@@ -27,9 +27,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
-internal object LibraryCenteredFocus : BringIntoViewSpec {
-  override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-    offset - ((containerSize - size) / 2f).coerceAtLeast(0f)
+internal class LibraryCardBringIntoView(private val focusScale: Float) : BringIntoViewSpec {
+  override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+    val margin = size * (focusScale - 1f) / 2f
+    val leading = offset - margin
+    val trailing = offset + size + margin - containerSize
+    if (leading >= 0f && trailing <= 0f || leading <= 0f && trailing >= 0f) return 0f
+    return if (abs(leading) <= abs(trailing)) leading else trailing
+  }
 }
 
 internal class LibraryGridFocus {
