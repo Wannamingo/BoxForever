@@ -8,7 +8,15 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 **[Download APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-[Official BoxForever website](https://wannamingo.github.io/BoxForever/) · [Play over the internet](https://wannamingo.github.io/BoxForever/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+[Official BoxForever website](https://boxforever.net/en/) · [Play over the internet](https://boxforever.net/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+
+## Game compatibility database
+
+The catalog has 1,021 original Xbox game cards and 1,911 observations covering 759 games. Search by title or Title ID, switch between cards and a list, and filter by emulator, device, driver, or source. BoxForever, hakuX, and xbased reports are shown separately. Each report shows its emulator version and test conditions when available. A successful scene does not guarantee a full playthrough.
+
+**Help expand the database by reporting both successful runs and problems.** Open a game in the catalog and select “Add report”. Include the emulator version, device, result, and scene if available.
+
+[Open the catalog and add a report](https://boxforever.net/games/#build=boxforever&lang=en)
 
 ## Support BoxForever
 

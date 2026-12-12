@@ -8,7 +8,15 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 **[Скачать APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
-[Официальный сайт BoxForever](https://wannamingo.github.io/BoxForever/) · [Игра через интернет](https://wannamingo.github.io/BoxForever/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+[Официальный сайт BoxForever](https://boxforever.net/) · [Игра через интернет](https://boxforever.net/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+
+## База совместимости игр
+
+В каталоге 1 021 карточка игр первой Xbox и 1 911 наблюдений по 759 играм. Ищите игру по названию или Title ID, переключайтесь между карточками и списком. Фильтры позволяют выбрать эмулятор, устройство, драйвер и источник. Отчёты BoxForever, hakuX и xbased показаны отдельно. В карточке можно посмотреть версию эмулятора, условия и проверенный участок. Успешный запуск одной сцены не гарантирует полное прохождение.
+
+**Помогите пополнить базу. Присылайте отчёты об удачных запусках и проблемах.** Откройте игру в каталоге и нажмите «Добавить отчёт». Укажите версию эмулятора, устройство, результат и, если возможно, сцену.
+
+[Открыть базу и добавить отчёт](https://boxforever.net/games/#build=boxforever&lang=ru)
 
 ## Поддержать BoxForever
 

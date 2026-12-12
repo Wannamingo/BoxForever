@@ -8,7 +8,15 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 **[Descargar APK 3.2.1](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.1/BoxForever-3.2.1-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.1) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
-[Sitio oficial de BoxForever](https://wannamingo.github.io/BoxForever/) · [Jugar por Internet](https://wannamingo.github.io/BoxForever/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+[Sitio oficial de BoxForever](https://boxforever.net/es/) · [Jugar por Internet](https://boxforever.net/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.0/BoxForever-Host-Windows.exe)
+
+## Base de datos de compatibilidad
+
+El catálogo reúne 1021 fichas de Xbox original y 1911 observaciones de 759 juegos. Busca por título o Title ID, alterna entre fichas y lista y filtra por emulador, dispositivo, controlador o fuente. Los informes de BoxForever, hakuX y xbased aparecen por separado. Cada informe indica la versión y las condiciones disponibles. Una escena que funciona no garantiza que se pueda completar el juego.
+
+**Ayuda a ampliar la base enviando informes de partidas correctas y de problemas.** Abre un juego del catálogo y pulsa «Añadir informe». Indica la versión del emulador, el dispositivo, el resultado y, si puedes, la escena.
+
+[Abrir el catálogo y añadir un informe](https://boxforever.net/games/#build=boxforever&lang=es)
 
 ## Apoya a BoxForever
 
