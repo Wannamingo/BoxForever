@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -24,6 +25,12 @@ val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "t
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
 val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl").orNull.orEmpty()
+val compatibilityReportUrl = providers.gradleProperty("boxForeverCompatibilityReportUrl")
+  .getOrElse("https://boxforever.net/api/reports")
+require(!compatibilityReportUrl.any { it == '"' || it == '\\' || it.isWhitespace() })
+val compatibilityCoreHash = MessageDigest.getInstance("SHA-256")
+  .digest(file("src/main/jniLibs/arm64-v8a/libhakuxcore.so").readBytes())
+  .joinToString("") { "%02x".format(it) }
 if (compatibilityUrl.isNotEmpty()) {
   require(!compatibilityUrl.any { it == '"' || it == '\\' || it.isWhitespace() })
 }
@@ -53,6 +60,8 @@ android {
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     buildConfigField("String", "COMPATIBILITY_CATALOG_URL", "\"$compatibilityUrl\"")
+    buildConfigField("String", "COMPATIBILITY_REPORT_URL", "\"$compatibilityReportUrl\"")
+    buildConfigField("String", "COMPATIBILITY_CORE_SHA256", "\"$compatibilityCoreHash\"")
     manifestPlaceholders["boxForeverCleartext"] = httpXisoPrototype.toString()
     manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"
 

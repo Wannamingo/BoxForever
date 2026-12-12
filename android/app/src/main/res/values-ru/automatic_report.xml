@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="automatic_report_consent">Отправить данные игры, устройства, настроек и производительности этого сеанса на сайт совместимости BoxForever? Перед публикацией отчёт проверит модератор.</string>
+  <string name="automatic_report_send">Отправить отчёт</string>
+  <string name="automatic_report_duration">С начала запуска · %1$d с</string>
+  <string name="automatic_report_captured">Статистика собрана · %1$s</string>
+  <string name="automatic_report_no_session">Сначала запустите эту игру для сбора статистики сеанса.</string>
+  <string name="automatic_report_queued">Отчёт добавлен в очередь. При доступном интернете приложение автоматически повторит доставку.</string>
+  <string name="automatic_report_received">Отчёт принят. Номер %1$s</string>
+  <string name="automatic_report_rejected">Сервер отклонил отчёт. Он сохранён на устройстве.</string>
+  <string name="automatic_report_save_failed">Не удалось добавить отчёт в очередь. Повторите отправку.</string>
+</resources>

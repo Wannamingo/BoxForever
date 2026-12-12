@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="automatic_report_consent">Send this session’s game, device, settings and performance statistics to the BoxForever compatibility website? Your report will be reviewed before publication.</string>
+  <string name="automatic_report_send">Send report</string>
+  <string name="automatic_report_duration">Time since launch · %1$d seconds</string>
+  <string name="automatic_report_captured">Statistics captured · %1$s</string>
+  <string name="automatic_report_no_session">Launch this game first to collect a session report.</string>
+  <string name="automatic_report_queued">Report queued. Delivery will retry automatically when internet access is available.</string>
+  <string name="automatic_report_received">Report received. Reference %1$s</string>
+  <string name="automatic_report_rejected">The server rejected the report. It is saved on this device.</string>
+  <string name="automatic_report_save_failed">Could not queue the report. Please try again.</string>
+</resources>

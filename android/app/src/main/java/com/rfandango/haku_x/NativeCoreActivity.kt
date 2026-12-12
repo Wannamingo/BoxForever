@@ -54,6 +54,7 @@ import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.CompatibilityStatus
 import com.rfandango.haku_x.data.CompatibilityWebReport
+import com.rfandango.haku_x.data.AutomaticCompatibilityReport
 import com.rfandango.haku_x.data.ReadTimingMode
 import com.rfandango.haku_x.data.XboxMemory
 import com.rfandango.haku_x.data.GyroscopeMode
@@ -131,6 +132,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
   private var calibrationRequested = false
   private var capabilitiesPublished=false
+  private val compatibilitySession = java.util.UUID.randomUUID().toString()
+  private val compatibilityStarted = SystemClock.elapsedRealtime()
+  private var hasCompatibilitySample = false
   private var calibrationPrompted = false
   private val calibrationPrompt:Runnable=object:Runnable {
     override fun run() {
@@ -317,6 +321,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
             }
           )
           .setCancelable(false)
+          .setNeutralButton(R.string.compatibility_web_report_title) { _, _ -> showCompatibilityReport(kind) }
           .setPositiveButton(android.R.string.ok) { _, _ -> exitGame() }
           .show()
         return
@@ -349,6 +354,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         val values = launchSettings?.values
         ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats(false)),
           values?.get(GameSetting.RENDER_SCALE.key), compatibilityStatus()?.ramMb?.toString())
+        if (!dashboard && !calibration.active && menuDialogs == 0 && hasWindowFocus() &&
+          !exitSaving && !relaunchStarted) rememberCompatibilityReport(true)
       }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
     }
@@ -1938,20 +1945,46 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }.setNegativeButton(android.R.string.cancel, null))
   }
 
-  private fun showCompatibilityReport() {
-    val compatibility = compatibilityStatus()
-    val name = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
-    val start = when {
-      intent.hasExtra(EXTRA_LOADSTATE) -> "emulator_state"
-      intent.getBooleanExtra(EXTRA_RELAUNCH, false) -> null
-      else -> "cold"
+  private fun rememberCompatibilityReport(metrics: Boolean) {
+    val prefs = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE)
+    val name = prefs.getString("current_game_title", null) ?: gameName()
+    val settings = launchSettings?.values.orEmpty() + mapOf("ram_requested" to bootRamRequested,
+      "ram_source" to bootRamSource, "read_timing_requested" to bootReadTiming.id)
+    val path = prefs.getString("current_game_relative_path", null)
+    val format = when (path?.substringAfterLast('.')?.lowercase(java.util.Locale.ROOT)) {
+      "cci" -> "CCI"
+      "cso" -> "CSO"
+      "chd" -> "CHD"
+      "iso", "xiso" -> if (reportFullIso == true) "ISO" else "XISO"
+      "xbe" -> "Folder"
+      else -> null
     }
-    showMenuDialog(CompatibilityWebReport.confirmation(this, CompatibilityWebReport.Draft(
-      name, gameKey(), version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-      device = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).joinToString(" "),
-      android = android.os.Build.VERSION.RELEASE, ramMb = compatibility?.ramMb,
-      readProfile = compatibility?.readProfile?.id, start = start,
-    )))
+    AutomaticCompatibilityReport.remember(this, AutomaticCompatibilityReport.Sample(
+      gameKey(), name, compatibilitySession, (SystemClock.elapsedRealtime() - compatibilityStarted) / 1000,
+      compatibilityStatus(), settings, if (metrics) nativeGetPresentationStats(false) else null,
+      if (metrics) nativeGetProblemStats() else null, if (metrics) nativeGetFrameStats() else null,
+      when {
+        intent.hasExtra(EXTRA_LOADSTATE) -> "emulator_state"
+        intent.getBooleanExtra(EXTRA_RELAUNCH, false) -> "guest_relaunch"
+        else -> "cold"
+      }, format, nativePostShaderStatus(), nativeSlangStatus()))
+    hasCompatibilitySample = true
+  }
+
+  private fun showCompatibilityReport(fatalKind: Int? = null) {
+    if (!hasCompatibilitySample) rememberCompatibilityReport(false)
+    val key = gameKey()
+    val uri = discUri
+    val waiting = showMenuDialog(AlertDialog.Builder(this).setMessage(R.string.problem_report_preparing).setCancelable(false))
+    Thread({
+      val hash = AutomaticCompatibilityReport.fingerprint(applicationContext, uri)
+      AutomaticCompatibilityReport.prepareConfirmation(this, key, fatalKind, hash) { builder ->
+        if (!isFinishing && !isDestroyed) {
+          showMenuDialog(builder)
+          waiting.dismiss()
+        }
+      }
+    }, "CompatibilityReportIdentity").start()
   }
 
   private fun showProblemReport() {

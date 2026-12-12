@@ -169,6 +169,7 @@ class LauncherActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    runCatching { com.rfandango.haku_x.data.CompatibilityReportJob.schedule(this) }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
         while (isActive) {

@@ -32,6 +32,11 @@
     android:theme="@style/Theme.HakuX">
 
     <service
+      android:name=".data.CompatibilityReportJob"
+      android:exported="true"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+
+    <service
       android:name=".data.CloudGameDataJob"
       android:exported="true"
       android:permission="android.permission.BIND_JOB_SERVICE" />
