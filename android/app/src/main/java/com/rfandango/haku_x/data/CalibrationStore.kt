@@ -15,6 +15,9 @@ data class CalibrationSession(
   val original: GraphicsOptions, val candidates: List<GraphicsOptions>, val created: Long,
   var index: Int=0, var phase: String="ready", var runs: List<CalibrationRun> = emptyList(),
   var error: String?=null,
+  val ramRequested: String? = null,
+  val readTiming: String? = null,
+  val readProfile: String? = null,
 )
 
 /** One foreground process owns a session at a time; native writes before yielding to the coordinator. */
@@ -25,9 +28,11 @@ class CalibrationStore(private val context: Context) {
   fun checkpoint(id: String) = File(directory(id),"checkpoint.hxs")
   fun thumb(id: String) = File(directory(id),"checkpoint.jpg")
   private fun sessionFile(id: String) = AtomicFile(File(directory(id),"session.json"))
-  fun create(game: String,title: String,disc: String, original: GraphicsOptions, ceiling: Int): CalibrationSession {
+  internal fun create(game: String,title: String,disc: String, original: GraphicsOptions, ceiling: Int,
+    ramRequested: String, readTiming: ReadTimingMode, readProfile: ReadTimingProfile): CalibrationSession {
     val s=CalibrationSession(UUID.randomUUID().toString(),game,title,disc,configurationKey(game),original,
-      CalibrationPolicy.candidates(original,ceiling),System.currentTimeMillis())
+      CalibrationPolicy.candidates(original,ceiling),System.currentTimeMillis(),
+      ramRequested = ramRequested, readTiming = readTiming.id, readProfile = readProfile.id)
     require(pending()?.phase in listOf(null,"complete","discarded"))
     directory(s.id).mkdirs();write(s);File(root,"pending").writeText(s.id);return s
   }
@@ -36,6 +41,7 @@ class CalibrationStore(private val context: Context) {
       .put("title",s.title).put("disc",s.disc).put("device",s.device).put("created",s.created)
       .put("original",graphics(s.original)).put("candidates",JSONArray(s.candidates.map(::graphics)))
       .put("index",s.index).put("phase",s.phase).put("error",s.error)
+      .put("ramRequested",s.ramRequested).put("readTiming",s.readTiming).put("readProfile",s.readProfile)
       .put("runs",JSONArray(s.runs.map { r -> JSONObject().put("options",graphics(r.options))
         .put("metrics",r.metrics?.let(::metrics)).put("error",r.error) }))
     atomicWrite(sessionFile(s.id),json)
@@ -52,21 +58,31 @@ class CalibrationStore(private val context: Context) {
       (0 until runs.length()).map { k -> runs.getJSONObject(k).let { r ->
         CalibrationRun(graphics(r.getJSONObject("options")),r.optJSONObject("metrics")?.let(::metrics),
           r.optString("error").takeIf { it.isNotEmpty() && it!="null" }) } },
-      j.optString("error").takeIf { it.isNotEmpty() && it!="null" })
+      j.optString("error").takeIf { it.isNotEmpty() && it!="null" },
+      j.optString("ramRequested").takeIf { it == "auto" || XboxMemory.parse(it) != null },
+      ReadTimingMode.parse(j.optString("readTiming"))?.id, ReadTimingProfile.parse(j.optString("readProfile"))?.id)
       .also { require(it.index in 0..it.candidates.size) }
   }.getOrNull()
 
   private fun profileFile(game:String) = AtomicFile(File(root,"profiles/${digest(game)}.json"))
-  fun measured(game: String): CalibrationRun? = runCatching {
+  fun measured(game: String): CalibrationRun? {
+    val run = RunSettings(AppPrefs(context), GameOverrides(context, game))
+    return measured(game, run.ramMb, run.readTimingMode)
+  }
+  internal fun measured(game: String, ram: Int, readTiming: ReadTimingMode): CalibrationRun? = runCatching {
     val j=profileFile(game).openRead().bufferedReader().use { JSONObject(it.readText()) }
     require(j.getString("device")==configurationKey(game) && j.getInt("schema")==CalibrationPolicy.SCHEMA)
+    require(j.getInt("ram") == ram && j.getString("readTiming") == readTiming.id)
     CalibrationRun(graphics(j.getJSONObject("options")),metrics(j.getJSONObject("metrics"))).also { require(it.metrics!!.valid) }
   }.getOrNull()
   fun publish(s: CalibrationSession, winner: CalibrationRun) {
     require(s.device==configurationKey(s.game) && winner.metrics?.valid==true)
+    val ram = requireNotNull(XboxMemory.savedRamMb(checkpoint(s.id)))
+    val readTiming = requireNotNull(ReadTimingMode.parse(s.readTiming))
     atomicWrite(profileFile(s.game),JSONObject().put("schema",CalibrationPolicy.SCHEMA).put("device",s.device)
       .put("game",s.game).put("measuredAt",System.currentTimeMillis()).put("options",graphics(winner.options))
-      .put("metrics",metrics(winner.metrics!!)).put("session",s.id))
+      .put("metrics",metrics(winner.metrics!!)).put("session",s.id)
+      .put("ram", ram).put("readTiming", readTiming.id))
   }
   fun cleanupCheckpoint(id: String) {
     val dir=directory(id)
@@ -84,7 +100,7 @@ class CalibrationStore(private val context: Context) {
     } else ""
     return digest(deviceKey(context, overrides.gpuDriver)+"|aniso="+options[ExperienceSetting.ANISOTROPY]+"|movie="+options[ExperienceSetting.MOVIE_ASPECT]+
       "|"+options.dynamicArgument()+
-      PostShaders.calibrationSuffix(options) + horPlus)
+      PostShaders.calibrationSuffix(options) + horPlus + "|compat-v1=${run.ramMb}/${run.readTimingMode.id}")
   }
   companion object {
     fun active(context:Context,game:String) {

@@ -203,6 +203,9 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       }
       ActionItem(stringResource(R.string.interface_graphics), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings,
         enabled = !loading || disc != null) { onSettings(game, disc, SettingsCategory.GRAPHICS) }
+      ActionItem(stringResource(R.string.game_compatibility_section), null, null, enabled = !loading || disc != null) {
+        onSettings(game, disc, SettingsCategory.SYSTEM)
+      }
       ActionItem(stringResource(R.string.ui_category_controls), null, null, enabled = !loading || disc != null) {
         onSettings(game, disc, SettingsCategory.CONTROLS)
       }

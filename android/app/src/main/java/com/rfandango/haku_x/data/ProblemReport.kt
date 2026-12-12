@@ -20,7 +20,10 @@ internal object ProblemReport {
   private const val TAG = "hakuX-report"
   private const val MAX_ERRORS = 24
   private val titleKey = Regex("([0-9A-F]{8})\\.(\\d+)")
-  private val logLine = Regex("^(\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d+)\\s+\\d+\\s+\\d+\\s+([DIWEF])\\s+([\\w-]+)\\s*:\\s*(.*)$")
+  private val logLine = Regex("^(\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d+)\\s+(\\d+)\\s+\\d+\\s+([DIWEF])\\s+([\\w-]+)\\s*:\\s*(.*)$")
+  private val bootStart = Regex("compat-v1: ([0-9a-f]{32}) start (auto|64|128) (auto|manual|savestate|session) (auto|on|off) (cold|savestate|guest_relaunch|calibration)")
+  private val bootRam = Regex("compat-v1: ([0-9a-f]{32}) ram (64|128)")
+  private val bootTiming = Regex("compat-v1: ([0-9a-f]{32}) timing (none|console|dvd_streaming) ([0-9a-f]{8})")
   private val sensitive = Regex("(?i)authorization|access.token|refresh.token|client.secret|bearer |oauth|password|cookie")
   private val locations = Regex("(?i)(?:https?://|content://|file://|/(?:storage|sdcard|mnt|data)/)\\S+")
   private val vulkanFields = mapOf(
@@ -54,8 +57,12 @@ internal object ProblemReport {
     val metrics: Metrics? = null)
   data class Draft(val body: String, val file: File)
 
+  internal data class CompatibilityEvidence(val id: String, val pid: String, val ramRequested: String,
+    val ramSource: String, val readRequested: String, val launch: String, val ram: String? = null,
+    val readProfile: String? = null, val xbeTitle: String? = null)
+
   internal data class Evidence(val driver: String?, val metrics: Metrics?, val errors: List<String>,
-    val scale: String?, val ramMb: String?, val vulkan: Map<String, String>)
+    val scale: String?, val ramMb: String?, val vulkan: Map<String, String>, val compatibility: CompatibilityEvidence?)
 
   fun logId(key: String): String = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
     .joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -89,13 +96,28 @@ internal object ProblemReport {
     var presentation: PresentationMetrics? = null
     var scale: String? = null
     var ram: String? = null
+    var compatibility: CompatibilityEvidence? = null
     val vulkan = linkedMapOf<String, String>()
     val errors = ArrayDeque<String>()
     reader.forEachLine { line ->
       val fields = logLine.matchEntire(line)?.groupValues ?: return@forEachLine
-      val (time, level, tag, raw) = fields.drop(1)
+      val (time, pid, level, tag, raw) = fields.drop(1)
       if (!tag.startsWith("hakuX") || sensitive.containsMatchIn(raw)) return@forEachLine
       val message = (locations.find(raw)?.let { raw.substring(0, it.range.first) + "[path]" } ?: raw).take(320)
+      if (tag == "hakuX-app") {
+        bootStart.matchEntire(message)?.destructured?.let { (id, requestedRam, source, requestedRead, launch) ->
+          compatibility = CompatibilityEvidence(id, pid, requestedRam, source, requestedRead, launch)
+        }
+      } else if (tag == "hakuX-native-io") {
+        compatibility?.takeIf { it.pid == pid }?.let { current ->
+          bootRam.matchEntire(message)?.destructured?.let { (id, effectiveRam) ->
+            if (id == current.id) compatibility = current.copy(ram = effectiveRam)
+          }
+          bootTiming.matchEntire(message)?.destructured?.let { (id, profile, title) ->
+            if (id == current.id) compatibility = current.copy(readProfile = profile, xbeTitle = title)
+          }
+        }
+      }
       if (tag == "hakuX-hle-back") {
         if (message.startsWith("vk: device ")) device = message.substringBefore(" floor=").removePrefix("vk: ")
         if (message.startsWith("vk: driver \"")) driver = message.removePrefix("vk: driver ")
@@ -122,7 +144,7 @@ internal object ProblemReport {
       }
     }
     return Evidence(listOfNotNull(device, driver).joinToString(" · ").ifEmpty { null },
-      metrics?.copy(presentation = presentation), errors, scale, ram, vulkan)
+      metrics?.copy(presentation = presentation), errors, scale, ram, vulkan, compatibility)
   }
 
   fun create(context: Context, run: Run): Draft {
@@ -138,7 +160,14 @@ internal object ProblemReport {
       appendLine("Vulkan: ${evidence?.driver ?: "not recorded"}")
       evidence?.vulkan?.forEach { (label, value) -> appendLine("$label: $value") }
       appendLine("Render scale: ${run.scale ?: evidence?.scale ?: "not recorded"}")
-      appendLine("Xbox RAM (MiB): ${run.ramMb?.toString() ?: evidence?.ramMb ?: "not recorded"}")
+      val compatibility = evidence?.compatibility
+      if (compatibility == null) {
+        appendLine("Xbox RAM (MiB): ${run.ramMb?.toString() ?: evidence?.ramMb ?: "not recorded"}")
+      } else {
+        appendLine("Xbox RAM (MiB): requested ${compatibility.ramRequested}, active ${compatibility.ram ?: "not recorded"}, source ${compatibility.ramSource}")
+        appendLine("Read timing: requested ${compatibility.readRequested}, active ${compatibility.readProfile ?: "not recorded"}, policy 1")
+        appendLine("Launch: ${compatibility.launch}, PID ${compatibility.pid}, loaded XBE title ${compatibility.xbeTitle ?: "not recorded"}")
+      }
       appendLine()
       if (metrics != null) {
         if (metrics.count > 0) {

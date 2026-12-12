@@ -79,6 +79,11 @@ class GameCalibration(private val activity: NativeCoreActivity, private val rest
           finished=true;view.visibility=View.GONE;temperatures.close();restored();return
         }
       } else {
+        val expectedReadProfile = ReadTimingProfile.parse(s.readProfile)
+        if (shown && expectedReadProfile != null && activity.compatibilityStatus()?.readProfile != expectedReadProfile) {
+          finish(null, activity.getString(R.string.cal_device_changed), cancelled = true)
+          return
+        }
         val t=temperatures.readings
         fun hottest(old:Double?,next:Float?)=next?.toDouble()?.let { max(old?:it,it) }?:old
         cpu=hottest(cpu,t.cpu?:t.soc);gpu=hottest(gpu,t.gpu);battery=hottest(battery,t.battery)

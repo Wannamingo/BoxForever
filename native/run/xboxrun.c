@@ -372,7 +372,7 @@ int main(int argc, char **argv)
     }
     nc_log("hakuX-native", "xboxrun: disc %s, hdd %s", argv[1], nc_io_hdd_root());
 
-    if (!nc_core_boot(&g_core, fd)) {
+    if (!nc_core_boot(&g_core, fd, &opt)) {
         nc_log("hakuX-native-frontier", "boot failed%s%s", nc_hle_fatal() ? ": " : "",
                nc_hle_fatal() ? nc_hle_fatal() : "");
         return nc_hle_fatal_kind() == NC_FATAL_STATE ? 8 : 1;

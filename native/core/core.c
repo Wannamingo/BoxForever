@@ -102,7 +102,7 @@ static bool boot_failed(const char *why)
     return false;
 }
 
-bool nc_core_boot(NcCore *c, int disc_fd)
+bool nc_core_boot(NcCore *c, int disc_fd, const NcOptions *options)
 {
     memset(c, 0, sizeof(*c));
     c->disc.fd = -1;
@@ -113,7 +113,14 @@ bool nc_core_boot(NcCore *c, int disc_fd)
     /* a savestate's kernel objects are where its boot made them (KERN v3
      * moved the pool's first range) */
     nc_kernel_pool_for(g_loadstate[0] ? nc_kern_state_kprocess(g_loadstate) : 0);
-    if (!nc_vm_init(&c->vm, ram) || !nc_kernel_init(&c->kernel, &c->vm)) {
+    if (!nc_vm_init(&c->vm, ram)) {
+        return boot_failed("The emulated console couldn't be set up.");
+    }
+    if (options->compatibility_session) {
+        nc_log("hakuX-native-io", "compat-v1: %s ram %u",
+               options->compatibility_session, c->vm.ram_size >> 20);
+    }
+    if (!nc_kernel_init(&c->kernel, &c->vm)) {
         return boot_failed("The emulated console couldn't be set up.");
     }
     if (g_relaunch) {
@@ -216,17 +223,19 @@ bool nc_core_boot(NcCore *c, int disc_fd)
     } else if (c->xbe.info.title_id == 0x54540004u) {
         c->kernel.tsc_clock = NC_TSC_SERIOUS_SAM;
     }
-    /* The Sands of Time uses about 1 MiB more Xbox RAM in the first
-     * level when reads complete at host speed. Morrowind's original and
-     * GOTY editions need console read timing during exterior cell loads. */
     const uint32_t title_id = c->xbe.info.title_id;
-    c->kernel.pace_reads = title_id == 0x5553001du || title_id == 0x42530001u || title_id == 0x42530005u;
+    c->read_timing_profile = nc_read_timing_resolve(title_id, options->read_timing);
+    c->kernel.pace_reads = c->read_timing_profile == NC_READ_PROFILE_CONSOLE;
     if (c->kernel.pace_reads) {
         nc_log("hakuX-native-io", "console read timing for %08x", title_id);
     }
-    c->kernel.limit_dvd_streaming = title_id == 0x41560045u;
+    c->kernel.limit_dvd_streaming = c->read_timing_profile == NC_READ_PROFILE_DVD_STREAMING;
     if (c->kernel.limit_dvd_streaming) {
         nc_log("hakuX-native-io", "DVD streaming limited to 6 MB/s and 100 reads/s for %08x", title_id);
+    }
+    if (options->compatibility_session) {
+        nc_log("hakuX-native-io", "compat-v1: %s timing %s %08x",
+               options->compatibility_session, nc_read_profile_name(c->read_timing_profile), title_id);
     }
 
     NcCpuConfig cfg = {

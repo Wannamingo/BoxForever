@@ -7,6 +7,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProblemReportTest {
+  @Test fun startupRecordsAreConfirmedBeforeVideoAndBelongToOneBoot() {
+    val old = "1".repeat(32)
+    val current = "a".repeat(32)
+    val prefix = """
+      12-02 10:00:00.001 100 101 I hakuX-app: compat-v1: $old start auto auto on cold
+      12-02 10:00:00.002 100 101 I hakuX-native-io: compat-v1: $old ram 128
+      12-02 10:00:00.003 100 101 I hakuX-native-io: compat-v1: $old timing console 5553001d
+      12-02 10:00:01.001 200 200 I hakuX-app: compat-v1: $current start 128 savestate off savestate
+      12-02 10:00:01.002 200 201 I hakuX-native-io: compat-v1: $old timing console 5553001d
+      12-02 10:00:01.003 100 101 I hakuX-native-io: compat-v1: $current ram 128
+    """.trimIndent()
+    val startup = requireNotNull(ProblemReport.readEvidence(prefix.reader().buffered()).compatibility)
+    assertEquals("200", startup.pid)
+    assertEquals("128", startup.ramRequested)
+    assertEquals("savestate", startup.ramSource)
+    assertEquals("off", startup.readRequested)
+    assertNull(startup.ram)
+    assertNull(startup.readProfile)
+    val log = prefix + "\n" + """
+      12-02 10:00:01.004 200 201 I hakuX-native-io: compat-v1: $current ram 64
+      12-02 10:00:01.005 200 201 I hakuX-native-io: compat-v1: $current timing none 5553001d
+    """.trimIndent()
+    val confirmed = requireNotNull(ProblemReport.readEvidence(log.reader().buffered()).compatibility)
+    assertEquals("64", confirmed.ram)
+    assertEquals("none", confirmed.readProfile)
+    assertEquals("5553001d", confirmed.xbeTitle)
+  }
+
   @Test fun identifiesSourceFormatAndKeepsRevisionsSeparate() {
     assertEquals("XBE folder", ProblemReport.format("default.xbe", folder = true))
     assertEquals("CSO", ProblemReport.format("game.1.cso", folder = false))

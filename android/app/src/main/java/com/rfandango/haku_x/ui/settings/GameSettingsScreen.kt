@@ -34,6 +34,8 @@ import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.data.RenderScale
 import com.rfandango.haku_x.data.XboxMemory
+import com.rfandango.haku_x.data.ReadTimingMode
+import com.rfandango.haku_x.data.ReadTimingProfile
 import com.rfandango.haku_x.data.XboxVblank
 import com.rfandango.haku_x.data.PictureControl
 import com.rfandango.haku_x.ui.common.ChoiceDialog
@@ -59,7 +61,7 @@ private class Overridable(
   val global: (AppPrefs) -> String,
   val label: @Composable (String) -> String,
 ) {
-  val defaultLabel get() = if (setting == GameSetting.RAM_MB) R.string.game_memory_auto else R.string.game_settings_global
+  val compatibility get() = setting == GameSetting.RAM_MB || setting == GameSetting.READ_TIMING
 }
 
 private val ON_OFF = listOf("true", "false")
@@ -75,6 +77,35 @@ private fun vblankLabel(value: Int) = if (value == XboxVblank.AUTO) {
 @Composable
 private fun onOff(value: String) =
   stringResource(if (value == "true") R.string.game_settings_on else R.string.game_settings_off)
+
+@Composable
+private fun readTimingLabel(mode: String) = when (ReadTimingMode.configured(mode)) {
+  ReadTimingMode.AUTO -> stringResource(R.string.settings_vblank_auto)
+  ReadTimingMode.ON -> stringResource(R.string.game_settings_on)
+  ReadTimingMode.OFF -> stringResource(R.string.game_settings_off)
+}
+
+@Composable
+private fun Overridable.defaultValue(value: String, dialog: Boolean = false): String = when (setting) {
+  GameSetting.RAM_MB -> stringResource(R.string.game_memory_auto, label(value))
+  GameSetting.READ_TIMING -> label(value)
+  else -> stringResource(if (dialog) R.string.game_settings_use_global else R.string.game_settings_global, label(value))
+}
+
+private fun Overridable.ownValue(value: String?): String? = when (setting) {
+  GameSetting.RAM_MB -> XboxMemory.parse(value)?.toString()
+  GameSetting.READ_TIMING -> ReadTimingMode.configured(value).overrideValue
+  else -> value
+}
+
+@Composable
+private fun Overridable.liveLabel(value: String?): String? = when (setting) {
+  GameSetting.RAM_MB -> XboxMemory.parse(value)?.let { label(it.toString()) }
+  GameSetting.READ_TIMING -> ReadTimingProfile.parse(value)?.let { onOff((it != ReadTimingProfile.NONE).toString()) }
+  else -> value?.let { label(it) }
+}
+
+private fun Overridable.requestedKey() = if (setting == GameSetting.RAM_MB) "ram_requested" else "read_timing_requested"
 
 private fun gameSettingsSections(gameKey: String): List<Pair<Int, List<Overridable>>> = listOf(
   R.string.settings_section_display to listOf(
@@ -92,11 +123,15 @@ private fun gameSettingsSections(gameKey: String): List<Pair<Int, List<Overridab
     Overridable(GameSetting.ASYNC_SHADERS, R.string.settings_async_shaders, ON_OFF, { it.asyncShaders.toString() }, { onOff(it) }),
     Overridable(GameSetting.PREBUILD_SHADERS, R.string.settings_prebuild_shaders, ON_OFF, { it.prebuildShaders.toString() }, { onOff(it) }),
   ),
-  R.string.settings_section_console to listOf(
+  R.string.game_compatibility_section to listOf(
     Overridable(GameSetting.RAM_MB, R.string.game_xbox_memory,
       XboxMemory.values.map(Int::toString),
       { XboxMemory.configured(gameKey, null).toString() },
       { stringResource(R.string.game_memory_mib, it.toInt()) }),
+    Overridable(GameSetting.READ_TIMING, R.string.game_read_timing,
+      ReadTimingMode.entries.mapNotNull { it.overrideValue }, { ReadTimingMode.AUTO.id }, { readTimingLabel(it) }),
+  ),
+  R.string.settings_section_console to listOf(
     Overridable(GameSetting.LANGUAGE, R.string.settings_language, LANGUAGES, { it.language }, { languageLabel(it) }),
   ),
   R.string.settings_section_console_video to listOf(
@@ -134,6 +169,7 @@ fun GameSettingsScreen(
   var driverChoice by remember(gameKey) { mutableStateOf(overrides.gpuDriver) }
   var resetting by remember { mutableStateOf(false) }
   var resetSection by remember { mutableStateOf<SettingsCategory?>(null) }
+  var resetCompatibility by remember { mutableStateOf(false) }
   var choosingTouchProfile by remember(gameKey) { mutableStateOf(false) }
   val hasProfileChoice = TouchControlProfile.availableForGame(gameKey).size > 1
   val touchProfile = TouchControlProfile.forGame(gameKey, values[GameSetting.TOUCH_PROFILE])
@@ -162,7 +198,12 @@ fun GameSettingsScreen(
     subtitle = title,
     onBack = onBack,
     entries = sections.flatMap { (section, items) -> items.map { item ->
-      SettingsEntry(item.title, category(section), GlobalSettingsIndex.firstOrNull { it.title == item.title }?.aliases.orEmpty())
+      val aliases = when (item.setting) {
+        GameSetting.RAM_MB -> "RAM 64 128 memory память"
+        GameSetting.READ_TIMING -> "I/O timing reading loading чтение загрузка"
+        else -> GlobalSettingsIndex.firstOrNull { it.title == item.title }?.aliases.orEmpty()
+      }
+      SettingsEntry(item.title, category(section), aliases)
     } } + listOf(
       SettingsEntry(R.string.game_light_gun, SettingsCategory.CONTROLS,
         "light gun touchscreen aim reticle прицел оружие световой пистолет", R.string.ux_gun_search_path),
@@ -183,7 +224,10 @@ fun GameSettingsScreen(
     initialCategory = initialCategory,
     searchValue = { id ->
       val item = sections.asSequence().flatMap { it.second.asSequence() }.firstOrNull { it.title == id }
-      if (item != null) item.label(values[item.setting] ?: item.global(prefs)) else when (id) {
+      if (item != null) {
+        val own = item.ownValue(values[item.setting])
+        if (item.compatibility && own == null) item.defaultValue(item.global(prefs)) else item.label(own ?: item.global(prefs))
+      } else when (id) {
         R.string.settings_gpu_driver_title -> gameDriverName(driverChoice)
         R.string.game_touch_profile -> stringResource(touchProfile.labelRes)
         R.string.game_light_gun -> onOff(values[GameSetting.TOUCH_LIGHT_GUN] ?: "false")
@@ -213,7 +257,11 @@ fun GameSettingsScreen(
       val ownExperience = remember(experienceRevision) { experience.own(gameKey) }
       val sharedExperience = remember(experienceRevision) { experience.effective() }
       val options = sections.flatMap { it.second }
-      val ownValues = values.filterValues { it != null }
+      val ownValues = values.mapNotNull { (field, stored) ->
+        val item = options.firstOrNull { it.setting == field }
+        val value = if (item != null) item.ownValue(stored) else stored
+        value?.let { field to it }
+      }
       val gyroMode = overrides.gyroscopeMode
       val gyroSensitivity = overrides.gyroscopeSensitivity
       Section(stringResource(R.string.ux_overrides))
@@ -234,15 +282,20 @@ fun GameSettingsScreen(
           live != null && selectedLibrary != live)
       }
       for ((field, chosen) in ownValues) {
-        if (chosen == null) continue
         val item = options.firstOrNull { it.setting == field }
         val control = PictureControl.entries.firstOrNull { it.setting == field }
         val live = session?.values?.get(field.key)
         if (item != null) {
           val automatic = session?.automatic == true &&
             field in setOf(GameSetting.RENDER_SCALE, GameSetting.FPS_LIMIT, GameSetting.FXAA, GameSetting.UPSCALE)
-          OverrideSummary(stringResource(item.title), item.label(chosen), item.label(item.global(prefs)),
-            live?.let { item.label(it) }, live != null && live != chosen, automatic, item.defaultLabel)
+          val pending = if (item.compatibility) {
+            val requested = session?.values?.get(item.requestedKey())
+            requested != null && (requested != chosen || (field == GameSetting.RAM_MB && live != null && live != chosen))
+          } else live != null && live != chosen
+          val default = item.global(prefs)
+          OverrideSummary(stringResource(item.title), item.label(chosen),
+            if (item.compatibility) item.defaultValue(default) else item.label(default),
+            item.liveLabel(live), pending, automatic, if (item.compatibility) null else R.string.game_settings_global)
         } else if (control != null) {
           OverrideSummary(stringResource(pictureLabel(control)), "$chosen%", "${prefs.picture(control)}%",
             live?.let { "$it%" }, live != null && live != chosen)
@@ -351,19 +404,36 @@ fun GameSettingsScreen(
       SettingsGroup(selected == category(section)) {
         Section(stringResource(section))
         for (item in items) {
-          val own = values[item.setting]
+          val own = item.ownValue(values[item.setting])
           SettingsTarget(item.title) {
             ListItem(
               headlineContent = { Text(stringResource(item.title)) },
               supportingContent = {
                 val chosen = own ?: item.global(prefs)
                 val live = session?.values?.get(item.setting.key)
-                val description = if (item.setting in VBLANK_SETTINGS) item.label(chosen) else
-                  stringResource(if (own == null) item.defaultLabel else
-                    R.string.game_settings_this_game, item.label(chosen))
+                val description = when {
+                  own == null && item.setting !in VBLANK_SETTINGS -> item.defaultValue(chosen)
+                  item.compatibility || item.setting in VBLANK_SETTINGS -> item.label(chosen)
+                  else -> stringResource(R.string.game_settings_this_game, item.label(chosen))
+                }
                 androidx.compose.foundation.layout.Column {
                   Text(description)
-                  if (live != null && live != chosen) {
+                  if (item.compatibility) {
+                    if (activeGame || session != null) {
+                      val applied = item.liveLabel(live)
+                      if (applied == null) Text(stringResource(R.string.game_compatibility_unconfirmed))
+                      else Text(stringResource(R.string.ux_value_live, applied))
+                      val requested = session?.values?.get(item.requestedKey())
+                      if (requested != null && requested != (own ?: "auto")) {
+                        Text(stringResource(R.string.ux_value_next, description))
+                      } else if (item.setting == GameSetting.RAM_MB && applied != null && live != chosen) {
+                        if (session?.values?.get("ram_source") == "savestate") {
+                          Text(stringResource(R.string.game_memory_savestate))
+                        }
+                        Text(stringResource(R.string.ux_value_next, description))
+                      }
+                    }
+                  } else if (live != null && live != chosen) {
                     Text(stringResource(R.string.ux_value_live, item.label(live)))
                     Text(stringResource(R.string.ux_value_next, item.label(chosen)))
                   }
@@ -373,6 +443,11 @@ fun GameSettingsScreen(
             )
           }
           if (item.setting == GameSetting.HORPLUS) Hint(stringResource(R.string.settings_horplus_desc))
+          if (item.setting == GameSetting.RAM_MB) Hint(stringResource(R.string.game_compatibility_ram_hint))
+          if (item.setting == GameSetting.READ_TIMING) Hint(stringResource(R.string.game_compatibility_read_hint))
+        }
+        if (section == R.string.game_compatibility_section) {
+          TextButton(onClick = { resetCompatibility = true }) { Text(stringResource(R.string.game_compatibility_reset)) }
         }
       }
     }
@@ -386,6 +461,22 @@ fun GameSettingsScreen(
     }
     TextButton(onClick = { resetSection = selected }) { Text(stringResource(R.string.interface_reset_section)) }
   }
+
+  if (resetCompatibility) ConfirmDialog(
+    stringResource(R.string.game_compatibility_reset),
+    stringResource(R.string.game_compatibility_reset_desc),
+    stringResource(R.string.game_settings_reset),
+    onConfirm = {
+      val fields = listOf(GameSetting.RAM_MB, GameSetting.READ_TIMING)
+      if (overrides.clearSection(fields, driver = false, controls = false)) {
+        fields.forEach { values[it] = null }
+        resetCompatibility = false
+      } else {
+        android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
+      }
+    },
+    onDismiss = { resetCompatibility = false },
+  )
 
   resetSection?.let { section ->
     ConfirmDialog(stringResource(R.string.interface_reset_section), stringResource(section.label),
@@ -432,9 +523,13 @@ fun GameSettingsScreen(
   editing?.let { item ->
     val title = stringResource(item.title)
     val save: (String?) -> Unit = { value ->
-      overrides[item.setting] = value
-      values[item.setting] = value
-      editing = null
+      if (!item.compatibility || overrides.saveCompatibility(item.setting, value)) {
+        if (!item.compatibility) overrides[item.setting] = value
+        values[item.setting] = value
+        editing = null
+      } else {
+        android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
+      }
     }
     if (item.setting in VBLANK_SETTINGS) {
       val original = XboxVblank.parse(values[item.setting]) ?: XboxVblank.AUTO
@@ -455,12 +550,10 @@ fun GameSettingsScreen(
         onDismissRequest = { editing = null },
       )
     } else {
-      val defaultLabel = if (item.setting == GameSetting.RAM_MB) item.defaultLabel else R.string.game_settings_use_global
-      val default = stringResource(defaultLabel, item.label(item.global(prefs)))
       ChoiceDialog(
         title = title,
-        options = listOf(null to default) + item.values.map { it to item.label(it) },
-        current = values[item.setting],
+        options = listOf(null to item.defaultValue(item.global(prefs), dialog = true)) + item.values.map { it to item.label(it) },
+        current = item.ownValue(values[item.setting]),
         onPick = save,
         onDismiss = { editing = null },
       )
@@ -476,11 +569,11 @@ private fun experienceValue(setting: com.rfandango.haku_x.data.ExperienceSetting
 @Composable
 private fun OverrideSummary(
   title: String, chosen: String, global: String, live: String?, pending: Boolean, automatic: Boolean = false,
-  defaultLabel: Int = R.string.game_settings_global,
+  defaultLabel: Int? = R.string.game_settings_global,
 ) {
   ListItem(headlineContent = { Text(title) }, supportingContent = {
     androidx.compose.foundation.layout.Column {
-      Text(stringResource(defaultLabel, global))
+      Text(if (defaultLabel == null) global else stringResource(defaultLabel, global))
       Text(stringResource(R.string.ux_value_chosen, chosen), color = MaterialTheme.colorScheme.primary)
       if (live != null) Text(stringResource(R.string.ux_value_live, live))
       if (automatic && live != null) Text(stringResource(R.string.ux_auto_source, live))

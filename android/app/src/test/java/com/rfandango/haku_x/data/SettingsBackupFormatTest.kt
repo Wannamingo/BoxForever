@@ -39,6 +39,19 @@ class SettingsBackupFormatTest {
   private fun root() = JSONObject(SettingsBackupFormat.encode(sample()))
   private fun rejects(root: JSONObject) = assertThrows(IllegalArgumentException::class.java) { SettingsBackupFormat.decode(root.toString()) }
 
+  @Test fun perGameCompatibilitySettingsRetainManualModesAndAbsence() {
+    val backup = sample()
+    val overrides = backup.preferences.getValue("per_game_settings") + mapOf(
+      "5553001D.1/ram_mb" to "64", "5553001D.1/read_timing" to "off", "5553001D.2/read_timing" to "on")
+    val encoded = SettingsBackupFormat.encode(backup.copy(
+      preferences = backup.preferences + ("per_game_settings" to overrides)))
+    val restored = SettingsBackupFormat.decode(encoded).preferences.getValue("per_game_settings")
+    assertEquals("64", restored["5553001D.1/ram_mb"])
+    assertEquals("off", restored["5553001D.1/read_timing"])
+    assertEquals("on", restored["5553001D.2/read_timing"])
+    assertFalse(restored.containsKey("5553001D.2/ram_mb"))
+  }
+
   @Test fun allSettingsRoundTripRetainsTypesEveryGameAndInvisibleControls() {
     val restored = SettingsBackupFormat.decode(SettingsBackupFormat.encode(sample()))
     assertEquals(sample().preferences, restored.preferences)

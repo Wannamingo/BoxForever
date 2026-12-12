@@ -7,6 +7,7 @@
  *   fpslimit=N       upper frame-rate bound (0 disables, 1..240)
  *   relaunch         a title's reboot into another of its XBEs
  *   loadstate=FILE   boot into a savestate (native/state)
+ *   readtiming=auto|on|off   per-run pacing policy for queued file reads
  *   mods=FILE        the run's mods and cheats (native/core/mods.h)
  *   version=NAME     the core's version, recorded in savestates
  *   scale=N          the render scale
@@ -34,6 +35,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "native/core/read_timing.h"
 
 typedef struct NcOptions {
     bool uncap, async_pipe, prebuild, horplus;
@@ -42,6 +44,8 @@ typedef struct NcOptions {
     unsigned vblank50, vblank60;
     int64_t video;              /* -1: the core's default */
     int av_pack;                /* NC_AV_PACK_* */
+    NcReadTimingMode read_timing;
+    const char *compatibility_session;  /* optional Android boot log correlation */
 } NcOptions;
 
 /* The app's defaults. */

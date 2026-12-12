@@ -82,10 +82,19 @@ class CalibrationActivity:Activity() {
   }
   private fun launchNative(s:CalibrationSession,restore:Boolean) {
     if(transitioning)return
+    val checkpoint = store.checkpoint(s.id)
+    val ram = com.rfandango.haku_x.data.XboxMemory.savedRamMb(checkpoint)
+    if (ram == null) {
+      s.phase = "restore_failed"; s.error = getString(R.string.cal_no_checkpoint); store.write(s); showResults(s)
+      return
+    }
     transitioning=true
     startActivity(Intent(this,NativeCoreActivity::class.java)
       .putExtra(NativeCoreActivity.EXTRA_DVD_URI,s.disc)
-      .putExtra(NativeCoreActivity.EXTRA_LOADSTATE,store.checkpoint(s.id).absolutePath)
+      .putExtra(NativeCoreActivity.EXTRA_LOADSTATE,checkpoint.absolutePath)
+      .putExtra(NativeCoreActivity.EXTRA_BOOT_RAM,ram)
+      .putExtra(NativeCoreActivity.EXTRA_SESSION_RAM_REQUESTED,s.ramRequested)
+      .putExtra(NativeCoreActivity.EXTRA_SESSION_READ_TIMING,s.readTiming)
       .putExtra(GameCalibration.EXTRA_SESSION,s.id).putExtra(GameCalibration.EXTRA_RESTORE,restore)
       .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION),RelaunchActivity.noTransition(this).toBundle())
   }

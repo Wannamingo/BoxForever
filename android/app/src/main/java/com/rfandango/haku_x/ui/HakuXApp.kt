@@ -291,8 +291,7 @@ fun HakuXApp(
       GameSettingsScreen(
         gameKey = gameKey,
         title = entry.arguments?.getString("title").orEmpty(),
-        initialCategory = if (section == SettingsCategory.CONTROLS.name) SettingsCategory.CONTROLS
-          else SettingsCategory.GRAPHICS,
+        initialCategory = SettingsCategory.entries.firstOrNull { it.name == section } ?: SettingsCategory.GRAPHICS,
         onMapGamePad = { nav.navigate(Routes.mapping(it, gameKey)) },
         onBack = { if (!nav.popBackStack()) onClose() },
         onOpenGlobal = {

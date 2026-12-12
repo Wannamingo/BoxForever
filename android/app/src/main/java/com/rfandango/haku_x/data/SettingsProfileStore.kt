@@ -10,7 +10,9 @@ class SettingsProfileStore(private val context: Context) {
   fun export(game: String?): String {
     val run = RunSettings(app, game?.let { GameOverrides(context, it) })
     val core = JSONObject()
-    for (field in GameSetting.entries) core.put(field.key, when (field) {
+    for (field in GameSetting.entries) {
+      if (game == null && (field == GameSetting.RAM_MB || field == GameSetting.READ_TIMING)) continue
+      core.put(field.key, when (field) {
       GameSetting.UNCAPPED -> run.uncapped.toString()
       GameSetting.FPS_LIMIT -> run.frameRateLimit.toString()
       GameSetting.RENDER_SCALE -> RenderScale.format(run.renderScale)
@@ -20,7 +22,8 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.HORPLUS -> run.horPlus.toString()
       GameSetting.FXAA -> run.fxaa.toString()
       GameSetting.UPSCALE -> run.upscaleFilter
-      GameSetting.RAM_MB -> run.ramMb.toString()
+      GameSetting.RAM_MB -> run.ramRequested
+      GameSetting.READ_TIMING -> run.readTimingMode.id
       GameSetting.TOUCH_LIGHT_GUN -> run.touchLightGun.toString()
       GameSetting.TOUCH_PROFILE -> run.touchControlProfile.id
       GameSetting.RACING_GYRO -> run.racingGyro.toString()
@@ -36,34 +39,29 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.VBLANK_60 -> run.vblank60.toString()
       GameSetting.AV_PACK -> run.avPack
       else -> run.picture(PictureControl.entries.first { it.setting == field }).toString()
-    })
+      })
+    }
     val options = JSONObject()
     val effective = extras.effective(game)
     ExperienceSetting.entries.forEach { options.put(it.key, effective[it]) }
-    return JSONObject().put("format", "HakuX-Mali-profile").put("version", 1)
+    return JSONObject().put("format", "HakuX-Mali-profile").put("version", 2)
       .put("core", core).put("options", options).toString(2)
   }
 
   fun importProfile(text: String, game: String?) {
     require(text.length <= 65536)
     val json = JSONObject(text)
-    require(json.optString("format") == "HakuX-Mali-profile" && json.optInt("version") == 1)
-    val core = json.getJSONObject("core")
-    val values = GameSetting.entries.mapNotNull { field ->
-      if (!core.has(field.key)) null else {
-        val raw = core.getString(field.key)
-        require(valid(field, raw))
-        field to if (field == GameSetting.RENDER_SCALE) RenderScale.format(raw.toFloat()) else raw
-      }
-    }
+    val version = json.opt("version")
+    require(json.optString("format") == "HakuX-Mali-profile" && (version == 1 || version == 2))
+    val values = decodeCore(json.getJSONObject("core"), version as Int)
     val options = json.getJSONObject("options")
     for (field in ExperienceSetting.entries) if (options.has(field.key)) {
-      require(field.accepts(options.getInt(field.key)))
+      val value = if (version == 2) options.opt(field.key) as? Int else options.getInt(field.key)
+      require(value != null && field.accepts(value))
     }
     // Everything is validated before changing either store.
     if (game != null) {
-      val target = GameOverrides(context, game); target.clear(includeOtherSettings = false)
-      values.forEach { (field, value) -> target[field] = value }
+      check(GameOverrides(context, game).replaceProfileFields(values))
     } else for ((field, value) in values) when (field) {
       GameSetting.UNCAPPED -> app.uncapped = value.toBoolean()
       GameSetting.FPS_LIMIT -> app.frameRateLimit = value.toInt()
@@ -74,7 +72,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.HORPLUS -> app.horPlus = value.toBoolean()
       GameSetting.FXAA -> app.fxaa = value.toBoolean()
       GameSetting.UPSCALE -> app.upscaleFilter = value
-      GameSetting.RAM_MB, GameSetting.TOUCH_LIGHT_GUN, GameSetting.TOUCH_PROFILE,
+      GameSetting.RAM_MB, GameSetting.READ_TIMING, GameSetting.TOUCH_LIGHT_GUN, GameSetting.TOUCH_PROFILE,
       GameSetting.VBLANK_50, GameSetting.VBLANK_60,
       GameSetting.RACING_GYRO, GameSetting.RACING_STEERING, GameSetting.RACING_BINDINGS -> Unit
       GameSetting.LANGUAGE -> app.language = value
@@ -91,6 +89,22 @@ class SettingsProfileStore(private val context: Context) {
   }
 
   internal companion object {
+    fun decodeCore(core: JSONObject, version: Int): Map<GameSetting, String> = buildMap {
+      require(version in 1..2)
+      for (field in GameSetting.entries) {
+        if (!core.has(field.key)) continue
+        val raw = when {
+          version == 2 -> requireNotNull(core.opt(field.key) as? String)
+          field == GameSetting.RAM_MB && core.opt(field.key) is Int -> core.getInt(field.key).toString()
+          else -> core.getString(field.key)
+        }
+        if (version == 2 && raw == "auto" && (field == GameSetting.RAM_MB || field == GameSetting.READ_TIMING)) continue
+        if (version == 2 && field == GameSetting.RAM_MB) require(raw == "64" || raw == "128")
+        require(valid(field, raw))
+        put(field, if (field == GameSetting.RENDER_SCALE) RenderScale.format(raw.toFloat()) else raw)
+      }
+    }
+
     fun valid(field: GameSetting, value: String): Boolean = when (field) {
       GameSetting.UNCAPPED, GameSetting.ASYNC_SHADERS, GameSetting.PREBUILD_SHADERS, GameSetting.FXAA, GameSetting.HORPLUS,
       GameSetting.VIDEO_480P, GameSetting.VIDEO_720P, GameSetting.VIDEO_1080I, GameSetting.PAL60,
@@ -99,6 +113,7 @@ class SettingsProfileStore(private val context: Context) {
       GameSetting.VBLANK_50, GameSetting.VBLANK_60 -> XboxVblank.parse(value) != null
       GameSetting.RENDER_SCALE -> RenderScale.parse(value) != null
       GameSetting.RAM_MB -> XboxMemory.parse(value) != null
+      GameSetting.READ_TIMING -> value == "on" || value == "off"
       GameSetting.ASPECT -> value in AppPrefs.ASPECTS
       GameSetting.TOUCH_PROFILE -> TouchControlProfile.entries.any { it.id == value }
       GameSetting.RACING_STEERING -> RacingSteering.entries.any { it.id == value }

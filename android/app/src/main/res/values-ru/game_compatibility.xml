@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_compatibility_section">Совместимость</string>
+  <string name="game_read_timing">Совместимость чтения</string>
+  <string name="game_compatibility_ram_hint">Меняет объём памяти Xbox для этой игры. Применяется после перезапуска игры.</string>
+  <string name="game_compatibility_read_hint">Может помочь при зависаниях во время загрузки или перехода между локациями. Загрузка может занять больше времени. Применяется после перезапуска игры.</string>
+  <string name="game_compatibility_unconfirmed">Для текущего сеанса не подтверждено</string>
+  <string name="game_memory_savestate">В этом сеансе используется объём памяти из быстрого сохранения.</string>
+  <string name="game_compatibility_reset">Сбросить совместимость</string>
+  <string name="game_compatibility_reset_desc">Вернуть память и совместимость чтения для этой игры в режим Авто.</string>
+</resources>

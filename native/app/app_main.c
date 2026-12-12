@@ -62,6 +62,7 @@
 static NcCore g_core;
 static int g_disc_fd = -1;
 static SDL_AtomicInt g_core_state; /* 0 booting, 1 running, -1 failed */
+static SDL_AtomicInt g_compatibility_ready;
 
 static double process_cpu_ms(void)
 {
@@ -706,9 +707,21 @@ EXPORT JNIEXPORT jboolean JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_
     return SDL_GetAtomicInt(&g_core_state) == -1 && g_core.kernel.quit;
 }
 
+EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeCompatibilityStatus(
+    JNIEnv *env, jclass cls)
+{
+    if (!SDL_GetAtomicInt(&g_compatibility_ready)) {
+        return NULL;
+    }
+    char status[32];
+    snprintf(status, sizeof(status), "%u %s", g_core.vm.ram_size >> 20,
+             nc_read_profile_name(g_core.read_timing_profile));
+    return (*env)->NewStringUTF(env, status);
+}
+
 static void *core_thread(void *arg)
 {
-    if (!nc_core_boot(&g_core, g_disc_fd)) {
+    if (!nc_core_boot(&g_core, g_disc_fd, arg)) {
         nc_log("hakuX-app", "core: boot failed");
         if (!nc_hle_fatal()) {
             nc_hle_set_fatal(NC_FATAL_BOOT, "The game stopped while starting.");
@@ -716,6 +729,7 @@ static void *core_thread(void *arg)
         SDL_SetAtomicInt(&g_core_state, -1);
         return NULL;
     }
+    SDL_SetAtomicInt(&g_compatibility_ready, 1);
     SDL_SetAtomicInt(&g_core_state, 1);
     nc_core_run(&g_core);
     nc_log("hakuX-app", "core: stopped");
@@ -843,7 +857,7 @@ EXPORT int SDL_main(int argc, char *argv[])
             }
         }
     }
-    NcOptions opt;
+    static NcOptions opt; /* also read by the core thread during boot */
     nc_options_init(&opt);
     NcAspect aspect = NC_ASPECT_AUTO;
     for (int i = 3; i < argc; i++) {
@@ -973,7 +987,9 @@ EXPORT int SDL_main(int argc, char *argv[])
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 16u << 20);
     pthread_t core;
-    pthread_create(&core, &attr, core_thread, NULL);
+    SDL_SetAtomicInt(&g_compatibility_ready, 0);
+    SDL_SetAtomicInt(&g_core_state, 0);
+    pthread_create(&core, &attr, core_thread, &opt);
     pthread_attr_destroy(&attr);
 
     SDL_Gamepad *pad = NULL;

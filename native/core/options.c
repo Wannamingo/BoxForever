@@ -23,7 +23,8 @@ void nc_options_init(NcOptions *o)
 {
     hle_draw_hd_texture_pack(NULL);
     *o = (NcOptions){ .async_pipe = true, .prebuild = true, .horplus_scale = 0.75f,
-                      .video = -1, .av_pack = NC_AV_PACK_HDTV };
+                      .video = -1, .av_pack = NC_AV_PACK_HDTV,
+                      .read_timing = NC_READ_TIMING_AUTO };
 }
 
 static const char *value(const char *arg, const char *name)
@@ -66,6 +67,12 @@ bool nc_option(NcOptions *o, const char *arg)
         nc_state_set_core_version(v);
     } else if ((v = value(arg, "ram="))) {
         if (!strcmp(v, "64") || !strcmp(v, "128")) setenv("NC_RAM_MB", v, 1);
+    } else if ((v = value(arg, "readtiming="))) {
+        if (!nc_read_timing_parse(v, &o->read_timing)) {
+            nc_log("hakuX-native-io", "warning: invalid read timing mode; using auto");
+        }
+    } else if ((v = value(arg, "compat-session="))) {
+        o->compatibility_session = strlen(v) == 32 && strspn(v, "0123456789abcdef") == 32 ? v : NULL;
     } else if ((v = value(arg, "scale="))) {
         const char *end = v;
         unsigned steps = hle_scale_parse(v, &end);

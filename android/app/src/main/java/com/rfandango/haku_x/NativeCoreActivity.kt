@@ -52,6 +52,9 @@ import com.rfandango.haku_x.data.ExperienceSetting
 import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
+import com.rfandango.haku_x.data.CompatibilityStatus
+import com.rfandango.haku_x.data.ReadTimingMode
+import com.rfandango.haku_x.data.XboxMemory
 import com.rfandango.haku_x.data.GyroscopeMode
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingSteering
@@ -185,6 +188,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.cal_title).setMessage(R.string.cal_explain)
       .setPositiveButton(R.string.cal_start) { _,_ ->
+        val compatibility = compatibilityStatus() ?: return@setPositiveButton
         val progress=showMenuDialog(AlertDialog.Builder(this).setMessage(R.string.cal_checkpoint).setCancelable(false))
         val settings=RunSettings(AppPrefs(this),gameOverrides())
         val extra=com.rfandango.haku_x.data.ExperienceStore(this).effective(gameKey())
@@ -196,7 +200,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         Thread {
           var session:com.rfandango.haku_x.data.CalibrationSession?=null
           val error=runCatching {
-            session=store.create(key,title,disc,current,ceiling)
+            session=store.create(key,title,disc,current,ceiling,bootRamRequested,bootReadTiming,compatibility.readProfile)
             saveCoreState(store.checkpoint(session!!.id).absolutePath)?.let { throw IllegalStateException(it) }
           }.exceptionOrNull()
           if(error!=null) session?.let { it.phase="discarded";store.write(it);store.cleanupCheckpoint(it.id) }
@@ -343,7 +347,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         lastReportSampleAt = now
         val values = launchSettings?.values
         ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats(false)),
-          values?.get(GameSetting.RENDER_SCALE.key), values?.get(GameSetting.RAM_MB.key))
+          values?.get(GameSetting.RENDER_SCALE.key), compatibilityStatus()?.ramMb?.toString())
       }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
     }
@@ -412,6 +416,19 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   private val activeSettings by lazy { com.rfandango.haku_x.data.ActiveGameSettings(this) }
   @Volatile private var launchSettings: com.rfandango.haku_x.data.ActiveGameSettings.Session? = null
+  @Volatile private var bootRam = XboxMemory.RETAIL
+  @Volatile private var bootRamRequested = "auto"
+  @Volatile private var bootRamSource = "auto"
+  @Volatile private var bootReadTiming = ReadTimingMode.AUTO
+  @Volatile private var confirmedCompatibility: CompatibilityStatus? = null
+
+  internal fun compatibilityStatus(): CompatibilityStatus? {
+    if (confirmedCompatibility == null) {
+      confirmedCompatibility = CompatibilityStatus.parse(nativeCompatibilityStatus())
+    }
+    return confirmedCompatibility
+  }
+
   private val publishSettings = object : Runnable {
     override fun run() {
       if (fatalShown || relaunchStarted) return
@@ -421,7 +438,17 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         fpsHandler.postDelayed(this, 250)
         return
       }
-      runCatching { activeSettings.publish(gameKey(), settings) }
+      val status = compatibilityStatus()
+      val snapshot = settings.copy(values = settings.values + buildMap {
+        put("ram_requested", bootRamRequested)
+        put("ram_source", bootRamSource)
+        put("read_timing_requested", bootReadTiming.id)
+        if (status != null) {
+          put(GameSetting.RAM_MB.key, status.ramMb.toString())
+          put(GameSetting.READ_TIMING.key, status.readProfile.id)
+        }
+      })
+      runCatching { activeSettings.publish(gameKey(), snapshot) }
         .onFailure { Log.w(TAG, "Could not publish active game settings", it) }
     }
   }
@@ -444,9 +471,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /* the dashboard: C:\xboxdash.xbe with no disc (discArg "none") */
     if (dashboard) args += "dash"
     val state = intent.getStringExtra(EXTRA_LOADSTATE)
+    val relaunch = intent.getBooleanExtra(EXTRA_RELAUNCH, false)
     if (state != null) {
       args += "loadstate=$state"
-    } else if (intent.getBooleanExtra(EXTRA_RELAUNCH, false)) {
+    } else if (relaunch) {
       args += "relaunch"
     }
     runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()?.let {
@@ -455,16 +483,40 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /* The app's settings, under this game's overrides. */
     val overrides = gameOverrides()
     val settings = RunSettings(AppPrefs(this), overrides)
-    val selectedRam = intent.getIntExtra(EXTRA_BOOT_RAM, settings.ramMb)
-      .takeIf { it in com.rfandango.haku_x.data.XboxMemory.values } ?: settings.ramMb
-    args += "ram=$selectedRam"
+    if (overrides?.get(GameSetting.READ_TIMING)?.let { ReadTimingMode.parse(it) == null } == true ||
+      overrides?.get(GameSetting.RAM_MB)?.let { it != "auto" && XboxMemory.parse(it) == null } == true) {
+      Log.w(TAG, "Invalid per-game compatibility setting; using Auto for this field")
+    }
+    val ramOverride = intent.getIntExtra(EXTRA_BOOT_RAM, 0).takeIf { it in XboxMemory.values }
+    bootRamSource = when {
+      state != null && ramOverride != null -> "savestate"
+      relaunch && ramOverride != null -> "session"
+      settings.ramRequested == "auto" -> "auto"
+      else -> "manual"
+    }
+    bootRam = ramOverride ?: settings.ramMb
+    bootRamRequested = intent.getStringExtra(EXTRA_SESSION_RAM_REQUESTED)
+      ?.takeIf { it == "auto" || XboxMemory.parse(it) != null } ?: settings.ramRequested
+    bootReadTiming = ReadTimingMode.parse(intent.getStringExtra(EXTRA_SESSION_READ_TIMING))
+      ?: settings.readTimingMode
+    val launchType = when {
+      intent.hasExtra(GameCalibration.EXTRA_SESSION) -> "calibration"
+      state != null -> "savestate"
+      relaunch -> "guest_relaunch"
+      else -> "cold"
+    }
+    val compatibilityId = java.util.UUID.randomUUID().toString().replace("-", "")
+    Log.i("hakuX-app", "compat-v1: $compatibilityId start $bootRamRequested $bootRamSource ${bootReadTiming.id} $launchType")
+    args += "ram=$bootRam"
+    args += "readtiming=${bootReadTiming.id}"
+    args += "compat-session=$compatibilityId"
     if (!dashboard) com.rfandango.haku_x.data.HdTexturePack.launchPath(this, gameKey())?.let {
       args += "hdtex=$it"
     }
     val experienceStore = com.rfandango.haku_x.data.ExperienceStore(this)
     val extra = experienceStore.effective(gameKey())
     val automatic = GameCalibration.options(this) ?: if (extra.enabled(com.rfandango.haku_x.data.ExperienceSetting.AUTO_PERFORMANCE))
-      com.rfandango.haku_x.data.CalibrationStore(this).measured(gameKey())?.options
+      com.rfandango.haku_x.data.CalibrationStore(this).measured(gameKey(), bootRam, bootReadTiming)?.options
         ?: com.rfandango.haku_x.data.AutomaticPerformance.forDevice(this) else null
     args += "fpslimit=${automatic?.fpsLimit ?: settings.frameRateLimit}"
     if (automatic != null) Log.i(TAG, "automatic performance: ${GameCalibration.describe(this, automatic)}; manual settings retained")
@@ -564,7 +616,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (!GameCalibration.isTrial(this)) {
       val applied = mutableMapOf(
         GameSetting.FPS_LIMIT.key to (automatic?.fpsLimit ?: settings.frameRateLimit).toString(),
-        GameSetting.RAM_MB.key to selectedRam.toString(),
         GameSetting.FXAA.key to (automatic?.fxaa ?: settings.fxaa).toString(),
         GameSetting.UPSCALE.key to (automatic?.upscale ?: settings.upscaleFilter),
         GameSetting.ASPECT.key to settings.aspectRatio,
@@ -892,8 +943,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   /** Starts the core again into the savestate at path (SaveStates' Load state). */
-  internal fun runningRamMb(): Int = launchSettings?.values?.get(GameSetting.RAM_MB.key)?.toIntOrNull()
-    ?: com.rfandango.haku_x.data.XboxMemory.RETAIL
+  internal fun runningRamMb(): Int = compatibilityStatus()?.ramMb ?: bootRam
 
   internal fun saveCoreState(path: String): String? = synchronized(stateLock) { nativeSaveState(path) }
 
@@ -914,6 +964,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         .putExtra(EXTRA_LOADSTATE, path)
         .putExtra(EXTRA_REWIND_SESSION, rewindSession)
         .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
+        .putExtra(EXTRA_SESSION_RAM_REQUESTED, bootRamRequested)
+        .putExtra(EXTRA_SESSION_READ_TIMING, bootReadTiming.id)
         .apply { if (memory != null) putExtra(EXTRA_BOOT_RAM, memory) }
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
@@ -2225,6 +2277,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_BOOT_RAM, runningRamMb())
         .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
+        .putExtra(EXTRA_SESSION_RAM_REQUESTED, bootRamRequested)
+        .putExtra(EXTRA_SESSION_READ_TIMING, bootReadTiming.id)
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
           intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
@@ -2489,6 +2543,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     internal const val EXTRA_ANIMATED_LIBRARY_LAUNCH = "animated_library_launch"
     internal const val EXTRA_REWIND_SESSION = "rewind_session"
     internal const val EXTRA_SESSION_TOUCH_PROFILE = "session_touch_profile"
+    internal const val EXTRA_SESSION_RAM_REQUESTED = "session_ram_requested"
+    internal const val EXTRA_SESSION_READ_TIMING = "session_read_timing"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */
     private const val PICK_TRAINER = 0x422
     const val EXTRA_RESTART = "restart"
@@ -2582,6 +2638,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** A title frame has been on screen. */
     @JvmStatic
     external fun nativeGetFrameShown(): Boolean
+    @JvmStatic
+    private external fun nativeCompatibilityStatus(): String?
 
     /** The HLE GPU's stutter and hang monitor lines ("": nothing to show). */
     @JvmStatic

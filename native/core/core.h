@@ -4,6 +4,7 @@
 #ifndef NATIVE_CORE_CORE_H
 #define NATIVE_CORE_CORE_H
 
+#include "native/core/options.h"
 #include "native/core/vm.h"
 #include "native/core/xbe_load.h"
 #include "native/core/xdvdfs.h"
@@ -22,11 +23,12 @@ typedef struct NcCore {
     NcKernel kernel;
     NcXbe xbe;
     NcCpu *cpu;
+    NcReadTimingProfile read_timing_profile;
 } NcCore;
 
 /* Sets up guest memory and the kernel, loads default.xbe from the disc and
  * prepares the title's main thread. Takes ownership of disc_fd. */
-bool nc_core_boot(NcCore *c, int disc_fd);
+bool nc_core_boot(NcCore *c, int disc_fd, const NcOptions *options);
 /* The next boot goes into the savestate at path (native/state): the XBE it
  * was running boots, then the state replaces what the boot made. */
 void nc_core_set_loadstate(const char *path);

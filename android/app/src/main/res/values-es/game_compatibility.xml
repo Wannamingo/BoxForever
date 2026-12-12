@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_compatibility_section">Compatibilidad</string>
+  <string name="game_read_timing">Compatibilidad de lectura</string>
+  <string name="game_compatibility_ram_hint">Cambia la memoria de Xbox disponible para este juego. Se aplica al reiniciarlo.</string>
+  <string name="game_compatibility_read_hint">Puede ayudar si el juego se bloquea al cargar o cambiar de zona. Las cargas pueden tardar más. Se aplica al reiniciar el juego.</string>
+  <string name="game_compatibility_unconfirmed">Sin confirmar en esta sesión</string>
+  <string name="game_memory_savestate">Esta sesión usa la cantidad de memoria del estado guardado.</string>
+  <string name="game_compatibility_reset">Restablecer compatibilidad</string>
+  <string name="game_compatibility_reset_desc">Volver a Automático para la memoria y la lectura de este juego.</string>
+</resources>

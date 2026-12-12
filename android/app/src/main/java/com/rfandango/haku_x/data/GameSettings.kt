@@ -22,6 +22,7 @@ enum class GameSetting(val key: String) {
   GAMMA("picture_gamma"),
   SHARPNESS("picture_sharpness"),
   RAM_MB("ram_mb"),
+  READ_TIMING("read_timing"),
   LANGUAGE("language"),
   SCREEN_FORMAT("screen_format"),
   VIDEO_480P("480p"),
@@ -75,8 +76,12 @@ class GameOverrides(context: Context, val game: String) {
     }
   }
 
-  operator fun get(setting: GameSetting): String? =
-    sp.getString(key(setting), null) ?: legacy?.let { sp.getString("$it/${setting.key}", null) }
+  operator fun get(setting: GameSetting): String? {
+    val read = { sp.getString(key(setting), null) ?: legacy?.let { sp.getString("$it/${setting.key}", null) } }
+    return if (setting == GameSetting.RAM_MB || setting == GameSetting.READ_TIMING) {
+      try { read() } catch (_: ClassCastException) { null }
+    } else read()
+  }
 
   operator fun set(setting: GameSetting, value: String?) = sp.edit {
     if (value == null) remove(key(setting)) else putString(key(setting), value)
@@ -88,6 +93,13 @@ class GameOverrides(context: Context, val game: String) {
 
   internal fun saveAspect(value: String): Boolean =
     sp.edit().putString(key(GameSetting.ASPECT), value).commit()
+
+  internal fun saveCompatibility(setting: GameSetting, value: String?): Boolean {
+    require(setting == GameSetting.RAM_MB || setting == GameSetting.READ_TIMING)
+    val edit = sp.edit()
+    if (value == null) edit.remove(key(setting)) else edit.putString(key(setting), value)
+    return edit.commit()
+  }
 
   internal val racingGyro: Boolean get() = get(GameSetting.RACING_GYRO) == "true"
 
@@ -161,13 +173,24 @@ class GameOverrides(context: Context, val game: String) {
     }
   }
 
-  internal fun clearSection(fields: List<GameSetting>, driver: Boolean, controls: Boolean) = sp.edit(commit = true) {
-    fields.forEach { remove(key(it)) }
-    if (driver) remove(driverKey)
+  internal fun clearSection(fields: List<GameSetting>, driver: Boolean, controls: Boolean): Boolean {
+    val edit = sp.edit()
+    fields.forEach { edit.remove(key(it)) }
+    if (driver) edit.remove(driverKey)
     if (controls) {
-      remove(gyroModeKey)
-      remove(gyroSensitivityKey)
+      edit.remove(gyroModeKey)
+      edit.remove(gyroSensitivityKey)
     }
+    return edit.commit()
+  }
+
+  internal fun replaceProfileFields(values: Map<GameSetting, String>): Boolean {
+    val edit = sp.edit()
+    for (field in GameSetting.entries) {
+      val value = values[field]
+      if (value == null) edit.remove(key(field)) else edit.putString(key(field), value)
+    }
+    return edit.commit()
   }
 
   internal fun replaceSettings(values: Map<GameSetting, String>, driver: String?,
@@ -231,6 +254,8 @@ class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
   fun picture(control: PictureControl): Int = control.sanitize(
     game?.get(control.setting)?.toIntOrNull() ?: app.picture(control))
   val ramMb get() = XboxMemory.configured(game?.game, game?.get(GameSetting.RAM_MB))
+  internal val ramRequested get() = XboxMemory.parse(game?.get(GameSetting.RAM_MB))?.toString() ?: "auto"
+  internal val readTimingMode get() = ReadTimingMode.configured(game?.get(GameSetting.READ_TIMING))
   val touchLightGun get() = bool(GameSetting.TOUCH_LIGHT_GUN, false)
   val touchControlProfile get() = TouchControlProfile.forGame(game?.game.orEmpty(), game?.get(GameSetting.TOUCH_PROFILE))
   val racingGyro get() = game?.racingGyro == true

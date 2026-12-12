@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="game_compatibility_section">Compatibility</string>
+  <string name="game_read_timing">Read timing compatibility</string>
+  <string name="game_compatibility_ram_hint">Change the Xbox memory available to this game. Applies after restarting the game.</string>
+  <string name="game_compatibility_read_hint">May help with hangs while loading or moving between areas. Loading can take longer. Applies after restarting the game.</string>
+  <string name="game_compatibility_unconfirmed">Not confirmed for this session</string>
+  <string name="game_memory_savestate">This session uses the save state\'s memory size.</string>
+  <string name="game_compatibility_reset">Reset compatibility</string>
+  <string name="game_compatibility_reset_desc">Return memory and read timing for this game to Auto.</string>
+</resources>
