@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,7 @@ import kotlin.math.abs
 @Composable
 internal fun Modifier.libraryOutline(
   grid: LazyGridState, focus: LibraryGridFocus, games: List<Game>, scale: Float, maxWidth: Dp,
-  color: Color, showcase: Boolean,
+  color: Color, showcase: Boolean, listFill: Color? = null,
 ): Modifier {
   val uri = focus.selection ?: return this
   val index = remember(games, uri) { games.indexOfFirst { it.uri == uri } }
@@ -44,20 +45,36 @@ internal fun Modifier.libraryOutline(
   val previous = remember(columns) { intArrayOf(row, col) }
   val nearby = abs(previous[0] - row) <= 1 && abs(previous[1] - col) <= 1
   SideEffect { previous[0] = row; previous[1] = col }
-  val x by animateFloatAsState(col.toFloat(), if (nearby) tween(112) else snap(), label = "Focus column")
+  val x by animateFloatAsState(col.toFloat(), if (nearby && listFill == null) tween(112) else snap(), label = "Focus column")
+  val slide = nearby && (listFill == null || previous[1] == col)
   val y by animateFloatAsState(row.toFloat(),
-    if (nearby) tween(150, easing = FastOutSlowInEasing) else snap(), label = "Focus row")
+    if (slide) tween(if (listFill == null) 150 else 90, easing = FastOutSlowInEasing) else snap(), label = "Focus row")
   return drawWithContent {
-    drawContent()
+    if (listFill == null) drawContent()
     val view = grid.layoutInfo
-    val first = view.visibleItemsInfo.firstOrNull() ?: return@drawWithContent
-    if (columns != view.maxSpan || focus.jumpTo != null) return@drawWithContent
+    val first = view.visibleItemsInfo.firstOrNull()
+    if (first == null || columns != view.maxSpan || focus.jumpTo != null) {
+      if (listFill != null) drawContent()
+      return@drawWithContent
+    }
     val rowHeight = first.size.height
     val pitch = rowHeight + view.mainAxisItemSpacing
     val cy = first.offset.y - view.viewportStartOffset + (y - first.index / columns) * pitch + rowHeight / 2f
     val horizontal = (size.width - 32.dp.toPx() + 8.dp.toPx()) / columns
     val fromStart = 12.dp.toPx() + (x + .5f) * horizontal
     val cx = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) fromStart else size.width - fromStart
+    if (listFill != null) {
+      val left = cx - first.size.width / 2f
+      val bounds = Offset(left, cy - rowHeight / 2f)
+      val extent = Size(first.size.width.toFloat(), rowHeight.toFloat())
+      val radius = CornerRadius(7.dp.toPx())
+      drawRoundRect(listFill, bounds, extent, radius)
+      drawRoundRect(color, bounds, extent, radius, style = Stroke(1.5.dp.toPx()))
+      drawRoundRect(color, Offset(left + 4.dp.toPx(), cy - rowHeight * .24f),
+        Size(2.5.dp.toPx(), rowHeight * .48f), CornerRadius(2.dp.toPx()))
+      drawContent()
+      return@drawWithContent
+    }
     val art = focus.artwork[uri]?.bitmap
     val aspect = if (art != null) art.width.toFloat() / art.height else 2f / 3f
     val w = minOf(first.size.width.toFloat(), maxWidth.toPx(), rowHeight * aspect) * scale
@@ -74,7 +91,10 @@ internal fun LibraryShowcase(
   grid: @Composable () -> Unit,
 ) {
   BoxWithConstraints(Modifier.fillMaxSize()) {
-    val wide = maxWidth >= maxHeight && maxWidth >= 420.dp
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val wide = maxWidth >= maxHeight && maxWidth >= 360.dp
+    val short = maxHeight < 250.dp * scale
+    val previewShare = if (maxWidth < 480.dp * scale) .38f else .33f
     @Composable
     fun Preview(modifier: Modifier) {
       // The preview uses the same decoded image as the selected cell. It must not steal D-pad focus.
@@ -92,10 +112,10 @@ internal fun LibraryShowcase(
           }
           @Composable
           fun Caption() {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = if (short) 1 else 2,
               overflow = TextOverflow.Ellipsis)
             if (offline) OfflineGameLabel()
-            else Text(stringResource(R.string.ui_library_play), color = MaterialTheme.colorScheme.primary,
+            else if (!short) Text(stringResource(R.string.ui_library_play), color = MaterialTheme.colorScheme.primary,
               style = MaterialTheme.typography.labelLarge)
           }
           if (wide) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -111,7 +131,7 @@ internal fun LibraryShowcase(
       }
     }
     if (wide) Row(Modifier.fillMaxSize()) {
-      Preview(Modifier.fillMaxWidth(.33f).fillMaxHeight())
+      Preview(Modifier.fillMaxWidth(previewShare).fillMaxHeight())
       Box(Modifier.weight(1f)) { grid() }
     } else Column(Modifier.fillMaxSize()) {
       Preview(Modifier.fillMaxWidth().fillMaxHeight(.29f))

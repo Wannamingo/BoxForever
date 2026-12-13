@@ -20,9 +20,10 @@ internal object GameSynopses {
   private const val ARCHIVE_BYTES = 3_074_413
   private val sources = listOf("NTSC Xbox/NTSC.xml", "PAL Xbox/PAL.xml", "JAP Xbox/JPN.xml")
   private val guard = Mutex()
-  private var indexed: Map<Long, String>? = null
+  data class Entry(val overview: String, val genre: String)
+  private var indexed: Map<Long, Entry>? = null
 
-  suspend fun load(cacheDir: File): Map<Long, String> = withContext(Dispatchers.IO) {
+  suspend fun load(cacheDir: File): Map<Long, Entry> = withContext(Dispatchers.IO) {
     guard.withLock {
       indexed?.let { return@withLock it }
       runCatching {
@@ -48,7 +49,7 @@ internal object GameSynopses {
     return hash.digest().joinToString("") { "%02x".format(it) }.equals(SHA256, ignoreCase = true)
   }
 
-  private fun download(archive: File): Map<Long, String> {
+  private fun download(archive: File): Map<Long, Entry> {
     val pending = File.createTempFile("xbox-synopses-", ".tmp", archive.parentFile)
     val connection = URL(SOURCE).openConnection() as HttpURLConnection
     connection.connectTimeout = 4000
@@ -77,7 +78,7 @@ internal object GameSynopses {
     }
   }
 
-  private fun read(archive: File): Map<Long, String> = buildMap {
+  private fun read(archive: File): Map<Long, Entry> = buildMap {
     ZipFile(archive).use { zip ->
       for (source in sources) {
         val entry = checkNotNull(zip.getEntry("Xbox Games Synopsis/$source"))
@@ -88,15 +89,17 @@ internal object GameSynopses {
           }
           var title = ""
           var description = ""
+          var genre = ""
           while (parser.next() != XmlPullParser.END_DOCUMENT) {
             if (parser.eventType == XmlPullParser.START_TAG) when {
-              parser.depth == 2 && parser.name == "synopsis" -> { title = ""; description = "" }
+              parser.depth == 2 && parser.name == "synopsis" -> { title = ""; description = ""; genre = "" }
               parser.depth == 3 && parser.name == "titleid" -> title = parser.nextText()
+              parser.depth == 3 && parser.name == "genre" -> genre = parser.nextText().trim()
               parser.depth == 3 && parser.name == "overview" -> description = parser.nextText().trim()
             }
             if (parser.eventType == XmlPullParser.END_TAG && parser.depth == 2 && parser.name == "synopsis" &&
               description.isNotBlank()) {
-              TITLE_ID.findAll(title).forEach { match -> putIfAbsent(match.value.toLong(16), description) }
+              TITLE_ID.findAll(title).forEach { match -> putIfAbsent(match.value.toLong(16), Entry(description, genre)) }
             }
           }
         }

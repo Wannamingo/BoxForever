@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -176,13 +177,12 @@ internal fun GameBoxCarousel(
   val dark = appInDarkTheme()
   val accent = if (perspective) {
     if (dark) Color(0xFF78DFFD) else Color(0xFF006681)
-  } else if (dark) Color(0xFFB6F754) else colors.primary
-  val backdrop = if (dark) {
-    if (perspective) Color(0xFF0A121B) else Color(0xFF0D1013)
-  } else colors.surface
+  } else colors.primary
+  val backdrop = if (dark && perspective && colors.surface != Color.Black) Color(0xFF0A121B) else colors.surface
   val launching = LocalLibraryLaunchTransition.current?.active != null
   BoxWithConstraints(Modifier.fillMaxSize().background(backdrop)) {
-    val hints = maxHeight >= 330.dp && maxWidth >= 520.dp && gamepad.connected
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val hints = maxHeight >= 330.dp * scale && maxWidth >= 520.dp * scale && gamepad.connected
     Column(Modifier.fillMaxSize()) {
       @Composable
       fun Arrow(step: Int) {
@@ -247,8 +247,10 @@ internal fun GameBoxCarousel(
       }
 
       BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val roomy = maxWidth >= 520.dp
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val roomy = maxWidth >= 600.dp * scale
+        val showPosition = maxWidth >= 366.dp * scale
+        val captionHeight = if (game.uri in unavailable) maxOf(52.dp, 44.dp * scale) else maxOf(48.dp, 26.dp * scale)
+        Row(Modifier.fillMaxWidth().height(captionHeight).padding(horizontal = if (showPosition) 10.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
           Column(Modifier.weight(1f)) {
             Text(game.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurface,
               style = if (roomy) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
@@ -267,9 +269,10 @@ internal fun GameBoxCarousel(
             }
           }
           Arrow(1)
-          if (feed.size > 1) Text(stringResource(R.string.ui_carousel_position, page + 1, feed.size),
+          if (showPosition && feed.size > 1) Text(stringResource(R.string.ui_carousel_position, page + 1, feed.size),
             maxLines = 1, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
           if (!hints) TextButton(onClick = { openGame(game, info[game.uri]) },
+            modifier = if (roomy) Modifier.widthIn(max = 132.dp) else Modifier.width(44.dp),
             contentPadding = PaddingValues(horizontal = 6.dp)) {
             val details = stringResource(R.string.game_details_title)
             Text(if (roomy) details else "Y", Modifier.semantics { contentDescription = details },
@@ -277,7 +280,7 @@ internal fun GameBoxCarousel(
           }
         }
       }
-      if (hints) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(28.dp),
+      if (hints) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(28.dp * scale),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!recentOnly && feed.size > 1) Text("L2 / R2   " + stringResource(R.string.ui_carousel_letters),
           color = accent, style = MaterialTheme.typography.labelMedium, maxLines = 1)

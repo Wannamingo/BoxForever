@@ -17,33 +17,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.AppPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** hakuX's look: white surfaces and the Xbox-era green, as the app had before Compose. */
 private val HakuXColors = lightColorScheme(
-  primary = Color(0xFF2E7D32),
-  onPrimary = Color.White,
-  primaryContainer = Color(0xFFC8E6C9),
-  onPrimaryContainer = Color(0xFF1B5E20),
-  secondary = Color(0xFF2E7D32),
-  onSecondary = Color.White,
-  secondaryContainer = Color(0xFFE8F5E9),
-  onSecondaryContainer = Color(0xFF1B5E20),
-  background = Color.White,
-  onBackground = Color(0xFF1C1B1F),
-  surface = Color.White,
-  onSurface = Color(0xFF1C1B1F),
-  surfaceVariant = Color(0xFFF5F5F5),
-  onSurfaceVariant = Color(0xFF5F6368),
-  surfaceContainerLowest = Color.White,
-  surfaceContainerLow = Color(0xFFFAFAFA),
-  surfaceContainer = Color(0xFFF5F5F5),
-  surfaceContainerHigh = Color(0xFFEEEEEE),
-  surfaceContainerHighest = Color(0xFFE8E8E8),
-  outline = Color(0xFFDADCE0),
-  outlineVariant = Color(0xFFE0E0E0),
+  primary = Color(0xFF236629), onPrimary = Color.White,
+  primaryContainer = Color(0xFFD9EFD9), onPrimaryContainer = Color(0xFF16451C),
+  secondary = Color(0xFF236629), onSecondary = Color.White,
+  secondaryContainer = Color(0xFFD9EFD9), onSecondaryContainer = Color(0xFF16451C),
+  background = Color(0xFFF5F7F9), onBackground = Color(0xFF16212C),
+  surface = Color(0xFFF5F7F9), onSurface = Color(0xFF16212C),
+  surfaceVariant = Color(0xFFE9EFF3), onSurfaceVariant = Color(0xFF4B5A68),
+  surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF5F7F9),
+  surfaceContainer = Color(0xFFEDF1F5), surfaceContainerHigh = Color(0xFFE6EBF0),
+  surfaceContainerHighest = Color(0xFFDFE5EB),
+  outline = Color(0xFF74818C), outlineVariant = Color(0xFFD6DFE6),
   error = Color(0xFFD32F2F),
 )
 
@@ -73,12 +63,43 @@ private val HakuXDarkColors = darkColorScheme(
   error = Color(0xFFEF9A9A),
 )
 
-/**
- * The app's theme setting (AppPrefs.theme: the phone's, light or dark), held for the screens to
- * follow as it changes (the settings set it).
- */
+private val Graphite = HakuXDarkColors.copy(
+  primary = Color(0xFFB6F754), onPrimary = Color(0xFF182408),
+  primaryContainer = Color(0xFF283326), onPrimaryContainer = Color(0xFFDBF5B7),
+  secondary = Color(0xFFB6F754), onSecondary = Color(0xFF182408),
+  secondaryContainer = Color(0xFF283326), onSecondaryContainer = Color(0xFFDBF5B7),
+  background = Color(0xFF101418), onBackground = Color(0xFFF4F7FA),
+  surface = Color(0xFF101418), onSurface = Color(0xFFF4F7FA),
+  surfaceVariant = Color(0xFF222A32), onSurfaceVariant = Color(0xFFAAB5BF),
+  surfaceContainerLowest = Color(0xFF0B0F12), surfaceContainerLow = Color(0xFF101418),
+  surfaceContainer = Color(0xFF192027), surfaceContainerHigh = Color(0xFF222A32),
+  surfaceContainerHighest = Color(0xFF2C3740), outlineVariant = Color(0xFF29323A),
+  surfaceTint = Color(0xFFB6F754),
+)
+
+private val Oled = HakuXDarkColors.copy(
+  primary = Color(0xFF91D4AA), onPrimary = Color(0xFF062715),
+  primaryContainer = Color(0xFF10261C), onPrimaryContainer = Color(0xFFC1F1D4),
+  secondary = Color(0xFF91D4AA), onSecondary = Color(0xFF062715),
+  secondaryContainer = Color(0xFF10261C), onSecondaryContainer = Color(0xFFC1F1D4),
+  background = Color.Black, onBackground = Color(0xFFE9EDF1),
+  surface = Color.Black, onSurface = Color(0xFFE9EDF1),
+  surfaceVariant = Color(0xFF151B19), onSurfaceVariant = Color(0xFFA1B3B0),
+  surfaceContainerLowest = Color.Black, surfaceContainerLow = Color.Black,
+  surfaceContainer = Color(0xFF0C110F), surfaceContainerHigh = Color(0xFF151B19),
+  surfaceContainerHighest = Color(0xFF202925), outlineVariant = Color(0xFF232C2B),
+  surfaceTint = Color(0xFF91D4AA),
+)
+
 object AppTheme {
-  private val _mode = MutableStateFlow(AppPrefs.THEME_SYSTEM)
+  val choices = mapOf(
+    AppPrefs.THEME_GRAPHITE to R.string.settings_theme_graphite,
+    AppPrefs.THEME_LIGHT to R.string.settings_theme_light,
+    AppPrefs.THEME_OLED to R.string.settings_theme_oled,
+    AppPrefs.THEME_DARK to R.string.settings_theme_dark,
+    AppPrefs.THEME_SYSTEM to R.string.settings_theme_system,
+  )
+  private val _mode = MutableStateFlow(AppPrefs.THEME_GRAPHITE)
   val mode: StateFlow<String> = _mode
 
   fun load(context: Context) {
@@ -92,7 +113,11 @@ object AppTheme {
 
   /** Dark, for the setting and the phone's own night mode (systemDark). */
   fun isDark(mode: String, systemDark: Boolean) =
-    mode == AppPrefs.THEME_DARK || (mode == AppPrefs.THEME_SYSTEM && systemDark)
+    when (mode) {
+      AppPrefs.THEME_SYSTEM -> systemDark
+      AppPrefs.THEME_LIGHT -> false
+      else -> true
+    }
 
   /** Dark, as a view-based screen starts (the game's activity: its menus): the setting, read now. */
   fun isDark(context: Context) = isDark(
@@ -129,7 +154,14 @@ internal val LocalAppFullscreen = compositionLocalOf { false }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HakuXTheme(dark: Boolean = appInDarkTheme(), fullscreen: Boolean = false, content: @Composable () -> Unit) {
-  MaterialTheme(colorScheme = if (dark) HakuXDarkColors else HakuXColors) {
+  val mode by AppTheme.mode.collectAsState()
+  val palette = when {
+    !dark -> HakuXColors
+    mode == AppPrefs.THEME_OLED -> Oled
+    mode == AppPrefs.THEME_DARK -> HakuXDarkColors
+    else -> Graphite
+  }
+  MaterialTheme(colorScheme = palette) {
     CompositionLocalProvider(
       LocalRippleConfiguration provides FocusRipple, LocalAppFullscreen provides fullscreen, content = content,
     )

@@ -105,9 +105,9 @@ class AppPrefs(context: Context) {
     get() = sp.getBoolean(KEY_TURNIP_NOTE, false)
     set(value) = sp.edit { putBoolean(KEY_TURNIP_NOTE, value) }
 
-  /** The app's look: the phone's (light or dark as it is), light or dark (ui/theme AppTheme). */
+  /** Only a missing preference opts into the new default. */
   var theme: String
-    get() = sp.getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+    get() = sp.getString(KEY_THEME, THEME_GRAPHITE) ?: THEME_GRAPHITE
     set(value) = sp.edit { putString(KEY_THEME, value) }
 
   /** Debug builds: the HLE GPU's stutter and hang monitor over the game (NativeCoreActivity). */
@@ -284,6 +284,8 @@ class AppPrefs(context: Context) {
     private const val KEY_THEME = "app_theme"
     internal const val KEY_FULLSCREEN = "app_fullscreen"
     private const val KEY_TURNIP_NOTE = "turnip_note_shown"
+    const val THEME_GRAPHITE = "graphite"
+    const val THEME_OLED = "oled"
     const val THEME_SYSTEM = "system"
     const val THEME_LIGHT = "light"
     const val THEME_DARK = "dark"

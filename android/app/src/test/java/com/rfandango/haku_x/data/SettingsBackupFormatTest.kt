@@ -39,6 +39,16 @@ class SettingsBackupFormatTest {
   private fun root() = JSONObject(SettingsBackupFormat.encode(sample()))
   private fun rejects(root: JSONObject) = assertThrows(IllegalArgumentException::class.java) { SettingsBackupFormat.decode(root.toString()) }
 
+  @Test fun oldAndNewThemesSurviveBackup() {
+    val backup = sample()
+    for (mode in listOf("graphite", "oled", "light", "dark", "system")) {
+      val prefs = backup.preferences.getValue("x1box_prefs") + ("app_theme" to mode)
+      val encoded = SettingsBackupFormat.encode(backup.copy(
+        preferences = backup.preferences + ("x1box_prefs" to prefs)))
+      assertEquals(mode, SettingsBackupFormat.decode(encoded).preferences.getValue("x1box_prefs")["app_theme"])
+    }
+  }
+
   @Test fun perGameCompatibilitySettingsRetainManualModesAndAbsence() {
     val backup = sample()
     val overrides = backup.preferences.getValue("per_game_settings") + mapOf(

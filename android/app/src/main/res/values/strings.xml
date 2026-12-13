@@ -206,6 +206,9 @@
   <string name="settings_theme">App theme</string>
   <string name="settings_fullscreen">Fullscreen</string>
   <string name="settings_fullscreen_desc">Hide the Android status and navigation bars in the library and settings.</string>
+  <string name="ui_drum_cover">Cover</string>
+  <string name="settings_theme_graphite">Graphite</string>
+  <string name="settings_theme_oled">OLED</string>
   <string name="settings_theme_system">Same as the phone</string>
   <string name="settings_theme_light">Light</string>
   <string name="settings_theme_dark">Dark</string>

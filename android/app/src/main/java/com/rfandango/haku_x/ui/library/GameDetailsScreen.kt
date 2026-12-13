@@ -211,7 +211,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       }
       if (knownDisc != null) key(knownDisc.titleId) {
         val description by produceState<String?>(null) {
-          value = GameSynopses.load(context.cacheDir)[knownDisc.titleId].orEmpty()
+          value = GameSynopses.load(context.cacheDir)[knownDisc.titleId]?.overview.orEmpty()
         }
         Section(stringResource(R.string.ui_description_title))
         Text(

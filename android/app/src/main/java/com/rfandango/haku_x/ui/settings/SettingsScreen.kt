@@ -804,7 +804,7 @@ fun SettingsScreen(
   if (themeDialog) {
     ChoiceDialog(
       title = stringResource(R.string.settings_theme),
-      options = THEMES.map { it to stringResource(themeLabel(it)) },
+      options = AppTheme.choices.map { (id, label) -> id to stringResource(label) },
       current = theme,
       onPick = { AppTheme.set(context, it); themeDialog = false },
       onDismiss = { themeDialog = false },
@@ -826,9 +826,6 @@ fun SettingsScreen(
   }
 }
 
-/** The app's themes: the phone's, light, dark. */
-private val THEMES = listOf(AppPrefs.THEME_SYSTEM, AppPrefs.THEME_LIGHT, AppPrefs.THEME_DARK)
-
 @Composable
 private fun replayDurationLabel(seconds: Int): String = when {
   seconds < 60 -> stringResource(R.string.replay_duration_seconds, seconds)
@@ -836,11 +833,7 @@ private fun replayDurationLabel(seconds: Int): String = when {
   else -> stringResource(R.string.replay_duration_minutes_seconds, seconds / 60, seconds % 60)
 }
 
-private fun themeLabel(value: String) = when (value) {
-  AppPrefs.THEME_LIGHT -> R.string.settings_theme_light
-  AppPrefs.THEME_DARK -> R.string.settings_theme_dark
-  else -> R.string.settings_theme_system
-}
+private fun themeLabel(value: String) = AppTheme.choices[value] ?: R.string.settings_theme_graphite
 
 /** The render scales: native, then 2x to 4x. */
 
