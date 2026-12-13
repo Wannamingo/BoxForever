@@ -2,10 +2,10 @@ package com.rfandango.haku_x.ui.library
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -46,13 +45,12 @@ import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 internal val LocalLibraryLaunchTransition = staticCompositionLocalOf<LibraryLaunchTransition?> { null }
 
-internal class LibraryCoverSource {
+internal class LibraryCoverSource(val preview: Boolean = false) {
   var coordinates: LayoutCoordinates? = null
   var icon: ImageBitmap? = null
   var artwork: CoverArtwork? = null
@@ -63,6 +61,7 @@ internal class LibraryCoverSource {
 internal class LibraryLaunchTransition {
   class Run(val origin: Rect, val icon: ImageBitmap?, val artwork: CoverArtwork?, val source: LibraryCoverSource,
     val animateCover: Boolean) {
+    val startedAt = SystemClock.uptimeMillis()
     val placeholderTitle = source.placeholderTitle
     val handoffDrawn = CompletableDeferred<Unit>()
     var coverInOverlay by mutableStateOf(false)
@@ -93,8 +92,8 @@ internal class LibraryLaunchTransition {
     suspend fun finish(keepCover: Boolean) {
       handoffCover = keepCover
       leaving = true
-      // Reuse a static cover that is already on screen. Otherwise give the handoff a frame to draw.
-      if (animateCover || !coverInOverlay || !keepCover) withTimeoutOrNull(100L) { handoffDrawn.await() }
+      // Animated launches continue on the same clock in the game window. Never await the tween.
+      if (!animateCover && (!coverInOverlay || !keepCover)) withTimeoutOrNull(100L) { handoffDrawn.await() }
     }
   }
 
@@ -113,13 +112,18 @@ internal class LibraryLaunchTransition {
   }
 
   fun begin(uri: Uri, animateCover: Boolean): Run? {
-    val source = sources[uri]?.lastOrNull { it.coordinates?.isAttached == true } ?: return null
+    val attached = sources[uri]?.filter { it.coordinates?.isAttached == true } ?: return null
+    val source = attached.lastOrNull { it.preview && it.artwork?.bitmap != null }
+      ?: attached.lastOrNull { !it.preview } ?: attached.lastOrNull() ?: return null
     val coordinates = source.coordinates ?: return null
     val topLeft = coordinates.positionInWindow()
     val bottomRight = coordinates.localToWindow(Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
     if (!topLeft.x.isFinite() || !topLeft.y.isFinite() || !bottomRight.x.isFinite() || !bottomRight.y.isFinite() ||
       bottomRight.x <= topLeft.x || bottomRight.y <= topLeft.y) return null
-    return Run(Rect(topLeft, bottomRight), source.icon, source.artwork, source, animateCover).also { active = it }
+    val cell = Rect(topLeft, bottomRight)
+    val cover = source.artwork?.bitmap
+    val origin = if (cover == null) cell else fitLibraryArtwork(cell, cover.width.toFloat() / cover.height)
+    return Run(origin, source.icon, source.artwork, source, animateCover).also { active = it }
   }
 
   fun clear(run: Run?) {
@@ -127,9 +131,33 @@ internal class LibraryLaunchTransition {
   }
 }
 
+internal fun fitLibraryArtwork(cell: Rect, aspect: Float): Rect {
+  val width = minOf(cell.width, cell.height * aspect)
+  val height = width / aspect
+  return Rect(cell.center.x - width / 2, cell.center.y - height / 2,
+    cell.center.x + width / 2, cell.center.y + height / 2)
+}
+
+internal const val LIBRARY_FLIGHT_MS = 440L
+internal fun launchProgress(elapsed: Long): Float =
+  FastOutSlowInEasing.transform((elapsed / 240f).coerceIn(0f, 1f))
+
+internal fun libraryFlight(viewport: Size, origin: Rect, elapsed: Long): Rect {
+  val bounds = lerp(origin, centeredLaunchCover(viewport, origin), launchProgress(elapsed))
+  fun pulse(start: Int, duration: Int): Float {
+    val t = ((elapsed - start).toFloat() / duration).coerceIn(0f, 1f)
+    val wave = kotlin.math.sin(Math.PI * t).toFloat()
+    return wave * wave
+  }
+  val scale = .024f * pulse(185, 165) - .006f * pulse(350, 90)
+  val dx = bounds.width * scale / 2
+  val dy = bounds.height * scale / 2
+  return Rect(bounds.left - dx, bounds.top - dy, bounds.right + dx, bounds.bottom + dy)
+}
+
 internal fun centeredLaunchCover(viewport: Size, origin: Rect): Rect {
   val aspect = origin.width / origin.height
-  val height = maxOf(viewport.height * .54f, origin.height * 1.2f)
+  val height = maxOf(viewport.height * .71f, origin.height * 1.2f)
     .coerceAtMost(minOf(viewport.height * .82f, viewport.width * .9f / aspect))
   val width = height * aspect
   return Rect(Offset((viewport.width - width) / 2f, (viewport.height - height) / 2f), Size(width, height))
@@ -137,46 +165,46 @@ internal fun centeredLaunchCover(viewport: Size, origin: Rect): Rect {
 
 @Composable
 internal fun LibraryLaunchOverlay(run: LibraryLaunchTransition.Run, showProgress: Boolean, onCancel: () -> Unit) {
-  val move = remember(run) { Animatable(if (run.animateCover) 0f else 1f) }
-  val fade = remember(run) { Animatable(1f) }
+  var elapsed by remember(run) { mutableLongStateOf(if (run.animateCover) 0L else LIBRARY_FLIGHT_MS) }
   var windowOrigin by remember(run) { mutableStateOf<Offset?>(null) }
+  LaunchedEffect(run, windowOrigin) {
+    if (run.animateCover && windowOrigin == null) return@LaunchedEffect
+    run.coverInOverlay = true
+    while (elapsed < LIBRARY_FLIGHT_MS) {
+      withFrameNanos { elapsed = SystemClock.uptimeMillis() - run.startedAt }
+    }
+  }
   LaunchedEffect(run, run.leaving) {
-    if (run.leaving) {
+    if (run.leaving && !run.animateCover) {
       withFrameNanos { }
       withFrameNanos { }
       run.handoffDrawn.complete(Unit)
-    } else {
-      snapshotFlow { windowOrigin }.first { it != null }
-      run.coverInOverlay = true
-      if (run.animateCover) {
-        move.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
-        if (run.artwork?.bitmap == null && run.icon == null) fade.animateTo(0f, tween(90))
-      }
     }
   }
   BackHandler(onBack = onCancel)
   Box(Modifier.fillMaxSize()
     .clipToBounds()
     .onGloballyPositioned { windowOrigin = it.positionInWindow() }
-    .drawBehind { drawRect(Color.Black.copy(alpha = if (run.leaving) 1f else .20f + .80f * move.value)) }
+    .drawBehind { drawRect(Color.Black.copy(alpha = .20f + .80f * launchProgress(elapsed))) }
     .pointerInput(run) {
       awaitPointerEventScope {
         // Consume taps behind the overlay and allow its own cancel button to handle theirs.
         while (true) awaitPointerEvent(PointerEventPass.Main).changes.forEach { it.consume() }
       }
     }) {
-    val moving = run.animateCover && !run.leaving
+    val moving = run.animateCover
     val window = windowOrigin
     if ((!run.leaving || run.handoffCover) && (!moving || window != null)) {
       Layout(content = { GameCover(run.icon, run.artwork, Modifier.fillMaxSize(), placeholderTitle = run.placeholderTitle) }) { children, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val center = centeredLaunchCover(Size(width.toFloat(), height.toFloat()), run.origin)
-        val bounds = if (moving && window != null) lerp(run.origin.translate(-window), center, move.value) else center
+        val viewport = Size(width.toFloat(), height.toFloat())
+        val bounds = if (moving && window != null) libraryFlight(viewport, run.origin.translate(-window), elapsed)
+          else centeredLaunchCover(viewport, run.origin)
         val cover = children.single().measure(Constraints.fixed(bounds.width.roundToInt().coerceAtLeast(1),
           bounds.height.roundToInt().coerceAtLeast(1)))
         layout(width, height) {
-          cover.placeWithLayer(bounds.left.roundToInt(), bounds.top.roundToInt()) { alpha = if (run.leaving) 1f else fade.value }
+          cover.placeWithLayer(bounds.left.roundToInt(), bounds.top.roundToInt())
         }
       }
     }

@@ -1,6 +1,10 @@
 package com.rfandango.haku_x.ui.library
 
 import android.net.Uri
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -42,11 +46,16 @@ internal class LibraryCardBringIntoView(private val focusScale: Float) : BringIn
 }
 
 internal class LibraryGridFocus {
-  data class RowMove(val uri: Uri, val direction: Int)
+  class RowMove(val uri: Uri, val direction: Int) {
+    var activate = false
+  }
   data class ColumnAnchor(val uri: Uri, val columns: Int, val column: Int)
 
   private val visible = mutableMapOf<Uri, FocusRequester>()
-  var current: Uri? = null
+  var current by mutableStateOf<Uri?>(null)
+  var lastSelected by mutableStateOf<Uri?>(null)
+  val artwork = mutableStateMapOf<Uri, CoverArtwork>()
+  val selection get() = rowMove?.uri ?: current
   var jumpTo by mutableStateOf<Int?>(null)
   var rowMove by mutableStateOf<RowMove?>(null)
   var columnAnchor: ColumnAnchor? = null
@@ -88,12 +97,19 @@ private fun LazyGridItemInfo.isFullyVisible(viewport: LazyGridLayoutInfo, focusS
   return offset.y - margin >= viewport.viewportStartOffset && offset.y + size.height + margin <= viewport.viewportEndOffset
 }
 
+/** Distances use lazy grid coordinates, in which the first row starts at zero inside the padding. */
+internal fun libraryRowDistance(top: Int, height: Int, bottom: Int, padding: Int): Float {
+  val lastTop = (bottom - padding - height).coerceAtLeast(0)
+  return (top - top.coerceIn(0, lastTop)).toFloat()
+}
+
 @Composable
 internal fun rememberLibraryGridFocus(
   gamepad: LibraryGamepad, grid: LazyGridState, games: List<Game>, enabled: Boolean, recentOnly: Boolean,
-  focusScale: Float,
+  focusScale: Float, covers: Boolean, launchGame: (Game) -> Unit,
 ): LibraryGridFocus {
-  val focus = remember(grid) { LibraryGridFocus() }
+  val launch by rememberUpdatedState(launchGame)
+  val focus = remember(grid, covers) { LibraryGridFocus() }
   val indices = remember(games) { games.mapIndexed { index, game -> game.uri to index }.toMap() }
   val input = LocalInputModeManager.current
   val focusManager = LocalFocusManager.current
@@ -114,14 +130,31 @@ internal fun rememberLibraryGridFocus(
     gamepad.focusPending = true
     true
   }
-  DisposableEffect(gamepad, enabled) {
+  DisposableEffect(gamepad, enabled, covers, games) {
     val action: ((Int) -> Boolean)? = if (enabled) { direction -> moveRow(direction) } else null
     gamepad.onVerticalMove = action
-    onDispose { if (gamepad.onVerticalMove === action) gamepad.onVerticalMove = null }
+    val confirm: (() -> (() -> Unit)?)? = if (enabled && covers) {
+      {
+        focus.rowMove?.let { move ->
+          val confirmMove: () -> Unit = {
+            if (focus.rowMove === move) move.activate = true
+            else if (focus.rowMove == null && focus.current == move.uri) {
+              games.firstOrNull { it.uri == move.uri }?.let(launch)
+            }
+          }
+          confirmMove
+        }
+      }
+    } else null
+    gamepad.confirmMoving = confirm
+    onDispose {
+      if (gamepad.onVerticalMove === action) gamepad.onVerticalMove = null
+      if (gamepad.confirmMoving === confirm) gamepad.confirmMoving = null
+    }
   }
 
   val rowMove = focus.rowMove
-  LaunchedEffect(enabled, rowMove, indices) {
+  LaunchedEffect(enabled, rowMove, indices, covers) {
     if (!enabled) {
       focus.rowMove = null
       focus.columnAnchor = null
@@ -131,7 +164,13 @@ internal fun rememberLibraryGridFocus(
     try {
       val index = indices[rowMove.uri] ?: return@LaunchedEffect
       val viewport = grid.layoutInfo
-      if (viewport.visibleItemsInfo.none { it.key == rowMove.uri.toString() }) {
+      val first = viewport.visibleItemsInfo.firstOrNull()
+      if (covers && first != null && viewport.maxSpan > 0) {
+        val delta = index / viewport.maxSpan - first.index / viewport.maxSpan
+        val top = first.offset.y + delta * (first.size.height + viewport.mainAxisItemSpacing)
+        val distance = libraryRowDistance(top, first.size.height, viewport.viewportEndOffset, viewport.afterContentPadding)
+        if (distance != 0f) grid.animateScrollBy(distance, tween(150, easing = FastOutSlowInEasing))
+      } else if (viewport.visibleItemsInfo.none { it.key == rowMove.uri.toString() }) {
         val height = viewport.visibleItemsInfo.firstOrNull { it.key == focus.current?.toString() }?.size?.height
           ?: viewport.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
         val margin = (height * (focusScale - 1f) / 2f).roundToInt()
@@ -140,6 +179,7 @@ internal fun rememberLibraryGridFocus(
         grid.animateScrollToItem(index, offset)
       }
       if (!focus.focus(rowMove.uri)) focusManager.clearFocus(force = true)
+      else if (rowMove.activate && focus.rowMove === rowMove) launch(games[index])
     } finally {
       if (focus.rowMove === rowMove) {
         focus.rowMove = null
@@ -149,7 +189,7 @@ internal fun rememberLibraryGridFocus(
   }
 
   LibraryLetterNavigation(gamepad, games, enabled && !recentOnly,
-    current = { focus.jumpTo ?: indices[focus.current] },
+    current = { focus.jumpTo ?: indices[focus.selection] },
     jump = {
       focus.rowMove = null
       focus.columnAnchor = null
@@ -178,7 +218,7 @@ internal fun rememberLibraryGridFocus(
     }
   }
 
-  LaunchedEffect(gamepad, grid, enabled, maxSpeed, focusScale) {
+  LaunchedEffect(gamepad, grid, enabled, maxSpeed, focusScale, focus) {
     if (!enabled) return@LaunchedEffect
     var scrolled = false
     var startColumn = 0

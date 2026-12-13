@@ -32,7 +32,8 @@
   <string name="ui_library_recent_empty">Ainda não há jogos recentes</string>
   <string name="ui_library_no_matches">Nenhum jogo corresponde à pesquisa</string>
   <string name="ui_library_perspective">Carrossel em perspectiva</string>
-  <string name="ui_library_covers">Grade de capas</string>
+  <string name="ui_library_covers">Pulso</string>
+  <string name="ui_library_showcase">Vitrine</string>
   <string name="ui_library_list">Lista compacta</string>
   <string name="ui_library_boxes">Carrossel de ponta a ponta</string>
   <string name="ui_library_details_view">Lista e detalhes</string>

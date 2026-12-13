@@ -112,6 +112,12 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
   var axis by mutableFloatStateOf(0f)
     private set
   var focusPending = false
+  var confirmMoving: (() -> (() -> Unit)?)? = null
+    set(value) {
+      if (value == null) movingKeys.clear()
+      field = value
+    }
+  private val movingKeys = mutableMapOf<Pair<Int, Int>, () -> Unit>()
   var hint by mutableStateOf<LetterHint?>(null)
     private set
 
@@ -136,6 +142,7 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
       if (repeatingTrigger === pad.left || repeatingTrigger === pad.right) cancelLetterRepeat()
     }
     blockedKeys.removeAll { it.first == id }
+    movingKeys.keys.removeAll { it.first == id }
     if (id == stickDevice) stopStick()
   }
 
@@ -143,6 +150,7 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
     // Keep the physical trigger state across group changes and modal windows.
     cancelLetterRepeat()
     blockedKeys.clear()
+    movingKeys.clear()
     stopStick()
     focusPending = false
     clearHint()
@@ -186,10 +194,20 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
       KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
         val key = event.deviceId to event.keyCode
         if (!active) {
-          if (event.action == KeyEvent.ACTION_UP) blockedKeys.remove(key)
+          if (event.action == KeyEvent.ACTION_UP) {
+            blockedKeys.remove(key)
+            movingKeys.remove(key)
+          }
           return false
         }
-        if (event.action == KeyEvent.ACTION_DOWN && (axis != 0f || focusPending)) blockedKeys.add(key)
+        if (event.action == KeyEvent.ACTION_DOWN && (axis != 0f || focusPending)) {
+          blockedKeys.add(key)
+          if (axis == 0f && event.repeatCount == 0) confirmMoving?.invoke()?.let { movingKeys[key] = it }
+        }
+        if (event.action == KeyEvent.ACTION_UP) {
+          val confirm = movingKeys.remove(key)
+          if (!event.isCanceled && axis == 0f) confirm?.invoke()
+        }
         return if (event.action == KeyEvent.ACTION_UP) blockedKeys.remove(key) || axis != 0f || focusPending
         else key in blockedKeys
       }

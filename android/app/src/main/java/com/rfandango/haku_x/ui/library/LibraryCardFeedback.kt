@@ -16,7 +16,7 @@ internal fun Modifier.libraryCardFeedback(
   val highlighted = enabled && focused
   val scale = animateFloatAsState(
     (if (highlighted) focusScale else 1f) * (if (pressed == true) .98f else 1f),
-    tween(if (pressed == true) 80 else 120),
+    tween(if (pressed == true) 80 else 112),
     label = "Library card feedback",
   )
   return zIndex(if (highlighted) 1f else 0f).graphicsLayer {

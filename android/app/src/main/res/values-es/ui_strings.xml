@@ -32,7 +32,8 @@
   <string name="ui_library_recent_empty">No hay juegos recientes</string>
   <string name="ui_library_no_matches">No hay juegos que coincidan con la búsqueda</string>
   <string name="ui_library_perspective">Carrusel en perspectiva</string>
-  <string name="ui_library_covers">Cuadrícula de carátulas</string>
+  <string name="ui_library_covers">Pulso</string>
+  <string name="ui_library_showcase">Vitrina</string>
   <string name="ui_library_list">Lista compacta</string>
   <string name="ui_library_boxes">Carrusel de lado a lado</string>
   <string name="ui_library_details_view">Lista y detalles</string>

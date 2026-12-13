@@ -400,7 +400,18 @@ class LauncherActivity : ComponentActivity() {
       if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
       if (memory != null) putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, memory)
       if (animatedLaunch) putExtra(NativeCoreActivity.EXTRA_ANIMATED_LIBRARY_LAUNCH, true)
-      libraryCover?.let { putExtra(NativeCoreActivity.EXTRA_LIBRARY_COVER, it) }
+      libraryCover?.let { cover ->
+        putExtra(NativeCoreActivity.EXTRA_LIBRARY_COVER, cover)
+        libraryLaunch.active?.let { run ->
+          val w = window.decorView.width.toFloat()
+          val h = window.decorView.height.toFloat()
+          if (w > 0 && h > 0) {
+            val r = run.origin
+            putExtra(NativeCoreActivity.EXTRA_LIBRARY_ORIGIN, floatArrayOf(r.left / w, r.top / h, r.right / w, r.bottom / h))
+            if (run.animateCover) putExtra(NativeCoreActivity.EXTRA_LIBRARY_STARTED, run.startedAt)
+          }
+        }
+      }
       /* a frontend's: the game alone in the app's task (a library left in it
        * goes), so that what's under it when it closes is the frontend */
       if (launchedExternally) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

@@ -33,7 +33,8 @@
   <string name="ui_library_recent_empty">No recently played games</string>
   <string name="ui_library_no_matches">No games match the search</string>
   <string name="ui_library_perspective">Perspective carousel</string>
-  <string name="ui_library_covers">Cover grid</string>
+  <string name="ui_library_covers">Pulse</string>
+  <string name="ui_library_showcase">Showcase</string>
   <string name="ui_library_list">Compact list</string>
   <string name="ui_library_boxes">Edge-to-edge carousel</string>
   <string name="ui_library_details_view">List and details</string>

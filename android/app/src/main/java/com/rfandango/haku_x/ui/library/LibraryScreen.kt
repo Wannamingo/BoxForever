@@ -57,6 +57,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MoreVert
@@ -181,7 +182,7 @@ fun LibraryScreen(
   val gamepad = remember(inputScope) { LibraryGamepad(inputScope) }
   val inputMode = LocalInputModeManager.current
   var libraryView by remember { mutableStateOf(presentation.view) }
-  val covers = libraryView == LibraryView.COVERS
+  val covers = libraryView.isCoverGrid
   val carousel = libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE
   var coverSize by remember { mutableIntStateOf(presentation.coverSize) }
   var carouselCoverSize by remember { mutableIntStateOf(presentation.carouselCoverSize) }
@@ -234,7 +235,20 @@ fun LibraryScreen(
     configuration.screenWidthDp >= 480 &&
     (configuration.screenHeightDp < 420 || configuration.screenWidthDp >= configuration.screenHeightDp * 1.95f)
   val showHeaderIcon = !shortLandscape || configuration.screenWidthDp >= 600
-  val gridState = rememberLazyGridState()
+  // The cached catalog can be published while a rescan is still running.
+  val initialAnchor = returnPosition?.anchor?.takeIf { returningGame != null }
+  val firstIndex = remember(initialAnchor, displayedGames) {
+    if (initialAnchor == null) -1 else displayedGames.indexOfFirst { it.uri.toString() == initialAnchor }
+  }
+  val gridState = rememberLazyGridState(firstIndex.coerceAtLeast(0),
+    if (firstIndex >= 0) returnPosition?.offset ?: 0 else 0)
+  var anchorApplied by remember { mutableStateOf(firstIndex >= 0) }
+  LaunchedEffect(firstIndex, returningGame) {
+    if (!anchorApplied && firstIndex >= 0 && returningGame != null && libraryView.isCoverGrid) {
+      anchorApplied = true
+      gridState.requestScrollToItem(firstIndex, returnPosition?.offset ?: 0)
+    }
+  }
   val pullToRefresh = rememberPullToRefreshState()
   fun selectFilter(next: LibraryFilter, group: String? = null) {
     if (filter != next || selectedCollection != group) {
@@ -424,6 +438,7 @@ fun LibraryScreen(
               text = { Text(stringResource(when (view) {
                 LibraryView.LIST -> R.string.ui_library_list
                 LibraryView.COVERS -> R.string.ui_library_covers
+                LibraryView.SHOWCASE -> R.string.ui_library_showcase
                 LibraryView.BOXES -> R.string.ui_library_boxes
                 LibraryView.PERSPECTIVE -> R.string.ui_library_perspective
                 LibraryView.DETAILS -> R.string.ui_library_details_view
@@ -472,8 +487,13 @@ fun LibraryScreen(
         AppPrefs.THEME_LIGHT to R.string.settings_theme_light, AppPrefs.THEME_DARK to R.string.settings_theme_dark)
       BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         val buttonWidth = if (maxWidth >= 352.dp) 48.dp else ((maxWidth - 56.dp) / 6).coerceIn(32.dp, 42.dp)
-        val withFilterLabel = maxWidth >= 440.dp
-        val withWordmark = covers && maxWidth >= 560.dp
+        val tabs = covers && maxWidth >= 590.dp && LocalDensity.current.fontScale <= 1.15f
+        var searchOpen by remember { mutableStateOf(query.isNotEmpty()) }
+        var focusSearch by remember { mutableStateOf(false) }
+        val showTabs = tabs && !searchOpen && query.isEmpty() && activeFilter != LibraryFilter.COLLECTION &&
+          activeFilter != LibraryFilter.NETWORK
+        val withFilterLabel = maxWidth >= 440.dp && !showTabs
+        val withWordmark = covers && maxWidth >= (if (showTabs) 680.dp else 560.dp)
         val button = Modifier.width(buttonWidth)
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = openDashboard, modifier = button.then(toolbarTarget(LibraryAction.DASHBOARD, openDashboard))) {
@@ -482,9 +502,38 @@ fun LibraryScreen(
           }
           if (withWordmark) Text("BoxForever", Modifier.padding(end = 16.dp),
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          BoxWithConstraints(Modifier.weight(1f)) {
-            SearchField(search, Modifier.fillMaxWidth().then(toolbarTarget(LibraryAction.SEARCH)),
-              compact = true, showHint = maxWidth >= 102.dp)
+          if (showTabs) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
+              for ((item, label) in filters.take(3)) {
+                val selected = item == activeFilter
+                val accent = MaterialTheme.colorScheme.primary
+                TextButton(onClick = { selectFilter(item) }, contentPadding = PaddingValues(horizontal = 8.dp),
+                  modifier = Modifier.drawWithContent {
+                    drawContent()
+                    if (selected) drawLine(accent, Offset(8.dp.toPx(), size.height - 2.dp.toPx()),
+                      Offset(size.width - 8.dp.toPx(), size.height - 2.dp.toPx()), 2.dp.toPx())
+                  }) {
+                  Text(label, color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+            }
+            val open = { focusSearch = true; searchOpen = true }
+            IconButton(onClick = open, modifier = button.then(toolbarTarget(LibraryAction.SEARCH, open))) {
+              Icon(Icons.Filled.Search, stringResource(R.string.library_search_hint))
+            }
+          } else {
+            BoxWithConstraints(Modifier.weight(1f)) {
+              SearchField(search, Modifier.fillMaxWidth().then(toolbarTarget(LibraryAction.SEARCH)),
+                compact = true, showHint = maxWidth >= 102.dp, openOnShow = tabs && focusSearch)
+            }
+            if (tabs && (searchOpen || query.isNotEmpty())) IconButton(onClick = {
+              search.edit { replace(0, length, "") }
+              focusSearch = false
+              searchOpen = false
+            }, modifier = button) {
+              Icon(Icons.Filled.Close, stringResource(R.string.ui_search_close))
+            }
           }
           if (!covers) IconButton(onClick = vm::refresh, modifier = button.then(toolbarTarget(LibraryAction.REFRESH, vm::refresh))) {
             Icon(Icons.Filled.Refresh, stringResource(R.string.library_refresh))
@@ -604,7 +653,8 @@ fun LibraryScreen(
           label = { Text(stringResource(R.string.library_filter_network)) })
       }
       val scan = state
-      if (scan.loading) {
+      // Never change a populated grid's constraints when scanning starts or finishes.
+      if (scan.loading && displayedGames.isEmpty()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
           Text(if (scan.toRead > 0) stringResource(R.string.library_loading_discs, scan.read, scan.toRead)
             else stringResource(R.string.library_loading_games), style = MaterialTheme.typography.bodySmall)
@@ -613,6 +663,17 @@ fun LibraryScreen(
             val fraction = (scan.read.toFloat() / scan.toRead).coerceIn(0f, 1f)
             androidx.compose.material3.LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
           } else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+      }
+      if (displayedGames.isNotEmpty()) Box(Modifier.fillMaxWidth().height(3.dp)) {
+        if (scan.loading) {
+          val label = if (scan.toRead > 0) stringResource(R.string.library_loading_discs, scan.read, scan.toRead)
+            else stringResource(R.string.library_loading_games)
+          val bar = Modifier.fillMaxSize().semantics { contentDescription = label }
+          if (scan.toRead > 0) {
+            val progress = (scan.read.toFloat() / scan.toRead).coerceIn(0f, 1f)
+            androidx.compose.material3.LinearProgressIndicator(progress = { progress }, modifier = bar)
+          } else androidx.compose.material3.LinearProgressIndicator(bar)
         }
       }
       val pullEnabled = inputMode.inputMode == InputMode.Touch
@@ -801,9 +862,11 @@ private fun GameList(
         query, recentOnly, ::launchGame, onOpenGame, returningGame, haptics = libraryHaptics,
         gamepad = gamepad, navigationEnabled = navigationEnabled, highlightFocus = highlightFocus)
     } else {
-      val covers = libraryView == LibraryView.COVERS
-      val focusScale = if (covers) 1.055f else 1.035f
-      val gridFocus = rememberLibraryGridFocus(gamepad, gridState, games, navigationEnabled, recentOnly, focusScale)
+      val covers = libraryView.isCoverGrid
+      val showcase = libraryView == LibraryView.SHOWCASE
+      val focusScale = if (showcase) 1.025f else if (covers) 1.045f else 1.035f
+      val gridFocus = rememberLibraryGridFocus(gamepad, gridState, games, navigationEnabled, recentOnly, focusScale,
+        covers, ::launchGame)
       val input = LocalInputModeManager.current
       LaunchedEffect(restoreReady, controlsAvailable, returningGame, games) {
         if (!restoreReady || !controlsAvailable || returningGame == null) return@LaunchedEffect
@@ -819,8 +882,21 @@ private fun GameList(
       val revealCard = remember(focusScale) { LibraryCardBringIntoView(focusScale) }
       val focusScroll = if (highlightFocus) revealCard else LocalBringIntoViewSpec.current
       CompositionLocalProvider(LocalBringIntoViewSpec provides focusScroll) {
-        LibraryGrid(games, info, icons, unavailable, ::launchGame, onOpenGame, coverSize, presentation, coverRevision,
-          gridState, libraryHaptics, covers, gridFocus, highlightFocus, focusScale)
+        @Composable
+        fun Grid() {
+          LibraryGrid(games, info, icons, unavailable, ::launchGame, onOpenGame, coverSize, presentation, coverRevision,
+            gridState, libraryHaptics, covers, gridFocus, highlightFocus, focusScale, showcase)
+        }
+        if (showcase) {
+          val preview = launchFor?.uri ?: gridFocus.selection ?: gridFocus.lastSelected?.takeIf {
+            gridFocus.artwork.containsKey(it)
+          }
+          val selected = games.firstOrNull { it.uri == preview }
+            ?: games.firstOrNull { it.uri.toString() == returningGame }
+            ?: games.getOrElse(gridState.firstVisibleItemIndex) { games.first() }
+          LibraryShowcase(selected, gridFocus.artwork[selected.uri], icons[selected.uri],
+            selected.uri in unavailable, { launchGame(selected) }, { Grid() })
+        } else Grid()
       }
     }
     if (navigationEnabled) LibraryLetterHint(gamepad, Modifier.align(Alignment.Center))
@@ -850,7 +926,7 @@ private fun LibraryGrid(
   launchGame: (Game) -> Unit, onOpenGame: (Game, DiscInfo?) -> Unit, coverSize: Int,
   presentation: LibraryPresentation, coverRevision: Int, gridState: LazyGridState,
   libraryHaptics: Boolean, covers: Boolean, gridFocus: LibraryGridFocus, highlightFocus: Boolean,
-  focusScale: Float,
+  focusScale: Float, showcase: Boolean,
 ) {
   val configuration = LocalConfiguration.current
   val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -862,24 +938,33 @@ private fun LibraryGrid(
   val colors = MaterialTheme.colorScheme
   val shape = if (covers) RoundedCornerShape(3.dp) else RoundedCornerShape(12.dp)
   val edgePadding = 16.dp
-  val rowGap = 6.dp
+  val rowGap = if (covers) 10.dp else 6.dp
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val balancedLandscape = landscape && screenAspect in 1.2f..1.45f && maxWidth >= 420.dp
     val columns = when {
       !covers -> GridCells.Fixed(if (landscape) 2 else 1)
+      showcase -> GridCells.Fixed(minOf(5 - coverSize, (maxWidth / 76.dp).toInt().coerceAtLeast(2)))
       balancedLandscape -> GridCells.Fixed(5 - coverSize)
       else -> GridCells.Adaptive(listOf(112, 144, 184)[coverSize].dp)
     }
     // Reserve room for the cover and its focus enlargement in short landscape layouts.
     val availableHeight = maxHeight - edgePadding * 2
     val focusedRow = availableHeight / focusScale - 16.dp
-    val coverHeight = if (balancedLandscape && coverSize < 2) minOf(focusedRow, (availableHeight - rowGap) / 2)
+    val rows = when {
+      showcase && landscape -> minOf(4 - coverSize, (availableHeight / 100.dp).toInt().coerceAtLeast(1))
+      balancedLandscape && coverSize < 2 -> 2
+      else -> 1
+    }
+    val coverHeight = if (rows > 1) minOf(focusedRow, (availableHeight - rowGap * (rows - 1)) / rows)
       else focusedRow
     val coverMaxWidth = coverHeight.coerceAtLeast(1.dp) * (2f / 3f)
+    val launching = LocalLibraryLaunchTransition.current?.active != null
     LazyVerticalGrid(
       columns = columns,
       state = gridState,
-      modifier = Modifier.fillMaxSize(),
+      modifier = Modifier.fillMaxSize().then(if (covers && highlightFocus && !launching)
+        Modifier.libraryOutline(gridState, gridFocus, games, focusScale, coverMaxWidth, colors.primary, showcase)
+        else Modifier),
       contentPadding = PaddingValues(edgePadding),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(rowGap),
@@ -887,10 +972,11 @@ private fun LibraryGrid(
       itemsIndexed(games, key = { _, game -> game.uri.toString() }) { index, game ->
         val disc = info[game.uri]
         var focused by remember { mutableStateOf(false) }
-        val highlighted = focused && highlightFocus
+        val selected = if (covers) gridFocus.selection == game.uri else focused
+        val highlighted = selected && highlightFocus
         val revealCard = remember { BringIntoViewRequester() }
         LaunchedEffect(highlighted, index, focusScale) {
-          if (highlighted) {
+          if (highlighted && gridFocus.rowMove == null) {
             withFrameNanos { }
             if (!gridState.isCardFullyVisible(index, focusScale)) revealCard.bringIntoView()
           }
@@ -901,7 +987,7 @@ private fun LibraryGrid(
         val pressed by interaction.collectIsPressedAsState()
         val cardWidth = if (covers) Modifier.widthIn(max = coverMaxWidth) else Modifier
         val surface = if (covers) {
-          if (highlighted) Modifier.border(2.dp, colors.primary, shape) else Modifier
+          Modifier
         } else {
           Modifier.background(if (highlighted) colors.surfaceContainerHigh else colors.surface)
             .border(if (highlighted) 2.dp else 1.dp, if (highlighted) colors.primary else colors.outlineVariant, shape)
@@ -915,7 +1001,10 @@ private fun LibraryGrid(
               .bringIntoViewRequester(revealCard)
               .onFocusChanged {
                 focused = it.isFocused
-                if (focused) gridFocus.current = game.uri
+                if (focused) {
+                  gridFocus.current = game.uri
+                  gridFocus.lastSelected = game.uri
+                }
                 else if (gridFocus.current == game.uri) gridFocus.current = null
               }
               .then(if (covers) Modifier.semantics { contentDescription = game.title } else Modifier)
@@ -929,19 +1018,26 @@ private fun LibraryGrid(
                 interactionSource = interaction,
                 indication = if (covers) null else LocalIndication.current,
                 hapticFeedbackEnabled = libraryHaptics,
-                onClick = { launchGame(game) },
+                onClick = { gridFocus.lastSelected = game.uri; launchGame(game) },
                 onLongClick = { onOpenGame(game, disc) },
               )
-              .libraryCardFeedback(highlightFocus, focused, focusScale, pressed)
+              .libraryCardFeedback(highlightFocus, selected, focusScale, pressed)
               .clip(shape)
               .then(surface)
               .then(if (covers) Modifier else Modifier.padding(8.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
             if (covers) {
-              GameCover(game, disc, icons[game.uri], presentation, coverRevision,
-                Modifier.fillMaxWidth().aspectRatio(2f / 3f), showPlaceholderTitle = true)
-              if (game.uri in unavailable) OfflineGameLabel()
+              val art = rememberGameCover(game, disc, presentation, coverRevision)
+              DisposableEffect(game.uri, art, gridFocus) {
+                if (art != null) gridFocus.artwork[game.uri] = art
+                onDispose { gridFocus.artwork.remove(game.uri) }
+              }
+              Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+                GameCover(icons[game.uri], art, Modifier.fillMaxSize(), game.uri, game.title)
+                if (game.uri in unavailable) Box(Modifier.align(Alignment.BottomCenter)
+                  .background(colors.surface.copy(alpha = .92f))) { OfflineGameLabel() }
+              }
             } else {
               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1037,19 +1133,26 @@ private fun ConversionDialog(c: Conversion, vm: LibraryViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchField(state: TextFieldState, modifier: Modifier = Modifier,
-  compact: Boolean = false, showHint: Boolean = true) {
+  compact: Boolean = false, showHint: Boolean = true, openOnShow: Boolean = false) {
   val interaction = remember { MutableInteractionSource() }
   val shape = RoundedCornerShape(22.dp)
   val focus = LocalFocusManager.current
   val keyboard = LocalSoftwareKeyboardController.current
   // A pressed: the keyboard on focus, which starts the field's input session now; off as it leaves
-  var typing by remember { mutableStateOf(false) }
+  var typing by remember { mutableStateOf(openOnShow) }
+  val field = remember { FocusRequester() }
+  LaunchedEffect(openOnShow) {
+    if (openOnShow) {
+      field.requestFocus()
+      keyboard?.show()
+    }
+  }
   var focused by remember { mutableStateOf(false) }
   val searchHint = stringResource(R.string.library_search_hint)
   BasicTextField(
     state = state,
     modifier = modifier
-      .height(44.dp)
+      .height(44.dp).focusRequester(field)
       .then(if (compact) Modifier.semantics { contentDescription = searchHint } else Modifier)
       .onFocusChanged {
         focused = it.isFocused
@@ -1131,7 +1234,7 @@ private fun SearchDecoration(
 
 /** A previously scanned game whose source is currently unavailable. */
 @Composable
-private fun OfflineGameLabel() {
+internal fun OfflineGameLabel() {
   Text(stringResource(R.string.library_source_offline), style = MaterialTheme.typography.labelSmall,
     color = MaterialTheme.colorScheme.error)
 }

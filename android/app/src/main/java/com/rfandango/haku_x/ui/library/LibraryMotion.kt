@@ -1,0 +1,121 @@
+package com.rfandango.haku_x.ui.library
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.rfandango.haku_x.R
+import com.rfandango.haku_x.data.Game
+import kotlin.math.abs
+
+/** One moving outline. Read the actual scroll offset at draw time so it follows touch and stick too. */
+@Composable
+internal fun Modifier.libraryOutline(
+  grid: LazyGridState, focus: LibraryGridFocus, games: List<Game>, scale: Float, maxWidth: Dp,
+  color: Color, showcase: Boolean,
+): Modifier {
+  val uri = focus.selection ?: return this
+  val index = remember(games, uri) { games.indexOfFirst { it.uri == uri } }
+  if (index < 0) return this
+  val columns by remember(grid) { derivedStateOf { grid.layoutInfo.maxSpan.coerceAtLeast(1) } }
+  val row = index / columns
+  val col = index % columns
+  val previous = remember(columns) { intArrayOf(row, col) }
+  val nearby = abs(previous[0] - row) <= 1 && abs(previous[1] - col) <= 1
+  SideEffect { previous[0] = row; previous[1] = col }
+  val x by animateFloatAsState(col.toFloat(), if (nearby) tween(112) else snap(), label = "Focus column")
+  val y by animateFloatAsState(row.toFloat(),
+    if (nearby) tween(150, easing = FastOutSlowInEasing) else snap(), label = "Focus row")
+  return drawWithContent {
+    drawContent()
+    val view = grid.layoutInfo
+    val first = view.visibleItemsInfo.firstOrNull() ?: return@drawWithContent
+    if (columns != view.maxSpan || focus.jumpTo != null) return@drawWithContent
+    val rowHeight = first.size.height
+    val pitch = rowHeight + view.mainAxisItemSpacing
+    val cy = first.offset.y - view.viewportStartOffset + (y - first.index / columns) * pitch + rowHeight / 2f
+    val horizontal = (size.width - 32.dp.toPx() + 8.dp.toPx()) / columns
+    val fromStart = 12.dp.toPx() + (x + .5f) * horizontal
+    val cx = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) fromStart else size.width - fromStart
+    val art = focus.artwork[uri]?.bitmap
+    val aspect = if (art != null) art.width.toFloat() / art.height else 2f / 3f
+    val w = minOf(first.size.width.toFloat(), maxWidth.toPx(), rowHeight * aspect) * scale
+    val h = w / aspect
+    val stroke = if (showcase) 2.dp.toPx() else 2.3.dp.toPx()
+    drawRoundRect(color, Offset(cx - w / 2 - stroke / 2, cy - h / 2 - stroke / 2),
+      Size(w + stroke, h + stroke), CornerRadius(4.dp.toPx()), style = Stroke(stroke))
+  }
+}
+
+@Composable
+internal fun LibraryShowcase(
+  game: Game, art: CoverArtwork?, icon: ImageBitmap?, offline: Boolean, open: () -> Unit,
+  grid: @Composable () -> Unit,
+) {
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= maxHeight && maxWidth >= 420.dp
+    @Composable
+    fun Preview(modifier: Modifier) {
+      // The preview uses the same decoded image as the selected cell. It must not steal D-pad focus.
+      Box(modifier.focusProperties { canFocus = false }.clickable(onClick = open).padding(10.dp)) {
+        Crossfade(game.uri, Modifier.fillMaxSize(), tween(130), label = "Showcase artwork") { uri ->
+          val current = uri == game.uri
+          val title = remember(uri) { game.title }
+          val previous = remember(uri) { mutableStateOf(art) }
+          val previousIcon = remember(uri) { mutableStateOf(icon) }
+          if (current) SideEffect { previous.value = art; previousIcon.value = icon }
+          @Composable
+          fun Cover(modifier: Modifier) {
+            GameCover(if (current) icon else previousIcon.value, if (current) art else previous.value,
+              modifier, uri.takeIf { current }, title, preview = true)
+          }
+          @Composable
+          fun Caption() {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+              overflow = TextOverflow.Ellipsis)
+            if (offline) OfflineGameLabel()
+            else Text(stringResource(R.string.ui_library_play), color = MaterialTheme.colorScheme.primary,
+              style = MaterialTheme.typography.labelLarge)
+          }
+          if (wide) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Cover(Modifier.weight(1f).fillMaxWidth())
+            Caption()
+          } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Cover(Modifier.fillMaxHeight().aspectRatio(2f / 3f))
+            Column(Modifier.weight(1f)) { Caption() }
+          }
+        }
+      }
+    }
+    if (wide) Row(Modifier.fillMaxSize()) {
+      Preview(Modifier.fillMaxWidth(.33f).fillMaxHeight())
+      Box(Modifier.weight(1f)) { grid() }
+    } else Column(Modifier.fillMaxSize()) {
+      Preview(Modifier.fillMaxWidth().fillMaxHeight(.29f))
+      Box(Modifier.weight(1f)) { grid() }
+    }
+  }
+}

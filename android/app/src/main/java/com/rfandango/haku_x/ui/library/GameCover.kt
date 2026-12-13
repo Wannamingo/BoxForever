@@ -61,11 +61,11 @@ internal fun rememberGameCover(game: Game, disc: DiscInfo?, preferences: Library
 
 @Composable
 internal fun GameCover(icon: ImageBitmap?, artwork: CoverArtwork?, modifier: Modifier = Modifier,
-  launchUri: Uri? = null, placeholderTitle: String? = null) {
+  launchUri: Uri? = null, placeholderTitle: String? = null, preview: Boolean = false) {
   val cover = artwork?.bitmap
   val transition = LocalLibraryLaunchTransition.current
   val locate = if (transition != null && launchUri != null) {
-    val source = remember(transition, launchUri) { LibraryCoverSource() }
+    val source = remember(transition, launchUri, preview) { LibraryCoverSource(preview) }
     SideEffect {
       source.icon = icon
       source.artwork = artwork
@@ -79,7 +79,8 @@ internal fun GameCover(icon: ImageBitmap?, artwork: CoverArtwork?, modifier: Mod
     Modifier.onGloballyPositioned { source.coordinates = it }
       .then(if (moving) Modifier.alpha(0f) else Modifier)
   } else Modifier
-  Box(modifier.then(locate).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceContainer),
+  Box(modifier.then(locate).clip(RoundedCornerShape(3.dp))
+    .then(if (cover == null) Modifier.background(MaterialTheme.colorScheme.surfaceContainer) else Modifier),
     contentAlignment = Alignment.Center) {
     when {
       cover != null -> Image(cover, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())

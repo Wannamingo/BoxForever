@@ -1,6 +1,10 @@
 package com.rfandango.haku_x
 
 import com.rfandango.haku_x.ui.PauseActionId
+import com.rfandango.haku_x.ui.library.LIBRARY_FLIGHT_MS
+import com.rfandango.haku_x.ui.library.libraryFlight
+import androidx.compose.ui.geometry.Rect as CoverRect
+import androidx.compose.ui.geometry.Size as CoverSize
 import com.rfandango.haku_x.ui.PauseMenu
 import com.rfandango.haku_x.ui.settings.SettingsCategory
 import com.rfandango.haku_x.data.NetworkBoot
@@ -2368,8 +2372,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       if (heldView == null && loadingDialog == null) {
         return
       }
-      if (nativeGetFrameShown() || SystemClock.uptimeMillis() - heldSince > HELD_MAX_MS) {
-        heldView?.let { mLayout?.removeView(it) }
+      val shown = nativeGetFrameShown()
+      if (shown || SystemClock.uptimeMillis() - heldSince > HELD_MAX_MS) {
+        heldView?.let { view ->
+          if (shown && view is LibraryCoverView && view.animated && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            view.animate().alpha(0f).setDuration(135L).withEndAction { mLayout?.removeView(view) }.start()
+          } else mLayout?.removeView(view)
+        }
         loadingDialog?.dismiss()
         heldView = null
         loadingDialog = null
@@ -2380,25 +2389,42 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
+  /** Continue the library transform in this process, without blocking startup or replaying the animation. */
+  private inner class LibraryCoverView(private val bitmap: Bitmap) : ImageView(this@NativeCoreActivity) {
+    private val source = intent.getFloatArrayExtra(EXTRA_LIBRARY_ORIGIN)?.takeIf { it.size == 4 }
+    private val started = intent.getLongExtra(EXTRA_LIBRARY_STARTED, 0L)
+    val animated = started > 0L
+    private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private val destination = android.graphics.RectF()
+
+    init { setBackgroundColor(Color.BLACK) }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+      if (width <= 0 || height <= 0) return
+      val w = width.toFloat()
+      val h = height.toFloat()
+      val origin = source?.let { CoverRect(it[0] * w, it[1] * h, it[2] * w, it[3] * h) }
+        ?: CoverRect(0f, 0f, w * .25f, h * .38f)
+      val elapsed = if (animated) SystemClock.uptimeMillis() - started else LIBRARY_FLIGHT_MS
+      val rect = libraryFlight(CoverSize(w, h), origin, elapsed)
+      val scale = minOf(rect.width / bitmap.width, rect.height / bitmap.height)
+      val dx = bitmap.width * scale / 2
+      val dy = bitmap.height * scale / 2
+      destination.set(rect.center.x - dx, rect.center.y - dy, rect.center.x + dx, rect.center.y + dy)
+      canvas.drawBitmap(bitmap, null, destination, paint)
+      if (elapsed < LIBRARY_FLIGHT_MS) postInvalidateOnAnimation()
+    }
+  }
+
   /** state: the savestate being loaded, or null (the title's own reboot). */
   private fun showHeldFrame(state: String?, launchCover: Bitmap? = null) {
     val layout = mLayout ?: return
     (launchCover ?: BitmapFactory.decodeFile(RelaunchActivity.heldFrame(this).path))?.let { frame ->
-      val v = object : ImageView(this) {
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-          super.onSizeChanged(w, h, oldw, oldh)
-          if (launchCover != null) {
-            val horizontal = (w * .05f).toInt()
-            val vertical = (h * .23f).toInt()
-            setPadding(horizontal, vertical, horizontal, vertical)
-          }
-        }
-      }.apply {
-        scaleType = if (launchCover == null) ImageView.ScaleType.FIT_XY else ImageView.ScaleType.FIT_CENTER
-        if (launchCover != null) setBackgroundColor(Color.BLACK)
+      val v = if (launchCover != null) LibraryCoverView(frame) else ImageView(this).apply {
+        scaleType = ImageView.ScaleType.FIT_XY
         setImageBitmap(frame)
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
       }
+      v.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
       layout.addView(v, minOf(1, layout.childCount))   /* over the game's surface, under the controls */
       heldView = v
     }
@@ -2613,6 +2639,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     const val EXTRA_LOADSTATE = "loadstate"
     internal const val EXTRA_ANIMATED_LIBRARY_LAUNCH = "animated_library_launch"
     internal const val EXTRA_LIBRARY_COVER = "library_cover"
+    internal const val EXTRA_LIBRARY_ORIGIN = "library_origin"
+    internal const val EXTRA_LIBRARY_STARTED = "library_started"
     internal const val EXTRA_REWIND_SESSION = "rewind_session"
     internal const val EXTRA_SESSION_TOUCH_PROFILE = "session_touch_profile"
     internal const val EXTRA_SESSION_RAM_REQUESTED = "session_ram_requested"

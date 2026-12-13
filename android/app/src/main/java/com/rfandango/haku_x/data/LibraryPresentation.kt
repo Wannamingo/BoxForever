@@ -14,7 +14,9 @@ import java.io.IOException
 import java.security.MessageDigest
 
 internal enum class LibraryView(val id: String) {
-  LIST("list"), COVERS("covers"), BOXES("boxes"), PERSPECTIVE("perspective"), DETAILS("details")
+  COVERS("covers"), SHOWCASE("showcase"), LIST("list"), BOXES("boxes"), PERSPECTIVE("perspective"), DETAILS("details");
+
+  val isCoverGrid get() = this == COVERS || this == SHOWCASE
 }
 
 internal enum class LibraryLaunchMode(val id: String, val labelRes: Int) {

@@ -33,7 +33,8 @@
   <string name="ui_library_recent_empty">Недавних игр пока нет</string>
   <string name="ui_library_no_matches">По запросу ничего не найдено</string>
   <string name="ui_library_perspective">Карусель с перспективой</string>
-  <string name="ui_library_covers">Обложки</string>
+  <string name="ui_library_covers">Импульс</string>
+  <string name="ui_library_showcase">Витрина</string>
   <string name="ui_library_list">Компактный список</string>
   <string name="ui_library_boxes">Карусель от края до края</string>
   <string name="ui_library_details_view">Список и описание</string>
