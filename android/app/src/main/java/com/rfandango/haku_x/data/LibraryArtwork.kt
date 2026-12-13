@@ -12,18 +12,16 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 
 /** xdb identifies original Xbox media by the publisher bytes and title number. */
 internal object LibraryArtwork {
-  private const val CATALOG = "https://raw.githubusercontent.com/xemu-project/xdb/d83d221eb2eea51a6d1d8b60cccff70f1056e6a4/titles"
+  private const val CATALOG = "https://raw.githubusercontent.com/xemu-project/xdb/${XdbArtworkEditions.REVISION}/titles"
   private const val COVER_DIRECTORY = "cover-art-v1"
   private const val MAX_DOWNLOAD = 4 * 1024 * 1024
   private const val THUMBNAIL_SIZE = 512
   private const val MISSING_COUNT = 192
   private val localCoverName = Regex("[0-9a-f]{8}\\.jpg")
-  private val coverFiles = listOf("cover_front_thumbnail.jpg", "cover_front.jpg")
   private val cacheLocks = Array(16) { Mutex() }
   @OptIn(ExperimentalCoroutinesApi::class)
   private val worker = Dispatchers.IO.limitedParallelism(2)
@@ -44,11 +42,14 @@ internal object LibraryArtwork {
     else -> titleId
   }
 
-  internal fun missingMarker(directory: File, titleId: Long): File {
-    val artworkId = artworkTitleId(titleId)
-    val suffix = if (artworkId == titleId) "" else "-${artworkId.toString(16)}"
-    return File(directory, "${titleId.toString(16)}$suffix.missing")
+  internal fun artworkPaths(titleId: Long): List<String> {
+    val first = catalogDirectory(artworkTitleId(titleId)) ?: return emptyList()
+    val fallback = XdbArtworkEditions.primaryTitleId(titleId)?.let(::catalogDirectory)
+    return listOfNotNull(first, fallback).distinct()
   }
+
+  internal fun missingMarker(directory: File, titleId: Long): File =
+    File(directory, "${titleId.toString(16)}-${artworkTitleId(titleId).toString(16)}-${XdbArtworkEditions.VERSION}.missing")
 
   private fun downloadedCovers(directory: File): List<File> =
     directory.listFiles { file -> file.isFile && localCoverName.matches(file.name) }.orEmpty().toList()
@@ -75,8 +76,8 @@ internal object LibraryArtwork {
   suspend fun load(context: Context, titleId: Long): Bitmap? = load(context, titleId, force = false)
 
   private suspend fun load(context: Context, titleId: Long, force: Boolean): Bitmap? {
-    val artworkId = artworkTitleId(titleId)
-    val path = catalogDirectory(artworkId) ?: return null
+    val paths = artworkPaths(titleId)
+    if (paths.isEmpty()) return null
     return withContext(worker) {
       cacheLocks[titleId.hashCode() and (cacheLocks.size - 1)].withLock {
         runCatching {
@@ -96,31 +97,19 @@ internal object LibraryArtwork {
           val missing = missingMarker(cache, titleId)
           if (force) missing.delete()
           if (missing.isFile && !force) return@runCatching null
-          var notFound = 0
-          for (file in coverFiles) {
-            val connection = URL("$CATALOG/$path/$file").openConnection() as HttpURLConnection
-            connection.connectTimeout = 4000
-            connection.readTimeout = 5000
-            connection.instanceFollowRedirects = false
-            try {
-              val status = connection.responseCode
-              if (status == HttpURLConnection.HTTP_NOT_FOUND) {
-                notFound++
-                continue
-              }
-              if (status != HttpURLConnection.HTTP_OK) return@runCatching null
-              if (!connection.contentType.orEmpty().startsWith("image/jpeg")) continue
-              val bitmap = downloadThumbnail(connection, cached) ?: continue
+          when (val result = ArtworkLookup.download(CATALOG, paths) { downloadThumbnail(it, cached) }) {
+            is ArtworkLookup.Result.Found -> {
               missing.delete()
-              if (oldMissing != missing) oldMissing.delete()
-              return@runCatching bitmap
-            } finally {
-              connection.disconnect()
+              oldMissing.delete()
+              val previousId = artworkTitleId(titleId)
+              if (previousId != titleId) File(cache, "$id-${previousId.toString(16)}.missing").delete()
+              return@runCatching result.value
             }
-          }
-          if (notFound == coverFiles.size) {
-            missing.createNewFile()
-            trimMissing(cache)
+            ArtworkLookup.Result.NotFound -> {
+              missing.createNewFile()
+              trimMissing(cache)
+            }
+            ArtworkLookup.Result.Unavailable -> Unit
           }
           null
         }.getOrNull()

@@ -52,6 +52,7 @@ profile-out-*/
 !/tools/native/
 !/tools/mods/
 !/tools/release/
+!/tools/artwork/
 
 # Shared build/device lock between sessions (not versioned)
 /.device.lock

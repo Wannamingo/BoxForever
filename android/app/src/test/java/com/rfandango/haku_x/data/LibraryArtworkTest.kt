@@ -35,7 +35,7 @@ class LibraryArtworkTest {
     assertFalse(current.exists())
     assertTrue(current.createNewFile())
     assertEquals(current, LibraryArtwork.missingMarker(cache.root, ntsc))
-    assertEquals("4d53002d.missing", LibraryArtwork.missingMarker(cache.root, pal).name)
+    assertTrue(LibraryArtwork.missingMarker(cache.root, pal).name.endsWith("-${XdbArtworkEditions.VERSION}.missing"))
   }
 
   @Test fun missingNorthAmericanCoversUseTheCatalogsEuropeanArt() {
@@ -43,6 +43,25 @@ class LibraryArtworkTest {
       assertEquals(expected, LibraryArtwork.catalogDirectory(LibraryArtwork.artworkTitleId(id)))
       assertFalse(LibraryArtwork.missingMarker(cache.root, id).name == id.toString(16) + ".missing")
     }
+  }
+
+  @Test fun editionsAreFallbacksAfterTheExistingRoute() {
+    assertEquals(listOf("SE/010", "IG/024"), LibraryArtwork.artworkPaths(0x5345000aL))
+    assertEquals(listOf("TT/163", "TT/130"), LibraryArtwork.artworkPaths(0x545400a3L))
+    assertEquals(listOf("MS/045"), LibraryArtwork.artworkPaths(0x54430001L))
+    assertEquals(listOf("EA/042"), LibraryArtwork.artworkPaths(0x4541002eL))
+    assertEquals(listOf("VN/006"), LibraryArtwork.artworkPaths(0x5655001aL))
+    assertEquals(listOf("EA/091"), LibraryArtwork.artworkPaths(0x4541005bL))
+    assertEquals(listOf("ZZ/65535"), LibraryArtwork.artworkPaths(0x5a5affffL))
+    assertTrue(LibraryArtwork.artworkPaths(0xfa000019L).isEmpty())
+  }
+
+  @Test fun editionLookupDoesNotInheritAnOldDirectMiss() {
+    cache.newFile("5345000a.missing")
+    val marker = LibraryArtwork.missingMarker(cache.root, 0x5345000aL)
+    assertFalse(marker.exists())
+    assertTrue(marker.name.contains(XdbArtworkEditions.VERSION))
+    assertEquals(marker, LibraryArtwork.missingMarker(cache.root, 0x5345000aL))
   }
 
   @Test fun movesDownloadedCoversOutOfCacheWithoutEvictingLargeLibraries() {
