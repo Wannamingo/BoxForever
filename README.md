@@ -6,21 +6,21 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.2.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-3.2.2-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 3.2.3](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-3.2.3-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
-[Официальный сайт BoxForever](https://boxforever.net/) · [Игра через интернет](https://boxforever.net/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-Host-Windows.exe)
+[Официальный сайт BoxForever](https://boxforever.net/) · [Игра через интернет](https://boxforever.net/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-Host-Windows.exe)
 
 ## Поддержать BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.2.2
+## Новое в BoxForever 3.2.3
 
-- Библиотека сохраняет колонку и фокус при навигации. Удержание L2/R2 повторяет переходы по буквам. После игры восстанавливаются поиск и выбранная карточка.
-- Обложка остаётся при запуске даже при выключенных системных анимациях. В карточке игры появился раздел «Совместимость» с памятью Xbox и темпом чтения.
-- Исправлены чёрный экран в Marvel vs. Capcom 2 USA rev. 2 и вылет во время заезда в Colin McRae Rally 3.
+- **Семь видов библиотеки.** «Импульс», «Витрина», компактный список, две карусели, «Дуга» и «Кинолента». Обновлены навигация геймпадом и переход к первому кадру игры. «Графит» используется по умолчанию. [#81](https://github.com/Wannamingo/BoxForever/issues/81)
+- **Обложки других изданий.** В поиск добавлены 168 соответствий Title ID. Старые отметки об отсутствии изображения больше не мешают повторить поиск. [#76](https://github.com/Wannamingo/BoxForever/issues/76)
+- **Tomb Raider: Legend.** Исправлена полоса в отражениях на воде. [#82](https://github.com/Wannamingo/BoxForever/issues/82)
 
-[Подробности релиза](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2)
+[Подробности релиза](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
 
 ## База совместимости игр
 
@@ -136,7 +136,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.2.2 доступны по тегу `boxforever-v3.2.2` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.2/android/README.md)
+Исходники 3.2.3 доступны по тегу `boxforever-v3.2.3` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.3/android/README.md)
 
 ## Лицензия и авторство
 

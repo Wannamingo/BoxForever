@@ -6,21 +6,21 @@
 
 O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
 
-**[Baixar APK 3.2.2](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-3.2.2-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+**[Baixar APK 3.2.3](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-3.2.3-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
 
-[Site oficial do BoxForever](https://boxforever.net/pt-br/) · [Jogar pela internet](https://boxforever.net/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.2/BoxForever-Host-Windows.exe)
+[Site oficial do BoxForever](https://boxforever.net/pt-br/) · [Jogar pela internet](https://boxforever.net/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-Host-Windows.exe)
 
 ## Apoie o BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novidades do BoxForever 3.2.2
+## Novidades do BoxForever 3.2.3
 
-- A biblioteca mantém a coluna e o foco ao rolar. Segurar L2 ou R2 repete a navegação por letras. A busca e o jogo selecionado voltam ao sair.
-- A capa continua visível na inicialização com as animações do sistema desativadas. Cada jogo tem ajustes de memória Xbox e ritmo de leitura.
-- Foram corrigidos a tela preta de Marvel vs. Capcom 2 USA rev. 2 e um travamento durante as corridas de Colin McRae Rally 3.
+- **Sete modos de exibição da biblioteca.** Pulso, Vitrine, Lista compacta, dois carrosséis, Arco e Película. A navegação por controle e a transição até o primeiro quadro do jogo foram atualizadas. Grafite é o tema padrão. [#81](https://github.com/Wannamingo/BoxForever/issues/81)
+- **Capas de outras edições.** A busca inclui 168 correspondências de Title ID e tenta novamente capas que não foram encontradas antes. [#76](https://github.com/Wannamingo/BoxForever/issues/76)
+- **Tomb Raider: Legend.** Corrigida uma faixa nos reflexos da água. [#82](https://github.com/Wannamingo/BoxForever/issues/82)
 
-[Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.2)
+[Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
 
 ## Banco de dados de compatibilidade
 
@@ -136,7 +136,7 @@ O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), 
 
 ## Compilação e código-fonte
 
-O código da versão 3.2.2 está disponível na tag `boxforever-v3.2.2` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.2/android/README.md)
+O código da versão 3.2.3 está disponível na tag `boxforever-v3.2.3` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.3/android/README.md)
 
 ## Licença e créditos
 
