@@ -22,6 +22,24 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 [Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
 
+## Library views
+
+### Pulse
+
+<a href="docs/screenshots/3.2.3/pulse.png"><img src="docs/screenshots/3.2.3/pulse.png" alt="A four-column grid of Xbox game covers." width="760"></a>
+
+| Showcase | Compact list |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/showcase.png"><img src="docs/screenshots/3.2.3/showcase.png" alt="A large Fable cover at left and a grid of other games at right." width="340"></a> | <a href="docs/screenshots/3.2.3/compact-list.png"><img src="docs/screenshots/3.2.3/compact-list.png" alt="Two columns of game titles, thumbnails, and genres." width="340"></a> |
+
+| Edge-to-edge carousel | Perspective carousel |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/edge-to-edge-carousel.png"><img src="docs/screenshots/3.2.3/edge-to-edge-carousel.png" alt="The Beyond Good &amp; Evil cover centered in a row of game boxes." width="340"></a> | <a href="docs/screenshots/3.2.3/perspective-carousel.png"><img src="docs/screenshots/3.2.3/perspective-carousel.png" alt="Beyond Good &amp; Evil at left, with the other game boxes receding to the right." width="340"></a> |
+
+| Arc | Filmstrip |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/arc.png"><img src="docs/screenshots/3.2.3/arc.png" alt="Game titles on an arc at left, the selected cover at right, and its description below." width="340"></a> | <a href="docs/screenshots/3.2.3/filmstrip.png"><img src="docs/screenshots/3.2.3/filmstrip.png" alt="A vertical row of covers at left and the Beyond Good &amp; Evil title and description at right." width="340"></a> |
+
 ## Game compatibility database
 
 The catalog has 1,021 original Xbox game cards and 1,911 observations covering 759 games. Search by title or Title ID, switch between cards and a list, and filter by emulator, device, driver, or source. BoxForever, hakuX, and xbased reports are shown separately. Each report shows its emulator version and test conditions when available. A successful scene does not guarantee a full playthrough.

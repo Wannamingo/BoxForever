@@ -22,6 +22,24 @@ O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo
 
 [Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
 
+## Modos da biblioteca
+
+### Pulso
+
+<a href="docs/screenshots/3.2.3/pulse.png"><img src="docs/screenshots/3.2.3/pulse.png" alt="Uma grade de capas de jogos de Xbox em quatro colunas." width="760"></a>
+
+| Vitrine | Lista compacta |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/showcase.png"><img src="docs/screenshots/3.2.3/showcase.png" alt="A capa de Fable ampliada à esquerda e uma grade de outros jogos à direita." width="340"></a> | <a href="docs/screenshots/3.2.3/compact-list.png"><img src="docs/screenshots/3.2.3/compact-list.png" alt="Títulos, miniaturas e gêneros de jogos em duas colunas." width="340"></a> |
+
+| Carrossel de ponta a ponta | Carrossel em perspectiva |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/edge-to-edge-carousel.png"><img src="docs/screenshots/3.2.3/edge-to-edge-carousel.png" alt="A capa de Beyond Good &amp; Evil no centro de uma fileira de caixas." width="340"></a> | <a href="docs/screenshots/3.2.3/perspective-carousel.png"><img src="docs/screenshots/3.2.3/perspective-carousel.png" alt="Beyond Good &amp; Evil à esquerda, com as demais caixas diminuindo para a direita." width="340"></a> |
+
+| Arco | Película |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/arc.png"><img src="docs/screenshots/3.2.3/arc.png" alt="Títulos em arco à esquerda, a capa do jogo selecionado à direita e a descrição abaixo." width="340"></a> | <a href="docs/screenshots/3.2.3/filmstrip.png"><img src="docs/screenshots/3.2.3/filmstrip.png" alt="Capas na vertical à esquerda, com o título e a descrição de Beyond Good &amp; Evil à direita." width="340"></a> |
+
 ## Banco de dados de compatibilidade
 
 O catálogo reúne 1.021 fichas de jogos do Xbox original e 1.911 observações sobre 759 jogos. Pesquise por nome ou Title ID, alterne entre fichas e lista e filtre por emulador, dispositivo, driver ou fonte. Os relatórios de BoxForever, hakuX e xbased aparecem separadamente. Cada relatório indica a versão e as condições conhecidas. Uma cena que funciona não garante que o jogo possa ser concluído.

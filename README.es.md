@@ -22,6 +22,24 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 [Notas completas de la versión](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
 
+## Vistas de la biblioteca
+
+### Pulso
+
+<a href="docs/screenshots/3.2.3/pulse.png"><img src="docs/screenshots/3.2.3/pulse.png" alt="Una cuadrícula de carátulas de juegos de Xbox en cuatro columnas." width="760"></a>
+
+| Vitrina | Lista compacta |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/showcase.png"><img src="docs/screenshots/3.2.3/showcase.png" alt="La carátula de Fable en grande a la izquierda y una cuadrícula de juegos a la derecha." width="340"></a> | <a href="docs/screenshots/3.2.3/compact-list.png"><img src="docs/screenshots/3.2.3/compact-list.png" alt="Títulos, miniaturas y géneros de juegos en dos columnas." width="340"></a> |
+
+| Carrusel de borde a borde | Carrusel en perspectiva |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/edge-to-edge-carousel.png"><img src="docs/screenshots/3.2.3/edge-to-edge-carousel.png" alt="La carátula de Beyond Good &amp; Evil en el centro de una fila de cajas." width="340"></a> | <a href="docs/screenshots/3.2.3/perspective-carousel.png"><img src="docs/screenshots/3.2.3/perspective-carousel.png" alt="Beyond Good &amp; Evil a la izquierda, con las demás cajas alejándose hacia la derecha." width="340"></a> |
+
+| Arco | Película |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/arc.png"><img src="docs/screenshots/3.2.3/arc.png" alt="Títulos en arco a la izquierda, la carátula seleccionada a la derecha y su descripción debajo." width="340"></a> | <a href="docs/screenshots/3.2.3/filmstrip.png"><img src="docs/screenshots/3.2.3/filmstrip.png" alt="Carátulas en una fila vertical a la izquierda, con el título y la descripción de Beyond Good &amp; Evil a la derecha." width="340"></a> |
+
 ## Base de datos de compatibilidad
 
 El catálogo reúne 1021 fichas de Xbox original y 1911 observaciones de 759 juegos. Busca por título o Title ID, alterna entre fichas y lista y filtra por emulador, dispositivo, controlador o fuente. Los informes de BoxForever, hakuX y xbased aparecen por separado. Cada informe indica la versión y las condiciones disponibles. Una escena que funciona no garantiza que se pueda completar el juego.

@@ -22,6 +22,24 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 [Подробности релиза](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
 
+## Виды библиотеки
+
+### Импульс
+
+<a href="docs/screenshots/3.2.3/pulse.png"><img src="docs/screenshots/3.2.3/pulse.png" alt="Сетка обложек игр Xbox в четырёх колонках." width="760"></a>
+
+| Витрина | Компактный список |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/showcase.png"><img src="docs/screenshots/3.2.3/showcase.png" alt="Крупная обложка Fable слева, сетка других игр справа." width="340"></a> | <a href="docs/screenshots/3.2.3/compact-list.png"><img src="docs/screenshots/3.2.3/compact-list.png" alt="Названия, миниатюры и жанры игр в двух колонках." width="340"></a> |
+
+| Карусель от края до края | Карусель с перспективой |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/edge-to-edge-carousel.png"><img src="docs/screenshots/3.2.3/edge-to-edge-carousel.png" alt="Обложка Beyond Good &amp; Evil в центре ряда игровых коробок." width="340"></a> | <a href="docs/screenshots/3.2.3/perspective-carousel.png"><img src="docs/screenshots/3.2.3/perspective-carousel.png" alt="Обложка Beyond Good &amp; Evil слева, остальные коробки уменьшаются вправо." width="340"></a> |
+
+| Дуга | Кинолента |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/arc.png"><img src="docs/screenshots/3.2.3/arc.png" alt="Названия расположены по дуге слева, справа обложка выбранной игры, внизу её описание." width="340"></a> | <a href="docs/screenshots/3.2.3/filmstrip.png"><img src="docs/screenshots/3.2.3/filmstrip.png" alt="Вертикальный ряд обложек слева, справа название и описание Beyond Good &amp; Evil." width="340"></a> |
+
 ## База совместимости игр
 
 В каталоге 1 021 карточка игр первой Xbox и 1 911 наблюдений по 759 играм. Ищите игру по названию или Title ID, переключайтесь между карточками и списком. Фильтры позволяют выбрать эмулятор, устройство, драйвер и источник. Отчёты BoxForever, hakuX и xbased показаны отдельно. В карточке можно посмотреть версию эмулятора, условия и проверенный участок. Успешный запуск одной сцены не гарантирует полное прохождение.
