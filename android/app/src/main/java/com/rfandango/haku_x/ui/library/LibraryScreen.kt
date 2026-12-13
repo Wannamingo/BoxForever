@@ -400,7 +400,7 @@ fun LibraryScreen(
           Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_library_options))
         }
         DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
-          if (compactBar && covers) DropdownMenuItem(
+          if (compactBar && (covers || carousel)) DropdownMenuItem(
             text = { Text(stringResource(R.string.library_refresh)) },
             leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
             onClick = { libraryMenu = false; vm.refresh() },
@@ -487,13 +487,13 @@ fun LibraryScreen(
         AppPrefs.THEME_LIGHT to R.string.settings_theme_light, AppPrefs.THEME_DARK to R.string.settings_theme_dark)
       BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         val buttonWidth = if (maxWidth >= 352.dp) 48.dp else ((maxWidth - 56.dp) / 6).coerceIn(32.dp, 42.dp)
-        val tabs = covers && maxWidth >= 590.dp && LocalDensity.current.fontScale <= 1.15f
+        val tabs = (covers || carousel) && maxWidth >= 590.dp && LocalDensity.current.fontScale <= 1.15f
         var searchOpen by remember { mutableStateOf(query.isNotEmpty()) }
         var focusSearch by remember { mutableStateOf(false) }
         val showTabs = tabs && !searchOpen && query.isEmpty() && activeFilter != LibraryFilter.COLLECTION &&
           activeFilter != LibraryFilter.NETWORK
         val withFilterLabel = maxWidth >= 440.dp && !showTabs
-        val withWordmark = covers && maxWidth >= (if (showTabs) 680.dp else 560.dp)
+        val withWordmark = (covers || carousel) && maxWidth >= (if (showTabs) 680.dp else 560.dp)
         val button = Modifier.width(buttonWidth)
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = openDashboard, modifier = button.then(toolbarTarget(LibraryAction.DASHBOARD, openDashboard))) {
@@ -535,7 +535,7 @@ fun LibraryScreen(
               Icon(Icons.Filled.Close, stringResource(R.string.ui_search_close))
             }
           }
-          if (!covers) IconButton(onClick = vm::refresh, modifier = button.then(toolbarTarget(LibraryAction.REFRESH, vm::refresh))) {
+          if (!covers && !carousel) IconButton(onClick = vm::refresh, modifier = button.then(toolbarTarget(LibraryAction.REFRESH, vm::refresh))) {
             Icon(Icons.Filled.Refresh, stringResource(R.string.library_refresh))
           }
           Box {

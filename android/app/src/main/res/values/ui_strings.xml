@@ -42,6 +42,7 @@
   <string name="ui_description_title">Description</string>
   <string name="ui_description_loading">Loading description…</string>
   <string name="ui_description_unavailable">Description unavailable</string>
+  <string name="ui_carousel_letters">By letter</string>
   <string name="ui_carousel_previous">Previous game</string>
   <string name="ui_carousel_next">Next game</string>
   <string name="ui_carousel_position">%1$d of %2$d</string>
