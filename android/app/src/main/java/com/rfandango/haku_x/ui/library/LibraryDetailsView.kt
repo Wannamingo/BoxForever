@@ -2,25 +2,26 @@ package com.rfandango.haku_x.ui.library
 
 import android.net.Uri
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.rfandango.haku_x.data.GameSynopses
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -30,37 +31,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
+import com.rfandango.haku_x.data.GameSynopses
+import com.rfandango.haku_x.data.LibraryOrganization
 import com.rfandango.haku_x.data.LibraryPresentation
-import com.rfandango.haku_x.ui.theme.appInDarkTheme
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
-import kotlin.math.roundToInt
+import kotlin.math.cos
+import kotlin.math.sin
 
+/** Both drums share one cursor, including while switching views or resizing the window. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LibraryDetailsView(
@@ -79,332 +86,437 @@ internal fun LibraryDetailsView(
   gamepad: LibraryGamepad,
   navigationEnabled: Boolean,
   highlightFocus: Boolean,
+  reel: Boolean,
+  favorites: Set<String>,
+  onIndex: (Int) -> Unit,
 ) {
-  var selection by rememberSaveable { mutableStateOf<String?>(null) }
-  val feed = games
-  val looping = feed.size >= 3
-  val loopStart = if (looping) feed.size * 100 else 0
-  val pages = if (looping) loopStart * 2 + feed.size else feed.size
-  val pager = key(query, recentOnly, feed.size) {
-    val restoredIndex = remember { feed.indexOfFirst { it.uri.toString() == selection }.coerceAtLeast(0) }
-    rememberPagerState(initialPage = loopStart + restoredIndex, pageCount = { pages })
+  var selection by rememberSaveable { mutableStateOf(returningGame) }
+  val count = games.size
+  val looping = count >= 3
+  val start = if (looping) count * 100 else 0
+  val pages = start * 2 + count
+  val order = remember(games) { games.map { it.uri } }
+  val pager = key(query, recentOnly, order) {
+    val index = remember { games.indexOfFirst { it.uri.toString() == selection }.coerceAtLeast(0) }
+    rememberPagerState(initialPage = start + index, pageCount = { pages })
   }
-  // Start the artwork transition with the step and use the same destination for A/Y.
-  val selected = feed[pager.targetPage % feed.size]
-  val returnIndex = remember(feed, returningGame) { feed.indexOfFirst { it.uri.toString() == returningGame } }
-  val returnFocus = rememberLibraryReturnFocus(returnIndex >= 0)
+  val index = pager.currentPage % count
+  val game = games[index]
+  val restored = remember(games, returningGame) { games.indexOfFirst { it.uri.toString() == returningGame } }
+  val returnFocus = rememberLibraryReturnFocus(restored >= 0)
   var returned by remember(returningGame) { mutableStateOf(false) }
-  LaunchedEffect(returnIndex, pager) {
-    if (!returned && returnIndex >= 0) {
-      pager.scrollToPage(loopStart + returnIndex)
+  LaunchedEffect(restored, pager) {
+    if (!returned && restored >= 0) {
+      pager.scrollToPage(start + restored)
       returned = true
     }
   }
-  val scope = rememberCoroutineScope()
-  var textOnly by rememberSaveable { mutableStateOf(false) }
-  // The target advances immediately even if the previous 140 ms step hasn't finished.
-  fun turn(target: Int, fast: Boolean = false) {
-    if (target !in 0 until pages || target == pager.targetPage) return
-    scope.launch { pager.animateScrollToPage(target, animationSpec = tween(if (fast) 96 else 140)) }
-  }
-  LibraryLetterNavigation(gamepad, feed, navigationEnabled && !recentOnly, current = { pager.targetPage % feed.size }) { target ->
-    returnFocus.requestFocus()
-    pager.requestScrollToPage(loopStart + target)
-  }
-  LibraryStickSteps(gamepad, navigationEnabled && feed.size > 1) { direction ->
-    returnFocus.requestFocus()
-    val target = (pager.targetPage + direction).coerceIn(0, pages - 1)
-    turn(target, fast = true)
+  LaunchedEffect(game.uri, index) {
+    selection = game.uri.toString()
+    onIndex(index)
   }
   LaunchedEffect(pager, pager.settledPage) {
-    val index = pager.settledPage % feed.size
-    selection = feed[index].uri.toString()
-    if (looping && (pager.settledPage < 2 || pager.settledPage >= pages - 2)) {
-      pager.scrollToPage(loopStart + index)
-    }
-  }
-  val colors = MaterialTheme.colorScheme
-  val dark = appInDarkTheme()
-  val shape = RoundedCornerShape(12.dp)
-  val context = LocalContext.current
-  val fontScale = LocalDensity.current.fontScale
-  val catalogue by produceState<Map<Long, GameSynopses.Entry>?>(null) {
-    value = GameSynopses.load(context.cacheDir)
-  }
-  var wheelAnchor by remember { mutableStateOf<Offset?>(null) }
-  var backgroundOrigin by remember { mutableStateOf(Offset.Zero) }
-
-  fun handleGameActionKey(event: KeyEvent): Boolean = when (event.key) {
-    Key.ButtonX -> {
-      if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) textOnly = !textOnly
-      true
-    }
-    Key.ButtonA, Key.DirectionCenter, Key.Enter -> {
-      if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) launchGame(selected)
-      true
-    }
-    Key.ButtonY, Key.Menu -> {
-      if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) {
-        openGame(selected, info[selected.uri])
-      }
-      true
-    }
-    else -> false
-  }
-
-  @Composable
-  fun GamePicker(modifier: Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-      BoxWithConstraints(
-        Modifier.fillMaxWidth().weight(1f)
-          .onGloballyPositioned {
-            wheelAnchor = it.positionInRoot() + Offset(
-              it.size.width * (DRUM_OUTER + .75f * DRUM_BOW),
-              it.size.height / 2f,
-            )
-          }
-          .clip(TitleDrumShape)
-          .background(Brush.horizontalGradient(listOf(
-            colors.surfaceContainerLowest, colors.surfaceContainerLow, colors.surfaceContainer,
-          )))
-          .drawBehind {
-            val inner = Path().apply {
-              moveTo(size.width * DRUM_INNER, 0f)
-              drumEdge(size.width, size.height, DRUM_INNER)
-            }
-            val outer = Path().apply {
-              moveTo(size.width * DRUM_OUTER, 0f)
-              drumEdge(size.width, size.height, DRUM_OUTER)
-            }
-            val rim = (size.width * .011f).coerceIn(1.dp.toPx(), 4.dp.toPx())
-            drawPath(inner, colors.primary.copy(alpha = if (focused) .72f else .36f), style = Stroke(rim))
-            drawPath(outer, colors.primary.copy(alpha = if (focused) 1f else .84f), style = Stroke(rim * 1.65f))
-          }
-          .focusRequester(returnFocus).onFocusChanged { focused = it.isFocused }
-          .onPreviewKeyEvent { event ->
-            when (event.key) {
-              Key.DirectionUp, Key.DirectionDown -> {
-                if (event.type == KeyEventType.KeyDown) {
-                  val direction = if (event.key == Key.DirectionUp) -1 else 1
-                  val target = (pager.targetPage + direction).coerceIn(0, pages - 1)
-                  turn(target, fast = event.nativeKeyEvent.repeatCount > 0)
-                }
-                true
-              }
-              else -> handleGameActionKey(event)
-            }
-          }.focusable(),
-        contentAlignment = Alignment.Center,
-      ) {
-        val titleSize = (maxWidth.value / 14f).coerceIn(14f, 22f)
-        val line = titleSize + 4f
-        val minimum = maxOf(44f, 2 * line * fontScale + 6f).dp
-        val visibleRows = if (maxHeight >= minimum * 5.2f) 5.5f else 3.35f
-        val rowHeight = (maxHeight / visibleRows).coerceIn(minimum, maxOf(76.dp, minimum))
-          .coerceAtMost(maxHeight).coerceAtLeast(1.dp)
-        // The drum rotates behind a fixed reading window. Its border never scales with the title.
-        Canvas(Modifier.fillMaxWidth().height(rowHeight)) {
-          drawRect(Brush.horizontalGradient(listOf(colors.primaryContainer, colors.primary.copy(.16f))))
-          val bar = if (focused && highlightFocus) 2.dp.toPx() else 1.dp.toPx()
-          val tint = colors.primary.copy(if (focused && highlightFocus) .96f else .48f)
-          drawRect(tint, size = Size(size.width, bar))
-          drawRect(tint, topLeft = Offset(0f, size.height - bar), size = Size(size.width, bar))
-        }
-        key(pager) {
-          VerticalPager(
-            state = pager,
-            modifier = Modifier.fillMaxSize(),
-            pageSize = PageSize.Fixed(rowHeight),
-            contentPadding = PaddingValues(vertical = ((maxHeight - rowHeight) / 2).coerceAtLeast(0.dp)),
-            horizontalAlignment = Alignment.CenterHorizontally,
-          ) { index ->
-            val game = feed[index % feed.size]
-            val active = index == pager.currentPage
-            Box(
-              Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer {
-                val distance = index - pager.currentPage - pager.currentPageOffsetFraction
-                val depth = (distance.absoluteValue / 2.5f).coerceIn(0f, 1f)
-                rotationZ = distance.coerceIn(-2.5f, 2.5f) * 7f
-                scaleX = 1f - .18f * depth
-                scaleY = scaleX
-                translationX = size.width * (.095f - .18f * depth * depth)
-                alpha = 1f - .62f * depth
-              }.padding(horizontal = maxWidth * .18f)
-                .focusProperties { canFocus = false }
-                .semantics { this.selected = active }
-                .combinedClickable(
-                  hapticFeedbackEnabled = haptics,
-                  onClick = {
-                    if (active && game.uri == selected.uri) launchGame(game)
-                    else turn(index)
-                  },
-                  onLongClick = { openGame(game, info[game.uri]) },
-                ),
-              contentAlignment = Alignment.Center,
-            ) {
-              Text(game.title,
-                fontSize = titleSize.sp, lineHeight = line.sp, fontWeight = FontWeight.SemiBold,
-                color = if (active) colors.primary else colors.onSurface,
-                textAlign = TextAlign.Center, maxLines = if (rowHeight >= minimum) 2 else 1,
-                overflow = TextOverflow.Ellipsis)
-            }
-          }
-        }
-      }
+    if (looping && (pager.settledPage < 3 || pager.settledPage >= pages - 3)) {
+      pager.scrollToPage(start + pager.settledPage % count)
     }
   }
 
-  @Composable
-  fun DetailsPane(modifier: Modifier) {
-    val disc = info[selected.uri]
-    val offline = selected.uri in unavailable
-    val art = rememberGameCover(selected, disc, presentation, coverRevision)
-    val entry = catalogue?.get(disc?.titleId)
-    val synopsis = entry?.overview ?: stringResource(if (catalogue == null) R.string.ui_description_loading
-      else R.string.ui_description_unavailable)
-    val showCoverLabel = stringResource(R.string.ui_drum_cover)
-    val showTextLabel = stringResource(R.string.ui_description_title)
-    // Keep controller focus on the drum when the artwork or orientation changes.
-    BoxWithConstraints(modifier.clip(shape).background(colors.surfaceContainerLowest.copy(alpha = if (dark) .82f else 1f))) {
-      val together = maxWidth >= 350.dp * fontScale && maxHeight >= 168.dp * fontScale
-      val inset = if (maxWidth < 220.dp || maxHeight < 240.dp) 4.dp else 10.dp
-      val width = minOf((maxHeight - inset * 2 - if (together) 0.dp else 36.dp) * (2f / 3f),
-        if (together) maxWidth * .42f else maxWidth - inset * 2).coerceAtLeast(1.dp)
-      val lines = ((maxHeight.value - inset.value * 2 - 46 * fontScale) / (20 * fontScale)).toInt().coerceIn(1, 16)
-      Column(Modifier.fillMaxSize().padding(inset), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-          verticalAlignment = Alignment.CenterVertically) {
-          if (!textOnly) {
-            Crossfade(selected.uri, Modifier.width(width).aspectRatio(2f / 3f)
-              .focusProperties { canFocus = false }
-              .semantics { contentDescription = selected.title }
-              .combinedClickable(
-                onClickLabel = stringResource(R.string.ui_library_play),
-                onLongClickLabel = stringResource(R.string.game_details_title),
-                hapticFeedbackEnabled = haptics,
-                onClick = { launchGame(selected) },
-                onLongClick = { openGame(selected, disc) },
-              ), tween(120), label = "Drum artwork") { uri ->
-              val current = uri == selected.uri
-              val previous = remember(uri) { mutableStateOf(art) }
-              val icon = remember(uri) { mutableStateOf(icons[uri]) }
-              val title = remember(uri) { selected.title }
-              if (current) SideEffect { previous.value = art; icon.value = icons[uri] }
-              GameCover(if (current) icons[uri] else icon.value, if (current) art else previous.value,
-                Modifier.fillMaxSize(), uri.takeIf { current }, title)
-            }
-          }
-          if (together || textOnly) {
-            Column(Modifier.weight(1f).focusProperties { canFocus = false }
-              .clickable { openGame(selected, disc) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              if (together && !textOnly) Text(selected.title, style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-              if (offline) OfflineGameLabel()
-              else if (!entry?.genre.isNullOrBlank() && lines >= 5) Text(entry.genre, color = colors.primary,
-                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              Crossfade(synopsis, Modifier.weight(1f, fill = false), tween(120), label = "Drum synopsis") {
-                Text(it, color = colors.onSurface, fontSize = 14.sp, lineHeight = 20.sp,
-                  maxLines = lines, overflow = TextOverflow.Ellipsis)
-              }
-              Text("Y  " + stringResource(R.string.game_details_title), color = colors.primary,
-                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-          }
-        }
-        if (!together || textOnly) {
-          val label = if (textOnly) showCoverLabel else showTextLabel
-          Row(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(8.dp))
-            .background(colors.primaryContainer).focusProperties { canFocus = false }
-            .clickable { textOnly = !textOnly }, verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-            // Keep a visible launch source while the synopsis occupies the artwork pane.
-            if (textOnly) GameCover(icons[selected.uri], art, Modifier.size(20.dp, 30.dp), selected.uri)
-            Text(if (offline && !textOnly) stringResource(R.string.library_source_offline) else "X  " + label,
-              color = if (offline && !textOnly) colors.error else colors.primary, style = MaterialTheme.typography.labelLarge,
-              maxLines = 1, overflow = TextOverflow.Ellipsis)
-          }
-        }
+  val scope = rememberCoroutineScope()
+  var focused by remember { mutableStateOf(false) }
+  var held by remember { mutableStateOf<Key?>(null) }
+  var repeatJob by remember { mutableStateOf<Job?>(null) }
+  fun release() {
+    repeatJob?.cancel()
+    repeatJob = null
+    held = null
+  }
+  DisposableEffect(pager, navigationEnabled, focused, gamepad.connected, reel) {
+    onDispose { release() }
+  }
+  fun turn(target: Int, repeat: Boolean = false, duration: Int = DRUM_STEP_MS) {
+    if (!navigationEnabled || target !in 0 until pages || target == pager.targetPage) return
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      pager.animateScrollToPage(target, animationSpec = if (repeat) tween(DRUM_REPEAT_MS, easing = LinearEasing)
+        else tween(duration))
+    }
+  }
+  fun press(key: Key) {
+    if (held == key || count == 1) return
+    release()
+    val step = if (key == Key.DirectionUp) -1 else 1
+    held = key
+    turn(pager.targetPage + step)
+    repeatJob = scope.launch {
+      delay(350)
+      while (held == key && focused && gamepad.enabled) {
+        turn(pager.targetPage + step, repeat = true)
+        delay(DRUM_REPEAT_MS.toLong())
       }
     }
   }
+  LibraryLetterNavigation(gamepad, games, navigationEnabled && !recentOnly, { pager.targetPage % count }) { target ->
+    release()
+    returnFocus.requestFocus()
+    pager.requestScrollToPage(start + target)
+  }
+  LibraryStickSteps(gamepad, navigationEnabled && count > 1) { direction ->
+    release()
+    returnFocus.requestFocus()
+    turn(pager.targetPage + direction, duration = if (gamepad.axis.absoluteValue > .65f) 110 else DRUM_STEP_MS)
+  }
 
-  BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { backgroundOrigin = it.positionInRoot() }) {
-    if (dark) {
-      val artwork = ImageBitmap.imageResource(R.drawable.library_drum_background)
-      Canvas(Modifier.matchParentSize().clipToBounds()) {
-        val anchor = wheelAnchor?.minus(backgroundOrigin) ?: Offset(size.width * .38f, size.height * .55f)
-        val titleY = anchor.y.coerceIn(0f, size.height)
-        // Keep the viewport covered even when the drum sits above the details in portrait.
-        val scale = maxOf(
-          size.width / artwork.width,
-          titleY / (artwork.height * WAVE_BAND_CENTERS.min()),
-          (size.height - titleY) / (artwork.height * (1f - WAVE_BAND_CENTERS.max())),
-        )
-        val width = (artwork.width * scale).roundToInt().coerceAtLeast(1)
-        val height = (artwork.height * scale).roundToInt().coerceAtLeast(1)
-        val left = ((size.width - width) / 2).roundToInt()
-        val sampleX = ((anchor.x - left) / width * 32).coerceIn(0f, WAVE_BAND_CENTERS.lastIndex.toFloat())
-        val earlier = sampleX.toInt()
-        val later = (earlier + 1).coerceAtMost(WAVE_BAND_CENTERS.lastIndex)
-        val bandCenter = WAVE_BAND_CENTERS[earlier] +
-          (WAVE_BAND_CENTERS[later] - WAVE_BAND_CENTERS[earlier]) * (sampleX - earlier)
-        drawImage(
-          artwork,
-          dstOffset = IntOffset(left, (titleY - height * bandCenter).roundToInt()),
-          dstSize = IntSize(width, height),
-          alpha = .78f,
-        )
-      }
-    }
-    val layout = drumLayout(maxWidth.value, maxHeight.value, fontScale)
-    val gap = layout.gap.dp
-    val content = Modifier.fillMaxSize().padding(horizontal = gap, vertical = 4.dp)
-    // Pager and selection live above this branch. Rotating must not recreate them.
-    val previousStacked = remember { mutableStateOf(layout.stacked) }
-    LaunchedEffect(layout.stacked) {
-      if (previousStacked.value != layout.stacked && highlightFocus && navigationEnabled) {
+  fun details(item: Game) = openGame(item, info[item.uri])
+  val active by rememberUpdatedState(navigationEnabled)
+  val currentPager by rememberUpdatedState(pager)
+  fun confirm(showDetails: Boolean) {
+    release()
+    val target = pager.targetPage
+    val item = games[target % count]
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      // Register the exact front cover before handing off a launch during a step.
+      if (pager.isScrollInProgress || pager.currentPage != target) {
+        pager.scrollToPage(target)
         withFrameNanos { }
-        returnFocus.requestFocus()
       }
-      previousStacked.value = layout.stacked
+      if (active && currentPager === pager && pager.currentPage == target) {
+        if (showDetails) details(item) else launchGame(item)
+      }
     }
-    if (!layout.stacked) {
-      Row(content, horizontalArrangement = Arrangement.spacedBy(gap)) {
-        GamePicker(Modifier.weight(layout.wheelShare).fillMaxHeight())
-        DetailsPane(Modifier.weight(1f - layout.wheelShare).fillMaxHeight())
+  }
+  val focusManager = LocalFocusManager.current
+  val controls = Modifier.fillMaxSize().focusRequester(returnFocus).onFocusChanged { focused = it.isFocused }
+    .onPreviewKeyEvent { e ->
+      when (e.key) {
+        Key.DirectionUp, Key.DirectionDown -> {
+          if (e.type == KeyEventType.KeyUp || e.nativeKeyEvent.isCanceled) {
+            if (held == e.key) release()
+          } else if (navigationEnabled && e.nativeKeyEvent.repeatCount == 0) press(e.key)
+          true
+        }
+        // Up and down wrap within the drum. Either horizontal direction returns to the toolbar.
+        Key.DirectionLeft, Key.DirectionRight -> {
+          if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0 && navigationEnabled) {
+            release()
+            focusManager.moveFocus(FocusDirection.Up)
+          }
+          true
+        }
+        Key.ButtonA, Key.DirectionCenter, Key.Enter, Key.ButtonY, Key.Menu -> {
+          if (navigationEnabled && e.type == KeyEventType.KeyUp && !e.nativeKeyEvent.isCanceled)
+            confirm(e.key == Key.ButtonY || e.key == Key.Menu)
+          true
+        }
+        else -> false
       }
-    } else {
-      Column(content, verticalArrangement = Arrangement.spacedBy(gap)) {
-        GamePicker(Modifier.weight(layout.wheelShare).fillMaxWidth())
-        DetailsPane(Modifier.weight(1f - layout.wheelShare).fillMaxWidth())
+    }.focusable()
+
+  val context = LocalContext.current
+  val catalogue by produceState<Map<Long, GameSynopses.Entry>?>(null) { value = GameSynopses.load(context.cacheDir) }
+  val disc = info[game.uri]
+  val entry = catalogue?.get(disc?.titleId)
+  val synopsis = entry?.overview ?: stringResource(if (catalogue == null) R.string.ui_description_loading
+    else R.string.ui_description_unavailable)
+  val genre = if (game.uri in unavailable) stringResource(R.string.library_source_offline)
+    else entry?.genre?.takeIf { it.isNotBlank() } ?: stringResource(R.string.ui_description_title)
+  val favorite = LibraryOrganization.key(disc) in favorites
+  // Only keep the visible games and their immediate neighbours decoded. Reuse by URI across each step.
+  val covers = mutableMapOf<Uri, CoverArtwork?>()
+  for (offset in listOf(0, -1, 1)) {
+    val near = games[Math.floorMod(index + offset, count)]
+    if (near.uri !in covers) key(near.uri) {
+      covers[near.uri] = rememberGameCover(near, info[near.uri], presentation, coverRevision)
+    }
+  }
+  val art = covers[game.uri]
+  val colors = MaterialTheme.colorScheme
+  val tint by animateColorAsState(coverAccent(art?.bitmap, colors.primary), tween(175), label = "Cover light")
+  val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  val highlight = focused || !highlightFocus
+  BoxWithConstraints(controls) {
+    val hints = gamepad.connected && maxHeight >= 268.dp * scale && maxWidth >= 310.dp * scale
+    val hintHeight = if (hints) 38.dp * scale else 0.dp
+    val layout = drumLayout(maxWidth.value, (maxHeight - hintHeight).value.coerceAtLeast(0f), scale)
+    Column(Modifier.fillMaxSize()) {
+      Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().drawBehind {
+        if (size.minDimension > 0) drawRect(Brush.radialGradient(
+          listOf(tint.copy(alpha = .31f), Color.Transparent),
+          center = Offset(size.width * (if (reel) .23f else .77f), size.height * .44f),
+          radius = size.minDimension * .70f))
+      }) {
+        @Composable
+        fun Caption(modifier: Modifier, title: Boolean) {
+          DrumCaption(game, genre, synopsis, favorite, game.uri in unavailable, title, pager,
+            modifier.focusProperties { canFocus = false }.clickable { details(game) })
+        }
+        if (reel) {
+          ReelView(layout, games, pager, covers, icons, highlight, haptics, navigationEnabled,
+            { turn(it) }, launchGame, ::details) { Caption(it, true) }
+        } else {
+          Column(Modifier.fillMaxSize()) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+              TitleArc(games, pager, highlight, haptics, navigationEnabled,
+                Modifier.fillMaxWidth(layout.dialShare).fillMaxHeight(), { turn(it) }, launchGame, ::details)
+              Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                val shape = RoundedCornerShape(6.dp)
+                Crossfade(game.uri, Modifier.fillMaxSize(.88f).wrapContentSize().aspectRatio(2f / 3f)
+                  .clip(shape).focusProperties { canFocus = false }
+                  .semantics { contentDescription = game.title }
+                  .combinedClickable(enabled = navigationEnabled, hapticFeedbackEnabled = haptics,
+                    onClick = { launchGame(game) }, onLongClick = { details(game) }),
+                  tween(135), label = "Arc cover") { uri ->
+                  val title = remember(uri) { game.title }
+                  GameCover(icons[uri], covers[uri], Modifier.fillMaxSize(), uri.takeIf { it == game.uri }, title)
+                }
+              }
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+            Caption(Modifier.fillMaxWidth().height(layout.captionHeight.dp).padding(horizontal = 14.dp, vertical = 5.dp), false)
+          }
+        }
+      }
+      if (hints) DrumHints(hintHeight, !recentOnly && count > 1, { confirm(false) }, { confirm(true) })
+    }
+  }
+}
+
+/** A small sample is enough for the wash behind the cover. No work on animation frames. */
+@Composable
+private fun coverAccent(image: ImageBitmap?, fallback: Color): Color = remember(image, fallback) {
+  if (image == null) return@remember fallback
+  val bitmap = image.asAndroidBitmap()
+  if (bitmap.config == android.graphics.Bitmap.Config.HARDWARE) return@remember fallback
+  var best = fallback
+  var score = .08f
+  for (x in 1..5) for (y in 1..5) {
+    val pixel = Color(bitmap.getPixel(x * bitmap.width / 6, y * bitmap.height / 6))
+    val chroma = maxOf(pixel.red, pixel.green, pixel.blue) - minOf(pixel.red, pixel.green, pixel.blue)
+    if (pixel.alpha > .8f && chroma > score) {
+      best = pixel
+      score = chroma
+    }
+  }
+  best
+}
+
+@Composable
+private fun DrumHints(height: Dp, letters: Boolean, launch: () -> Unit, details: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  Row(Modifier.fillMaxWidth().height(height).padding(horizontal = 10.dp).drawBehind {
+    drawLine(colors.outlineVariant, Offset.Zero, Offset(size.width, 0f))
+  }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (letters) Text("L2 / R2  " + stringResource(R.string.ui_drum_letters), color = colors.primary,
+      fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    else Spacer(Modifier.weight(1f))
+    @Composable
+    fun ButtonHint(button: String, text: String, color: Color, action: () -> Unit) {
+      Row(Modifier.fillMaxHeight().focusProperties { canFocus = false }.clickable(onClick = action),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.size(18.dp).drawBehind { drawCircle(color) }, contentAlignment = Alignment.Center) {
+          Text(button, color = colors.surface, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(text, color = colors.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+    ButtonHint("A", stringResource(R.string.ui_library_play), colors.primary, launch)
+    ButtonHint("Y", stringResource(R.string.game_details_title), colors.onSurface, details)
+  }
+}
+
+@Composable
+private fun DrumCaption(
+  game: Game, genre: String, synopsis: String, favorite: Boolean, offline: Boolean,
+  showTitle: Boolean, pager: PagerState, modifier: Modifier,
+) {
+  val colors = MaterialTheme.colorScheme
+  val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  // Keep one text layer. Switching the copy at the midpoint prevents two paragraphs from overlapping.
+  BoxWithConstraints(modifier.graphicsLayer {
+    val fraction = pager.currentPageOffsetFraction
+    alpha = 1f - 1.18f * fraction.absoluteValue
+    translationY = -fraction * 9.dp.toPx()
+  }) {
+    val height = maxHeight.value / scale
+    val width = maxWidth.value / scale
+    val title = if (height < 136f) 17f else (width / 8.6f).coerceIn(19f, 27f)
+    val titleLines = if (height >= 128f) 2 else 1
+    val body = if (height < 90f) 13f else 15f
+    val showGenre = height >= (if (showTitle) 94f else 50f) || offline
+    val reserved = (if (showTitle) (title + 4f) * titleLines + 5 else 0f) + (if (showGenre) 22 else 0)
+    val lines = ((height - reserved) / (body + 4)).toInt().coerceIn(1, if (showTitle) 7 else 5)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+      if (showGenre) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(genre.uppercase(), Modifier.weight(1f), fontSize = 12.sp, lineHeight = 16.sp,
+          fontWeight = FontWeight.Bold, color = if (offline) colors.error else colors.primary,
+          maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (favorite) Icon(Icons.Filled.Star, stringResource(R.string.library_favorites),
+          modifier = Modifier.size(16.dp), tint = colors.primary)
+      }
+      if (showTitle) Text(game.title, fontSize = title.sp, lineHeight = (title + 4).sp, color = colors.onSurface,
+        fontWeight = FontWeight.Bold, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
+      Text(synopsis, fontSize = body.sp, lineHeight = (body + 4).sp, color = colors.onSurface,
+        maxLines = lines, overflow = TextOverflow.Ellipsis)
+    }
+  }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TitleArc(
+  games: List<Game>, pager: PagerState, highlight: Boolean, haptics: Boolean, enabled: Boolean, modifier: Modifier,
+  turn: (Int) -> Unit, launch: (Game) -> Unit, details: (Game) -> Unit,
+) {
+  val colors = MaterialTheme.colorScheme
+  val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+  val accent = if (highlight) colors.primary else colors.onSurfaceVariant
+  BoxWithConstraints(modifier.clipToBounds()) {
+    val font = minOf(maxWidth.value / 10.5f, maxHeight.value / 10.5f).coerceIn(15f, 23f)
+    val pitch = maxOf(maxHeight / 4.65f, ((font + 3f) * 2 * scale + 2).dp).coerceAtMost(maxHeight).coerceAtLeast(1.dp)
+    val pad = ((maxHeight - pitch) / 2).coerceAtLeast(0.dp)
+    val labelWidth = maxWidth * .78f
+    Canvas(Modifier.matchParentSize()) {
+      if (size.minDimension <= 0f) return@Canvas
+      val radius = maxOf(size.width * 1.11f, size.height * .98f)
+      val center = Offset(size.width * .94f - radius, size.height / 2)
+      val degrees = Math.toDegrees(kotlin.math.asin((size.height * .455f / radius).toDouble())).toFloat()
+      val origin = center - Offset(radius, radius)
+      val diameter = Size(radius * 2, radius * 2)
+      drawArc(colors.outline, -degrees, degrees * 2, false, origin, diameter, style = Stroke(1.dp.toPx()))
+      for (tick in -19..19) {
+        val angle = Math.toRadians((tick * degrees / 19f).toDouble())
+        val normal = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+        val start = center + normal * radius
+        val length = if (tick % 5 == 0) 5.dp.toPx() else 2.dp.toPx()
+        drawLine(colors.onSurfaceVariant.copy(alpha = .64f), start, start + normal * length, 1.dp.toPx())
+      }
+      val sweep = degrees * .22f
+      drawArc(accent, -sweep, sweep * 2, false, origin, diameter, style = Stroke(2.2.dp.toPx()))
+      drawCircle(accent, 3.5.dp.toPx(), center + Offset(radius, 0f))
+    }
+    VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), userScrollEnabled = enabled,
+      pageSize = PageSize.Fixed(pitch), contentPadding = PaddingValues(vertical = pad),
+      horizontalAlignment = Alignment.Start, beyondViewportPageCount = 1) { page ->
+      val item = games[page % games.size]
+      val current = pager.currentPage == page
+      val delta = page - pager.currentPage
+      if (delta.absoluteValue <= 2 && (games.size != 3 || delta.absoluteValue <= 1)) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+          val d = page - pager.currentPage - pager.currentPageOffsetFraction
+          val focus = (1f - d.absoluteValue).coerceIn(0f, 1f)
+          transformOrigin = TransformOrigin(.865f, .5f)
+          scaleX = (.70f + .30f * focus) / if (current) 1f else .78f
+          scaleY = scaleX
+          rotationZ = d.coerceIn(-2.5f, 2.5f) * 12.5f
+          translationX = -size.width * .022f * d * d
+          alpha = arcOpacity(d, games.size)
+        }.focusProperties { canFocus = false }.semantics { selected = current }
+          .combinedClickable(enabled = enabled && arcOpacity(delta.toFloat(), games.size) > 0f, hapticFeedbackEnabled = haptics,
+            onClick = { if (current) launch(item) else turn(page) },
+            onLongClick = { details(item) }),
+          contentAlignment = Alignment.CenterEnd) {
+          val size = if (current) font else font * .78f
+          Text(item.title, Modifier.padding(end = labelWidth * .17f).width(labelWidth),
+            color = if (current) accent else colors.onSurface, textAlign = TextAlign.End,
+            fontWeight = if (current) FontWeight.Bold else FontWeight.Medium, fontSize = size.sp,
+            lineHeight = (size + 3f).sp, maxLines = if (current) 2 else 1, overflow = TextOverflow.Ellipsis)
+        }
       }
     }
   }
 }
 
-private const val DRUM_INNER = .045f
-private const val DRUM_OUTER = .78f
-private const val DRUM_BOW = .24f
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ReelView(
+  layout: DrumLayout, games: List<Game>, pager: PagerState,
+  covers: Map<Uri, CoverArtwork?>, icons: Map<Uri, ImageBitmap>, highlight: Boolean,
+  haptics: Boolean, enabled: Boolean, turn: (Int) -> Unit, launch: (Game) -> Unit, details: (Game) -> Unit,
+  caption: @Composable (Modifier) -> Unit,
+) {
+  val colors = MaterialTheme.colorScheme
+  val accent = if (highlight) colors.primary else colors.onSurfaceVariant
+  @Composable
+  fun Film(modifier: Modifier) {
+    BoxWithConstraints(modifier.clipToBounds()) {
+      val height = minOf(maxHeight * .62f, maxWidth * 1.13f).coerceAtLeast(1.dp)
+      val width = height * (2f / 3f)
+      val pad = ((maxHeight - height) / 2).coerceAtLeast(0.dp)
+      VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), userScrollEnabled = enabled,
+        pageSize = PageSize.Fixed(height), contentPadding = PaddingValues(vertical = pad),
+        horizontalAlignment = Alignment.CenterHorizontally, beyondViewportPageCount = 1) { page ->
+        val item = games[page % games.size]
+        val current = page == pager.currentPage
+        if ((page - pager.currentPage).absoluteValue <= 1) {
+          GameCover(icons[item.uri], covers[item.uri], Modifier.width(width).fillMaxHeight()
+            .graphicsLayer {
+              val d = page - pager.currentPage - pager.currentPageOffsetFraction
+              val pose = reelPose(d)
+              rotationX = pose.angle
+              scaleX = pose.scale
+              scaleY = pose.verticalScale
+              cameraDistance = pose.camera * size.height
+              // Pager already supplies the unprojected displacement.
+              translationY = (pose.center - d) * size.height
+              alpha = pose.alpha
+            }.clip(RoundedCornerShape(5.dp))
+            .focusProperties { canFocus = false }
+            .semantics { contentDescription = item.title; selected = current }
+            .combinedClickable(enabled = enabled, hapticFeedbackEnabled = haptics,
+              onClick = { if (current) launch(item) else turn(page) },
+              onLongClick = { details(item) }),
+            item.uri.takeIf { current }, item.title)
+        }
+      }
+      Canvas(Modifier.matchParentSize()) {
+        val x = width.toPx() / 2 + 5.dp.toPx()
+        val y = height.toPx() / 2 + 6.dp.toPx()
+        val edge = minOf(10.dp.toPx(), x / 3)
+        for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+          val corner = center + Offset(sx * x, sy * y)
+          drawLine(accent, corner, corner - Offset(sx * edge, 0f), 1.6.dp.toPx())
+          drawLine(accent, corner, corner - Offset(0f, sy * edge), 1.6.dp.toPx())
+        }
+      }
+    }
+  }
 
-// Vertical centers of the green strands in library_drum_background, sampled every 1/32 of its width.
-private val WAVE_BAND_CENTERS = floatArrayOf(
-  .526f, .548f, .557f, .562f, .560f, .551f, .542f, .532f, .525f, .519f,
-  .520f, .520f, .529f, .539f, .547f, .558f, .562f, .561f, .547f, .538f,
-  .523f, .516f, .520f, .529f, .531f, .535f, .542f, .547f, .560f, .565f,
-)
-
-private val TitleDrumShape = GenericShape { size, _ ->
-  moveTo(size.width * DRUM_INNER, 0f)
-  lineTo(size.width * DRUM_OUTER, 0f)
-  drumEdge(size.width, size.height, DRUM_OUTER)
-  lineTo(size.width * DRUM_INNER, size.height)
-  drumEdge(size.width, size.height, DRUM_INNER, reverse = true)
-  close()
-}
-
-private fun Path.drumEdge(width: Float, height: Float, start: Float, reverse: Boolean = false) {
-  val bow = width * (start + DRUM_BOW)
-  if (reverse) cubicTo(bow, height * .71f, bow, height * .29f, width * start, 0f)
-  else cubicTo(bow, height * .29f, bow, height * .71f, width * start, height)
+  @Composable
+  fun Neighbour(direction: Int) {
+    val page = pager.currentPage + direction
+    if (page !in 0 until pager.pageCount) {
+      Spacer(Modifier.height(42.dp))
+      return
+    }
+    val item = games[page % games.size]
+    Row(Modifier.fillMaxWidth().height(42.dp).graphicsLayer {
+      translationY = -pager.currentPageOffsetFraction * 12.dp.toPx()
+      alpha = 1f - pager.currentPageOffsetFraction.absoluteValue
+    }.focusProperties { canFocus = false }.clickable(enabled = enabled) { turn(page) },
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      Icon(if (direction < 0) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+        stringResource(if (direction < 0) R.string.ui_carousel_previous else R.string.ui_carousel_next),
+        modifier = Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+      Text(item.title, fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+  }
+  if (layout.stackedReel) {
+    Column(Modifier.fillMaxSize()) {
+      Film(Modifier.fillMaxWidth().fillMaxHeight(.56f))
+      HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+      caption(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 14.dp, vertical = 4.dp))
+    }
+  } else Row(Modifier.fillMaxSize()) {
+    Film(Modifier.fillMaxWidth(layout.reelShare).fillMaxHeight())
+    Column(Modifier.weight(1f).fillMaxHeight().padding(end = 14.dp, start = 3.dp)) {
+      val adjacent = layout.neighbours && games.size > 1
+      if (adjacent) {
+        Neighbour(-1)
+        HorizontalDivider()
+      }
+      caption(Modifier.fillMaxWidth().weight(1f).padding(vertical = 5.dp))
+      if (adjacent) {
+        HorizontalDivider()
+        Neighbour(1)
+      }
+    }
+  }
 }

@@ -23,14 +23,54 @@ class LibraryLayoutTest {
     assertEquals(games, compactLayout(320f, 520f, 1f).arrange(games))
   }
 
-  @Test fun drumPrioritizesTitleInShortOrNarrowWindows() {
-    assertTrue(drumLayout(320f, 520f, 1f).stacked)
-    assertTrue(drumLayout(360f, 360f, 1f).stacked)
-    val short = drumLayout(440f, 200f, 1f)
-    assertFalse(short.stacked)
-    assertTrue(short.wheelShare > .5f)
-    assertFalse(drumLayout(850f, 500f, 1f).stacked)
-    assertTrue(drumLayout(850f, 500f, 1f).wheelShare < .5f)
-    assertTrue(drumLayout(500f, 460f, 1.4f).stacked)
+  @Test fun squareWindowShowsCaptionAndNeighboursTogether() {
+    val layout = drumLayout(480f, 380f, 1f)
+    assertFalse(layout.stackedReel)
+    assertTrue(layout.neighbours)
+    assertEquals(.54f, layout.dialShare, .001f)
+    assertEquals(.45f, layout.reelShare, .001f)
+    assertEquals(98.8f, layout.captionHeight, .01f)
+  }
+
+  @Test fun reelRespondsToPortraitAndShortWindows() {
+    assertTrue(drumLayout(320f, 520f, 1f).stackedReel)
+    val narrow = drumLayout(360f, 265f, 1.4f)
+    assertFalse(narrow.neighbours)
+    assertTrue(narrow.dialShare > .54f)
+    assertTrue(narrow.reelShare < .45f)
+    assertFalse(drumLayout(480f, 195f, 1f).neighbours)
+    assertTrue(drumLayout(850f, 510f, 1f).neighbours)
+  }
+
+  @Test fun reelProjectsSymmetricallyAboutTheFrontCover() {
+    val front = reelPose(0f)
+    assertEquals(0f, front.center, .001f)
+    assertEquals(1f, front.scale, .001f)
+    assertEquals(1f, front.alpha, .001f)
+    for (offset in listOf(.25f, .5f, .8f, 1f)) {
+      val up = reelPose(-offset)
+      val down = reelPose(offset)
+      assertEquals(-up.center, down.center, .001f)
+      assertEquals(-up.angle, down.angle, .001f)
+      assertEquals(up.scale, down.scale, .001f)
+      assertTrue(down.center > 0 && down.scale < 1 && down.alpha < 1)
+    }
+    val neighbour = reelPose(1f)
+    val angle = Math.toRadians(-neighbour.angle.toDouble())
+    val half = neighbour.verticalScale / 2
+    val nearEdge = neighbour.center - half * kotlin.math.cos(angle).toFloat() /
+      (1f - half * kotlin.math.sin(angle).toFloat() / neighbour.camera)
+    // The projected leading edge must clear the front cover and remain visible.
+    assertTrue(nearEdge in 0.50f..0.56f)
+    assertEquals(0f, reelPose(1.5f).alpha, .001f)
+  }
+
+  @Test fun arcNeverShowsTwoCopiesOfAShortListAtRest() {
+    for (count in 3..6) {
+      val visible = (-3..3).filter { arcOpacity(it.toFloat(), count) > 0f }
+      assertEquals(visible.size, visible.map { Math.floorMod(it, count) }.distinct().size)
+    }
+    assertEquals(1f, arcOpacity(0f, 1), .001f)
+    assertTrue(arcOpacity(2f, 5) > 0f)
   }
 }

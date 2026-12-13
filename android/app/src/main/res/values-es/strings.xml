@@ -132,7 +132,6 @@
   <string name="settings_theme">Tema de la aplicación</string>
   <string name="settings_fullscreen">Pantalla completa</string>
   <string name="settings_fullscreen_desc">Oculta la barra de estado y la barra de navegación de Android en la biblioteca y los ajustes.</string>
-  <string name="ui_drum_cover">Portada</string>
   <string name="settings_theme_graphite">Grafito</string>
   <string name="settings_theme_oled">OLED</string>
   <string name="settings_theme_system">Igual que el teléfono</string>

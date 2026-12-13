@@ -36,7 +36,9 @@
   <string name="ui_library_showcase">Vitrine</string>
   <string name="ui_library_list">Lista compacta</string>
   <string name="ui_library_boxes">Carrossel de ponta a ponta</string>
-  <string name="ui_library_details_view">Lista e detalhes</string>
+  <string name="ui_library_arc">Arco</string>
+  <string name="ui_library_reel">Película</string>
+  <string name="ui_drum_letters">Letras</string>
   <string name="ui_library_play">Jogar</string>
   <string name="ui_description_title">Descrição</string>
   <string name="ui_description_loading">Carregando descrição…</string>

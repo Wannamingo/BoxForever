@@ -39,6 +39,19 @@ class SettingsBackupFormatTest {
   private fun root() = JSONObject(SettingsBackupFormat.encode(sample()))
   private fun rejects(root: JSONObject) = assertThrows(IllegalArgumentException::class.java) { SettingsBackupFormat.decode(root.toString()) }
 
+  @Test fun oldDetailsBecomesArcAndReelHasItsOwnBackupId() {
+    val backup = sample()
+    for ((id, view) in listOf("details" to LibraryView.ARC, "reel" to LibraryView.REEL)) {
+      val prefs = backup.preferences.getValue("library_ui") + ("view" to id)
+      val encoded = SettingsBackupFormat.encode(backup.copy(
+        preferences = backup.preferences + ("library_ui" to prefs)))
+      val restored = SettingsBackupFormat.decode(encoded).preferences.getValue("library_ui")["view"]
+      assertEquals(view, LibraryView.entries.single { it.id == restored })
+      assertTrue(view.isDrum)
+      assertFalse(view.isCoverGrid)
+    }
+  }
+
   @Test fun oldAndNewThemesSurviveBackup() {
     val backup = sample()
     for (mode in listOf("graphite", "oled", "light", "dark", "system")) {

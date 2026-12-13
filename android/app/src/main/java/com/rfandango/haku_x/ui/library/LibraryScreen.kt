@@ -185,6 +185,7 @@ fun LibraryScreen(
   val gamepad = remember(inputScope) { LibraryGamepad(inputScope) }
   val inputMode = LocalInputModeManager.current
   var libraryView by remember { mutableStateOf(presentation.view) }
+  val drumIndex = remember { mutableIntStateOf(0) }
   val covers = libraryView.isCoverGrid
   val carousel = libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE
   var coverSize by remember { mutableIntStateOf(presentation.coverSize) }
@@ -447,7 +448,8 @@ fun LibraryScreen(
                 LibraryView.SHOWCASE -> R.string.ui_library_showcase
                 LibraryView.BOXES -> R.string.ui_library_boxes
                 LibraryView.PERSPECTIVE -> R.string.ui_library_perspective
-                LibraryView.DETAILS -> R.string.ui_library_details_view
+                LibraryView.ARC -> R.string.ui_library_arc
+                LibraryView.REEL -> R.string.ui_library_reel
               })) },
               leadingIcon = { RadioButton(selected = libraryView == view, onClick = null) },
               onClick = {
@@ -491,23 +493,72 @@ fun LibraryScreen(
       val filterLabel = stringResource(R.string.library_filter_current, filterName)
       val themes = AppTheme.choices
       BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        val buttonWidth = if (maxWidth >= 352.dp) 48.dp else ((maxWidth - 56.dp) / 6).coerceIn(32.dp, 42.dp)
+        val drums = libraryView.isDrum
+        val buttonWidth = if (drums) (maxWidth / 9).coerceIn(32.dp, 48.dp)
+          else if (maxWidth >= 352.dp) 48.dp else ((maxWidth - 56.dp) / 6).coerceIn(32.dp, 42.dp)
         val tabs = maxWidth >= 590.dp && LocalDensity.current.fontScale <= 1.15f
         var searchOpen by remember { mutableStateOf(query.isNotEmpty()) }
         var focusSearch by remember { mutableStateOf(false) }
-        val showTabs = tabs && !searchOpen && query.isEmpty() && activeFilter != LibraryFilter.COLLECTION &&
+        val showDrum = drums && !searchOpen && query.isEmpty()
+        val showTabs = !drums && tabs && !searchOpen && query.isEmpty() && activeFilter != LibraryFilter.COLLECTION &&
           activeFilter != LibraryFilter.NETWORK
-        val withFilterLabel = maxWidth >= 440.dp && !showTabs
-        val withWordmark = LocalDensity.current.fontScale <= 1.15f && maxWidth >= (if (showTabs) 680.dp else 560.dp)
+        val withFilterLabel = if (showDrum) maxWidth >= 304.dp && LocalDensity.current.fontScale <= 1.4f
+          else !drums && maxWidth >= 440.dp && !showTabs
+        val withWordmark = !drums && LocalDensity.current.fontScale <= 1.15f && maxWidth >= (if (showTabs) 680.dp else 560.dp)
         val button = Modifier.width(buttonWidth)
-        Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        val filterWidth = (maxWidth * .25f).coerceAtMost(164.dp)
+        @Composable
+        fun FilterPicker() {
+          Box {
+            val open = { filterMenu = true }
+            val filterSize = if (showDrum && withFilterLabel) Modifier.width(filterWidth)
+              else if (withFilterLabel) Modifier.widthIn(min = buttonWidth, max = 132.dp) else button
+            val target = filterSize.then(toolbarTarget(LibraryAction.FILTER, open))
+            if (withFilterLabel) TextButton(onClick = open, modifier = target, contentPadding = PaddingValues(horizontal = 6.dp)) {
+              if (!showDrum) {
+                Icon(Icons.AutoMirrored.Filled.List, filterLabel, Modifier.size(20.dp))
+                Spacer(Modifier.width(4.dp))
+              }
+              Text(filterName, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
+            } else IconButton(onClick = open, modifier = target) {
+              Icon(Icons.AutoMirrored.Filled.List, filterLabel)
+            }
+            DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
+              filters.forEach { (item, label) ->
+                DropdownMenuItem(text = { Text(label) }, leadingIcon = { RadioButton(item == activeFilter, onClick = null) },
+                  onClick = { selectFilter(item); filterMenu = false })
+              }
+              HorizontalDivider()
+              DropdownMenuItem(text = { Text(stringResource(R.string.library_collections)) },
+                onClick = { showCollections = true; filterMenu = false })
+              organization.collections.forEach { group ->
+                DropdownMenuItem(text = { Text(group.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                  leadingIcon = { RadioButton(group.id == collection?.id, onClick = null) },
+                  onClick = { selectFilter(LibraryFilter.COLLECTION, group.id); filterMenu = false })
+              }
+            }
+          }
+        }
+        Row(Modifier.fillMaxWidth().height(if (showDrum) 48.dp else 52.dp), verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = openDashboard, modifier = button.then(toolbarTarget(LibraryAction.DASHBOARD, openDashboard))) {
             Image(painterResource(R.drawable.bf_library_icon), stringResource(R.string.library_dashboard),
               Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
           }
           if (withWordmark) Text("BoxForever", Modifier.padding(end = 16.dp),
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          if (showTabs) {
+          if (showDrum) {
+            FilterPicker()
+            val count = displayedGames.size
+            val position = (drumIndex.intValue + 1).coerceAtMost(count)
+            Text("$position / $count", Modifier.weight(1f), textAlign = TextAlign.Center,
+              color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge,
+              maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val open = { focusSearch = true; searchOpen = true }
+            IconButton(onClick = open, modifier = button.then(toolbarTarget(LibraryAction.SEARCH, open))) {
+              Icon(Icons.Filled.Search, stringResource(R.string.library_search_hint))
+            }
+          } else if (showTabs) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
               for ((item, label) in filters.take(3)) {
                 val selected = item == activeFilter
@@ -530,9 +581,9 @@ fun LibraryScreen(
           } else {
             BoxWithConstraints(Modifier.weight(1f)) {
               SearchField(search, Modifier.fillMaxWidth().then(toolbarTarget(LibraryAction.SEARCH)),
-                compact = true, showHint = maxWidth >= 102.dp, openOnShow = tabs && focusSearch)
+                compact = true, showHint = maxWidth >= 102.dp, openOnShow = (drums || tabs) && focusSearch)
             }
-            if (tabs && (searchOpen || query.isNotEmpty())) IconButton(onClick = {
+            if ((drums || tabs) && (searchOpen || query.isNotEmpty())) IconButton(onClick = {
               search.edit { replace(0, length, "") }
               focusSearch = false
               searchOpen = false
@@ -553,33 +604,7 @@ fun LibraryScreen(
               }
             }
           }
-          Box {
-            val open = { filterMenu = true }
-            val filterSize = if (withFilterLabel) Modifier.widthIn(min = buttonWidth, max = 132.dp) else button
-            val target = filterSize.then(toolbarTarget(LibraryAction.FILTER, open))
-            if (withFilterLabel) TextButton(onClick = open, modifier = target, contentPadding = PaddingValues(horizontal = 6.dp)) {
-              Icon(Icons.AutoMirrored.Filled.List, filterLabel, Modifier.size(20.dp))
-              Spacer(Modifier.width(4.dp))
-              Text(filterName, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-              Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
-            } else IconButton(onClick = open, modifier = target) {
-              Icon(Icons.AutoMirrored.Filled.List, filterLabel)
-            }
-            DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
-              filters.forEach { (item, label) ->
-                DropdownMenuItem(text = { Text(label) }, leadingIcon = { RadioButton(item == activeFilter, onClick = null) },
-                  onClick = { selectFilter(item); filterMenu = false })
-              }
-              HorizontalDivider()
-              DropdownMenuItem(text = { Text(stringResource(R.string.library_collections)) },
-                onClick = { showCollections = true; filterMenu = false })
-              organization.collections.forEach { group ->
-                DropdownMenuItem(text = { Text(group.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                  leadingIcon = { RadioButton(group.id == collection?.id, onClick = null) },
-                  onClick = { selectFilter(LibraryFilter.COLLECTION, group.id); filterMenu = false })
-              }
-            }
-          }
+          if (!showDrum) FilterPicker()
           LibraryOptions(button)
           IconButton(onClick = openSettings, modifier = button.then(toolbarTarget(LibraryAction.SETTINGS, openSettings))) {
             Icon(Icons.Filled.Settings, stringResource(R.string.settings_title))
@@ -706,6 +731,7 @@ fun LibraryScreen(
             gamepad, controlsAvailable, returnPosition?.takeIf { it.game == returningGame },
             restoreReady = !state.loading && (returnPosition == null || returnPosition.query == query),
             onRestored = ::clearReturn,
+            onDrumIndex = { drumIndex.intValue = it },
           ) }
           state.loading -> Unit
           activeFilter == LibraryFilter.NETWORK && state.networkFolders.isEmpty() ->
@@ -831,6 +857,7 @@ private fun GameList(
   returnPosition: LibraryPosition?,
   restoreReady: Boolean,
   onRestored: () -> Unit,
+  onDrumIndex: (Int) -> Unit,
 ) {
   var launchFor by remember { mutableStateOf<Game?>(null) }
   var unavailableGame by remember { mutableStateOf<Game?>(null) }
@@ -860,10 +887,11 @@ private fun GameList(
           returningGame = returningGame, coverSize = carouselCoverSize, haptics = libraryHaptics,
           gamepad = gamepad, navigationEnabled = navigationEnabled, highlightFocus = highlightFocus)
       }
-    } else if (libraryView == LibraryView.DETAILS) {
+    } else if (libraryView.isDrum) {
       LibraryDetailsView(games, info, icons, unavailable, presentation, coverRevision,
         query, recentOnly, ::launchGame, onOpenGame, returningGame, haptics = libraryHaptics,
-        gamepad = gamepad, navigationEnabled = navigationEnabled, highlightFocus = highlightFocus)
+        gamepad = gamepad, navigationEnabled = navigationEnabled, highlightFocus = highlightFocus,
+        reel = libraryView == LibraryView.REEL, favorites = favorites, onIndex = onDrumIndex)
     } else {
       val covers = libraryView.isCoverGrid
       val showcase = libraryView == LibraryView.SHOWCASE

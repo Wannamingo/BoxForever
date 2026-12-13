@@ -37,7 +37,9 @@
   <string name="ui_library_showcase">Showcase</string>
   <string name="ui_library_list">Compact list</string>
   <string name="ui_library_boxes">Edge-to-edge carousel</string>
-  <string name="ui_library_details_view">List and details</string>
+  <string name="ui_library_arc">Arc</string>
+  <string name="ui_library_reel">Filmstrip</string>
+  <string name="ui_drum_letters">Letters</string>
   <string name="ui_library_play">Play</string>
   <string name="ui_description_title">Description</string>
   <string name="ui_description_loading">Loading description…</string>

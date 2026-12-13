@@ -37,7 +37,9 @@
   <string name="ui_library_showcase">Витрина</string>
   <string name="ui_library_list">Компактный список</string>
   <string name="ui_library_boxes">Карусель от края до края</string>
-  <string name="ui_library_details_view">Список и описание</string>
+  <string name="ui_library_arc">Дуга</string>
+  <string name="ui_library_reel">Кинолента</string>
+  <string name="ui_drum_letters">По буквам</string>
   <string name="ui_library_play">Играть</string>
   <string name="ui_description_title">Описание</string>
   <string name="ui_description_loading">Загрузка описания…</string>

@@ -14,7 +14,11 @@ import java.io.IOException
 import java.security.MessageDigest
 
 internal enum class LibraryView(val id: String) {
-  COVERS("covers"), SHOWCASE("showcase"), LIST("list"), BOXES("boxes"), PERSPECTIVE("perspective"), DETAILS("details");
+  COVERS("covers"), SHOWCASE("showcase"), LIST("list"), BOXES("boxes"), PERSPECTIVE("perspective"),
+  // Arc replaces List and details in place, including in older backups.
+  ARC("details"), REEL("reel");
+
+  val isDrum get() = this == ARC || this == REEL
 
   val isCoverGrid get() = this == COVERS || this == SHOWCASE
 }

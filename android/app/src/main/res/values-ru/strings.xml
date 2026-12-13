@@ -132,7 +132,6 @@
   <string name="settings_theme">Тема приложения</string>
   <string name="settings_fullscreen">Полноэкранный режим</string>
   <string name="settings_fullscreen_desc">Скрывать строку состояния и панель навигации Android в библиотеке и настройках.</string>
-  <string name="ui_drum_cover">Обложка</string>
   <string name="settings_theme_graphite">Графит</string>
   <string name="settings_theme_oled">OLED</string>
   <string name="settings_theme_system">Как в системе</string>

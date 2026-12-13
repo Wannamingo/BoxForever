@@ -132,7 +132,6 @@
   <string name="settings_theme">Tema do aplicativo</string>
   <string name="settings_fullscreen">Tela cheia</string>
   <string name="settings_fullscreen_desc">Oculta as barras de status e navegação do Android na biblioteca e nas configurações.</string>
-  <string name="ui_drum_cover">Capa</string>
   <string name="settings_theme_graphite">Grafite</string>
   <string name="settings_theme_oled">OLED</string>
   <string name="settings_theme_system">O mesmo que o telefone.</string>
