@@ -94,6 +94,7 @@ def exchange(args, *, retry=False, transform=lambda sdp: sdp):
 def recover(args, *, transform=lambda sdp: sdp):
     directory = f"{ROOT}/{args.session}"
     peers = (args.device_a, args.device_b)
+    relay_on_retry = getattr(args, "relay_on_retry", False)
 
     def ready(name):
         present = False
@@ -118,6 +119,18 @@ def recover(args, *, transform=lambda sdp: sdp):
         time.sleep(0.5)
     else:
         raise TimeoutError("No recovery request from the original QA peers")
+
+    if relay_on_retry:
+        for serial in peers:
+            valid = shell(args.adb, serial,
+                          f'grep -qxE "auto|relay" {directory}/policy && '
+                          f'grep -q "^turn:" {directory}/ice-server', checked=False)
+            if valid.returncode:
+                raise ValueError(f"{serial}: relay retry requires a staged TURN configuration")
+        # Set the policy for both peers before either native channel is replaced.
+        for serial in peers:
+            put(args.adb, serial, f"{directory}/policy", b"relay")
+        print("Retry uses the staged TURN configuration.", flush=True)
 
     for serial in peers:
         put(args.adb, serial, f"{directory}/retry.approved", b"1")
@@ -211,6 +224,7 @@ def main():
     reconnect.add_argument("--timeout", type=int, default=45)
     reconnect.add_argument("--wait", type=int, default=600)
     reconnect.add_argument("--settle", type=int, default=12, choices=range(3, 21), metavar="3..20")
+    reconnect.add_argument("--relay-on-retry", action="store_true")
     control = commands.add_parser("control")
     control.add_argument("session")
     control.add_argument("--timeout", type=int, default=45)
