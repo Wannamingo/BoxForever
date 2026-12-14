@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
@@ -162,6 +164,9 @@ internal fun SettingsLayout(
   val font = LocalDensity.current.fontScale.coerceAtLeast(1f)
   val context = LocalContext.current
   val indexed = remember(entries) { entries.distinctBy { it.title } }
+  val dependencies = remember(searching, gameKey) {
+    if (searching) com.rfandango.haku_x.data.ExperienceStore(context).effective(gameKey) else null
+  }
   val matches = if (!searching) emptyList() else indexed.mapNotNull { entry ->
     val label = context.getString(entry.title)
     val path = listOfNotNull(context.getString(entry.category.shortLabel),
@@ -188,6 +193,7 @@ internal fun SettingsLayout(
       val availableWidth = maxWidth
       val wide = maxWidth >= 566.dp * font && maxWidth > maxHeight * 1.07f
       val short = maxHeight < 405.dp * font
+      val denseHome = maxHeight < 540.dp * font && panel == Panel.HOME
       val keyboardMode = input.inputMode == InputMode.Keyboard
       LaunchedEffect(wide, category, panel, showBasics, searching, shoulderTab, returnTo) {
         if (searching || showBasics) return@LaunchedEffect
@@ -219,9 +225,11 @@ internal fun SettingsLayout(
             if (matches.isEmpty()) item { Text(stringResource(R.string.ui_search_empty), Modifier.padding(16.dp)) }
             items(matches, key = { it.first.title }) { (entry,label,path) ->
               val open = {
-                select(entry.category,entry.panel())
-                rememberedRow = entry.title
-                jump = SettingsJump(entry.title, ++generation)
+                // Navigate to the switch that reveals a hidden field. A search must never enable it.
+                val destination = entry.searchDestination(dependencies)
+                select(entry.category,destination.panel())
+                rememberedRow = destination.title
+                jump = SettingsJump(destination.title, ++generation)
               }
               ListItem(headlineContent = { Text(label) }, supportingContent = {
                 val value = searchValue(entry.title)
@@ -265,7 +273,7 @@ internal fun SettingsLayout(
         }
         if (!wide) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = { step(-1) }, enabled = category != categories.first()) {
-            Icon(Icons.Default.KeyboardArrowLeft, stringResource(categories[(categories.indexOf(category)-1).coerceAtLeast(0)].shortLabel))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(categories[(categories.indexOf(category)-1).coerceAtLeast(0)].shortLabel))
           }
           Box(Modifier.weight(1f)) {
             TextButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth().focusRequester(menuFocus)) {
@@ -281,7 +289,7 @@ internal fun SettingsLayout(
             }
           }
           IconButton(onClick = { step(1) }, enabled = category != categories.last()) {
-            Icon(Icons.Default.KeyboardArrowRight, stringResource(categories[(categories.indexOf(category)+1).coerceAtMost(categories.lastIndex)].shortLabel))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(categories[(categories.indexOf(category)+1).coerceAtMost(categories.lastIndex)].shortLabel))
           }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -317,17 +325,21 @@ internal fun SettingsLayout(
               Column(Modifier.weight(1f).fillMaxHeight().clipToBounds().graphicsLayer {
                 translationX = (1f - progress.value) * 9.dp.toPx()
                 alpha = .6f + .4f * progress.value
-              }.verticalScroll(scroll).padding(horizontal = if (short) 10.dp else 14.dp, vertical = if (short) 5.dp else 10.dp),
-                verticalArrangement = Arrangement.spacedBy(if (short) 6.dp else 10.dp)) {
+              }.verticalScroll(scroll).padding(horizontal = if (short) 10.dp else 14.dp, vertical = if (short || denseHome) 5.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (short || denseHome) 5.dp else 10.dp)) {
                 if (panel == Panel.HOME) {
-                  SettingsHome(category, indexed, gameKey, overrides, searchValue, tileFocus, wide, short,
+                  SettingsHome(category, indexed, gameKey, overrides, searchValue, tileFocus, wide, denseHome,
                     open = { select(category,it) }, profiles = { content(category,Panel.HOME) })
                   actions()
                 } else {
                   Row(Modifier.fillMaxWidth().heightIn(min=42.dp).focusRequester(detailFocus)
                     .centerFocus().centerAction { back() }.padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Icon(Icons.Default.KeyboardArrowLeft, stringResource(R.string.common_back), tint=colors.primary)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.common_back), tint=colors.primary)
                     Text(stringResource(panel.label),style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
+                  }
+                  if (panel == Panel.RESOLUTION || panel == Panel.FPS || panel == Panel.SHADERS) {
+                    Text(stringResource(R.string.settings_applies_next_start), color = colors.onSurfaceVariant,
+                      style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp))
                   }
                   content(category,panel)
                 }

@@ -7,7 +7,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -127,19 +127,19 @@ internal fun ColumnScope.SettingsHome(
               else -> value(items.first().title) ?: items.map { stringResource(it.title) }
                 .filterNot { it == label }.take(2).joinToString(" · ")
             }
-            Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = if (short) 61.dp else 73.dp)
+            Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = if (short) 60.dp else 73.dp)
               .focusRequester(focus.getValue(p)).centerFocus(tile=true).centerAction { open(p) }
-              .padding(horizontal=if(icons)12.dp else 10.dp,vertical=9.dp),
+              .padding(horizontal=if(icons)12.dp else 10.dp,vertical=if (short) 6.dp else 9.dp),
               verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
               if (icons) CenterMark(p.artwork, colors.onSurfaceVariant,Modifier.background(colors.surfaceContainerHighest,
                 RoundedCornerShape(10.dp)).padding(8.dp).size(18.dp))
-              Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+              Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(if (short) 1.dp else 3.dp)) {
                 Text(label,style=MaterialTheme.typography.titleSmall)
-                if (personal) Text(stringResource(R.string.center_saved_for),style=MaterialTheme.typography.labelSmall,color=colors.primary)
-                if (!summary.isNullOrBlank()) Text(summary,style=MaterialTheme.typography.bodySmall,
-                  color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                if (personal && !short) Text(stringResource(R.string.center_saved_for),style=MaterialTheme.typography.labelSmall,color=colors.primary)
+                if (!summary.isNullOrBlank()) Text(if (personal && short) stringResource(R.string.center_saved_for)+" · "+summary else summary,style=MaterialTheme.typography.bodySmall,
+                  color=if (personal) colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
               }
-              if (icons) Icon(Icons.Default.KeyboardArrowRight,null,Modifier.size(16.dp),tint=colors.onSurfaceVariant)
+              if (icons) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.size(16.dp),tint=colors.onSurfaceVariant)
             }
           }
           if (pair.size < columns) Spacer(Modifier.weight(1f))

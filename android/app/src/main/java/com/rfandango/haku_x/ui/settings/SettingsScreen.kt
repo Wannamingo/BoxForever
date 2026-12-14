@@ -560,8 +560,7 @@ fun SettingsScreen(
           headlineContent = { Text(stringResource(R.string.settings_scale)) },
           supportingContent = {
             Text(
-              stringResource(R.string.settings_scale_value, scaleNumber(scale)) + ". " +
-                stringResource(R.string.settings_applies_next_start)
+              stringResource(R.string.settings_scale_value, scaleNumber(scale))
             )
           },
           modifier = Modifier.clickable { scaleDialog = true },
@@ -570,8 +569,7 @@ fun SettingsScreen(
       SettingsTarget(R.string.settings_fxaa) {
         SwitchItem(
           title = stringResource(R.string.settings_fxaa),
-          summary = stringResource(R.string.settings_fxaa_desc) + " " +
-            stringResource(R.string.settings_applies_next_start),
+          summary = stringResource(R.string.settings_fxaa_desc),
           checked = fxaa,
           onChange = { fxaa = it; prefs.fxaa = it },
         )
@@ -581,8 +579,7 @@ fun SettingsScreen(
           headlineContent = { Text(stringResource(R.string.settings_upscale)) },
           supportingContent = {
             Text(
-              stringResource(upscaleLabel(upscale)) + ". " + stringResource(R.string.settings_upscale_desc) + " " +
-                stringResource(R.string.settings_applies_next_start)
+              stringResource(upscaleLabel(upscale)) + ". " + stringResource(R.string.settings_upscale_desc)
             )
           },
           modifier = Modifier.clickable { upscaleDialog = true },
@@ -594,9 +591,7 @@ fun SettingsScreen(
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_fps_limit)) },
           supportingContent = {
-            Text((if (frameRateLimit == 0) stringResource(R.string.settings_fps_no_limit)
-                  else stringResource(R.string.settings_fps_value, frameRateLimit)) + ". " +
-              stringResource(R.string.settings_applies_next_start))
+            Text(fpsLimitLabel(frameRateLimit))
           },
           modifier = Modifier.clickable { frameRateDialog = true },
         )
@@ -604,8 +599,7 @@ fun SettingsScreen(
       SettingsTarget(R.string.settings_uncap) {
         SwitchItem(
           title = stringResource(R.string.settings_uncap),
-          summary = stringResource(R.string.settings_uncap_desc) + " " +
-            stringResource(R.string.settings_applies_next_start),
+          summary = stringResource(R.string.settings_uncap_desc),
           checked = uncapped,
           onChange = { uncapped = it; prefs.uncapped = it },
         )
@@ -615,8 +609,7 @@ fun SettingsScreen(
       SettingsTarget(R.string.settings_async_shaders) {
         SwitchItem(
           title = stringResource(R.string.settings_async_shaders),
-          summary = stringResource(R.string.settings_async_shaders_desc) + " " +
-            stringResource(R.string.settings_applies_next_start),
+          summary = stringResource(R.string.settings_async_shaders_desc),
           checked = asyncShaders,
           onChange = { asyncShaders = it; prefs.asyncShaders = it },
         )
@@ -624,8 +617,7 @@ fun SettingsScreen(
       SettingsTarget(R.string.settings_prebuild_shaders) {
         SwitchItem(
           title = stringResource(R.string.settings_prebuild_shaders),
-          summary = stringResource(R.string.settings_prebuild_shaders_desc) + " " +
-            stringResource(R.string.settings_applies_next_start),
+          summary = stringResource(R.string.settings_prebuild_shaders_desc),
           checked = prebuildShaders,
           onChange = { prebuildShaders = it; prefs.prebuildShaders = it },
         )

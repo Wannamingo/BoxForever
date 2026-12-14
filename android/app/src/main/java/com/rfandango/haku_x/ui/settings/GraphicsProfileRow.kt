@@ -34,12 +34,12 @@ internal fun GraphicsProfileRow(options: GraphicsOptions, compact: Boolean = fal
     if (compact) ListItem(headlineContent = { Text(stringResource(R.string.extra_profile)) },
       supportingContent = { Text(stringResource(profileLabel(current))) },
       modifier = Modifier.clickable { choosing = true })
-    else Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    else Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
       BoxWithConstraints(Modifier.fillMaxWidth()) {
         val horizontal = maxWidth >= 294.dp * LocalDensity.current.fontScale
         val cards = listOf(GraphicsProfile.PERFORMANCE, GraphicsProfile.BALANCED, GraphicsProfile.QUALITY)
         if (horizontal) {
-          val h = (maxWidth * .217f).coerceIn(90.dp,130.dp)
+          val h = (maxWidth * .18f).coerceIn(90.dp,130.dp)
           Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (p in cards) ProfileTile(p, p == current, onApply, Modifier.weight(1f).fillMaxHeight().heightIn(min = h))
           }

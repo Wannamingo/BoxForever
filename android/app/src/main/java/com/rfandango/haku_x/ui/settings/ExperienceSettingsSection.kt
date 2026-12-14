@@ -109,7 +109,7 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
     if (panel == Panel.DYNAMIC) Text(stringResource(R.string.center_exp),
       color = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xffffc45d) else Color(0xff874800),
       style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp,vertical = 8.dp))
-    Hint(stringResource(when (category) {
+    if (panel != Panel.RESOLUTION && panel != Panel.DYNAMIC) Hint(stringResource(when (category) {
       SettingsCategory.AUDIO -> R.string.exp_audio_desc
       SettingsCategory.GRAPHICS -> if(autoOnly) R.string.exp_auto_performance_desc else R.string.settings_applies_next_start
       else -> R.string.exp_runtime_desc

@@ -2,6 +2,8 @@ package com.rfandango.haku_x.ui.settings
 
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.PostShaders
+import com.rfandango.haku_x.data.ExperienceSetting
+import com.rfandango.haku_x.data.ExperienceOptions
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -46,5 +48,17 @@ class SettingsPanelsTest {
     assertEquals(Panel.DISK, index[R.string.hdd_title])
     assertEquals(Panel.PROFILES, index[R.string.exp_profiles])
     assertEquals(Panel.CLOUD, index[R.string.state_cloud_title])
+  }
+
+  @Test fun hiddenSearchResultsResolveToTheirControllerWithoutChangingPreferences() {
+    val off = ExperienceOptions()
+    val on = ExperienceOptions(mapOf(ExperienceSetting.DYNAMIC to 1, ExperienceSetting.AUTO_PERFORMANCE to 1))
+    val target = SettingsEntry(R.string.renderer_dynamic_target, SettingsCategory.GRAPHICS)
+    val profile = SettingsEntry(R.string.extra_profile, SettingsCategory.GRAPHICS)
+    assertEquals(R.string.renderer_dynamic, target.searchDestination(off).title)
+    assertSame(target, target.searchDestination(on))
+    assertSame(profile, profile.searchDestination(off))
+    assertEquals(R.string.exp_auto_performance, profile.searchDestination(on).title)
+    assertTrue(off.values.isEmpty())
   }
 }

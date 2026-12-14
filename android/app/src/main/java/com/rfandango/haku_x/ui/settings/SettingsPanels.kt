@@ -2,6 +2,8 @@ package com.rfandango.haku_x.ui.settings
 
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.PostShaders
+import com.rfandango.haku_x.data.ExperienceSetting
+import com.rfandango.haku_x.data.ExperienceOptions
 
 /** Landing tiles and search results share these destinations in both scopes. */
 internal enum class Panel(val label: Int, val artwork: Mark) {
@@ -101,4 +103,16 @@ internal fun panelFor(category: SettingsCategory, title: Int): Panel = when (cat
     R.string.settings_about_title, R.string.settings_support_title -> Panel.ABOUT
     else -> Panel.APPEARANCE
   }
+}
+
+internal fun SettingsEntry.searchDestination(options: ExperienceOptions?): SettingsEntry {
+  if (options == null) return this
+  val target = when {
+    panel() == Panel.DYNAMIC && options[ExperienceSetting.DYNAMIC] == 0 -> R.string.renderer_dynamic
+    panel() == Panel.POST && PostShaders.visibleFields(options[ExperienceSetting.POST_SHADER])
+      .none { PostShaders.title(it) == title } -> R.string.shader_title
+    title == R.string.extra_profile && options[ExperienceSetting.AUTO_PERFORMANCE] != 0 -> R.string.exp_auto_performance
+    else -> return this
+  }
+  return copy(title = target)
 }
