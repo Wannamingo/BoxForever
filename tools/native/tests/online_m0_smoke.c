@@ -87,11 +87,11 @@ static unsigned time_ms(void)
     return (unsigned)(now.tv_sec * 1000ull + now.tv_nsec / 1000000);
 }
 
-static int isolation_run(void)
+static int isolation_run(unsigned duration_ms)
 {
     const unsigned start = time_ms();
     unsigned ready = 0, last = start;
-    while (time_ms() - start < 45000 && !foreign_frames) {
+    while (time_ms() - start < duration_ms + 27000 && !foreign_frames) {
         pump();
         const unsigned now = time_ms();
         if (received == 3 && !ready) {
@@ -103,12 +103,12 @@ static int isolation_run(void)
             fflush(stdout);
             last = now;
         }
-        if (ready && now - ready >= 18000) {
+        if (ready && now - ready >= duration_ms) {
             break;
         }
         usleep(30000);
     }
-    if (received != 3 || foreign_frames || !ready || time_ms() - ready < 18000) {
+    if (received != 3 || foreign_frames || !ready || time_ms() - ready < duration_ms) {
         fprintf(stderr, "FAIL: missing frame sizes or foreign frames, mask=%u foreign=%u\n",
                 received, foreign_frames);
         return 1;
@@ -145,12 +145,13 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--loopback-relay")) {
         return local_relay();
     }
-    const bool isolation = argc == 4;
+    const bool recovery = argc == 5 && !strcmp(argv[4], "recovery");
+    const bool isolation = argc == 4 || recovery;
     if ((argc != 3 && !isolation) || strlen(argv[1]) >= sizeof(config.online_m0_dir) ||
         strlen(argv[2]) != 1 || argv[2][0] < '1' || argv[2][0] > (isolation ? '4' : '2') ||
         (isolation && (strlen(argv[3]) != 1 || argv[3][0] < '1' || argv[3][0] > '4' ||
                        argv[2][0] == argv[3][0]))) {
-        fprintf(stderr, "usage: online_m0_smoke SESSION_DIRECTORY 1|2 [EXPECTED_PEER for four-peer test]\n");
+        fprintf(stderr, "usage: online_m0_smoke SESSION_DIRECTORY 1|2 [EXPECTED_PEER [recovery]]\n");
         return 2;
     }
     strcpy(config.online_m0_dir, argv[1]);
@@ -160,7 +161,7 @@ int main(int argc, char **argv)
         return 1;
     }
     if (isolation) {
-        return isolation_run();
+        return isolation_run(recovery ? 65000 : 18000);
     }
     unsigned complete = 0;
     for (unsigned i = 0; i < 240; i++) {
