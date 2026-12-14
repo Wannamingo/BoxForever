@@ -5,12 +5,14 @@
  *
  * Broadcast and multicast frames (system link's discovery) go to the
  * network's broadcast address, to every peer named in the options and to
- * the consoles heard from outside the local network (a VPN's: one console
- * naming the other is enough); a frame to a MAC seen before goes straight to
+ * every console heard from, including those on this subnet (Wi-Fi broadcast
+ * delivery can be intermittent); a frame to a MAC seen before goes straight to
  * the address it came from, one not seen yet is flooded as a broadcast is.
- * The named peers get a hello every HELLO_S (a frame of our own type, never
- * delivered) so that they hear of us while the game sends nothing. Frames the
- * console sent itself (its broadcasts come back) are dropped. Every console
+ * A hello goes to the broadcast address and known peers every HELLO_S (a
+ * frame of our own type, never delivered to the guest), even with no named
+ * peers and while the game sends nothing. A newly heard console gets a
+ * direct hello back, bootstrapping both sides from one received broadcast.
+ * Frames the console sent itself (its broadcasts come back) are dropped. Every console
  * uses the same port.
  */
 #include "native/net/net.h"
@@ -28,14 +30,13 @@
 
 #define MACS 64
 #define MAC_TTL_S 300
-#define HELLO_S 10
+#define HELLO_S 2
 #define HELLO_TYPE 0x88B5               /* IEEE 802 local experimental */
 
 typedef struct Station {
     uint8_t mac[6];
     struct sockaddr_in at;
     time_t seen;
-    bool remote;                        /* outside the local network: flooded to */
 } Station;
 
 static struct {
@@ -115,22 +116,26 @@ static void flood(const uint8_t *frame, size_t len)
     const time_t now = time(NULL);
     for (unsigned i = 0; i < MACS; i++) {
         const Station *s = &g_lan.st[i];
-        if (s->remote && s->seen && now - s->seen < MAC_TTL_S && !named(&s->at)) {
+        if (s->seen && now - s->seen < MAC_TTL_S && !named(&s->at)) {
             send_to(&s->at, frame, len);
         }
     }
     g_lan.flooded++;
 }
 
-static void hello(void)
+static void hello(const struct sockaddr_in *to)
 {
     uint8_t f[60] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
     memcpy(f + 6, g_lan.own, 6);
     f[12] = HELLO_TYPE >> 8;
     f[13] = HELLO_TYPE & 0xff;
     memcpy(f + 14, "hakuX hello", 11);
-    to_peers(f, sizeof(f));
-    g_lan.hello = time(NULL);
+    if (to) {
+        send_to(to, f, sizeof(f));
+    } else {
+        flood(f, sizeof(f));
+        g_lan.hello = time(NULL);
+    }
 }
 
 static bool is_hello(const uint8_t *frame, size_t len)
@@ -203,7 +208,6 @@ static void learn(const uint8_t *mac, const struct sockaddr_in *from)
             }
             s->at = *from;
             s->seen = now;
-            s->remote = remote;
             return;
         }
         if (!s->seen && !free_slot) {
@@ -217,7 +221,6 @@ static void learn(const uint8_t *mac, const struct sockaddr_in *from)
     memcpy(s->mac, mac, 6);
     s->at = *from;
     s->seen = now;
-    s->remote = remote;
     char a[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from->sin_addr, a, sizeof(a));
     nc_log("hakuX-native-net", "lan: console %02x:%02x:%02x:%02x:%02x:%02x at %s:%u%s", mac[0], mac[1], mac[2], mac[3],
@@ -268,8 +271,8 @@ static void twin(const struct sockaddr_in *from)
 
 static void lan_poll(struct pollfd *fds, int n)
 {
-    if (nc_net_config()->npeers && time(NULL) - g_lan.hello >= HELLO_S && own(NULL)) {
-        hello();
+    if (time(NULL) - g_lan.hello >= HELLO_S && own(NULL)) {
+        hello(NULL);
     }
     if (!(fds[0].revents & POLLIN)) {
         return;
@@ -290,7 +293,11 @@ static void lan_poll(struct pollfd *fds, int n)
             twin(&from);
             continue;
         }
+        const bool known = station(buf + 6) != NULL;
         learn(buf + 6, &from);
+        if (!known && !(buf[6] & 1) && own(NULL)) {
+            hello(&from);           /* one-way broadcast reception is enough */
+        }
         if (!is_hello(buf, (size_t)r)) {
             nc_net_deliver(buf, (size_t)r);
         }
