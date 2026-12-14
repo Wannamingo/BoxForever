@@ -78,6 +78,7 @@ class LibraryGridUiTest {
             }
           }
         }
+        Spacer(Modifier.fillMaxWidth().height(40.dp).background(Color.Black))
       }
     }
     ui.runOnIdle { assertTrue(initial.requestFocus()) }
@@ -139,26 +140,71 @@ class LibraryGridUiTest {
     ui.onNodeWithTag("item6").assertIsFocused()
   }
 
-  private fun clip(mode: LibraryView) {
-    setup(mode, 2)
+  @Test fun cancelBeforeRegistrationDropsActionAndPending() {
+    delayed.value = 10
+    setup()
+    ui.runOnIdle {
+      press(KeyEvent.KEYCODE_DPAD_DOWN)
+      press(KeyEvent.KEYCODE_DPAD_CENTER)
+      pad.reset()
+      delayed.value = null
+    }
+    ui.mainClock.advanceTimeBy(600)
+    ui.runOnIdle {
+      assertTrue(calls.isEmpty())
+      assertNull(focus.pending)
+      assertNull(focus.pressed)
+    }
+  }
+
+  @Test fun newStickGestureInvalidatesNeutralAndItsDetails() {
+    setup()
+    ui.runOnIdle {
+      val handler = checkNotNull(pad.grid)
+      handler.stick(true)
+      handler.stick(false)
+      val old = checkNotNull(focus.pending)
+      press(KeyEvent.KEYCODE_MENU)
+      handler.stick(true)
+      focus.finish(old, true)
+      assertEquals(GridOwner.STICK, focus.pending?.owner)
+      handler.stick(false)
+    }
+    ui.waitForIdle()
+    ui.runOnIdle {
+      assertTrue(calls.isEmpty())
+      assertNull(focus.pending)
+      assertEquals(games[6].uri, focus.current)
+    }
+  }
+
+  private fun clip(mode: LibraryView, bottom: Boolean = false) {
+    setup(mode, if (bottom) 6 else 2)
+    if (bottom) {
+      ui.runOnIdle { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+      ui.onNodeWithTag("item10").assertIsFocused()
+    }
     ui.runOnIdle { grid.requestScrollToItem(0, with(ui.density) { 38.dp.roundToPx() }) }
     ui.waitForIdle()
     val root = ui.onNodeWithTag("root")
     val top = ui.onNodeWithTag("grid").fetchSemanticsNode().boundsInRoot.top -
       root.fetchSemanticsNode().boundsInRoot.top
+    val end = top + ui.onNodeWithTag("grid").fetchSemanticsNode().boundsInRoot.height
     val pixels = root.captureToImage().toPixelMap()
     var inside = 0
     var outside = 0
     for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
       val c = pixels[x, y]
       if (c.red > .8f && c.green < .2f && c.blue > .8f) {
-        if (y < top.toInt()) outside++ else inside++
+        if (y < top.toInt() || y >= end.toInt()) outside++ else inside++
       }
     }
     assertTrue("outline must remain visible inside the viewport", inside > 0)
-    assertEquals("outline crossed into toolbar", 0, outside)
+    assertEquals("outline crossed a viewport edge", 0, outside)
   }
 
+  @Test fun pulseClipsAtBottom() = clip(LibraryView.COVERS, true)
+  @Test fun listClipsAtBottom() = clip(LibraryView.LIST, true)
   @Test fun pulseClipsOnlyTheOutline() = clip(LibraryView.COVERS)
   @Test fun showcaseClipsOnlyTheOutline() = clip(LibraryView.SHOWCASE)
   @Test fun listClipsFillBorderAndStripe() = clip(LibraryView.LIST)
@@ -169,10 +215,15 @@ class LibraryGridUiTest {
 class LibraryViewInputTest {
   @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
-  private fun roundTrip(mode: LibraryView) {
-    val items = List(21) { i ->
+  private fun roundTrip(mode: LibraryView, count: Int = 21, letters: Boolean = false) {
+    val items = List(count) { i ->
       val uri = Uri.parse("content://library.fixture/$i")
-      Game("Title $i", uri, "", 0L, uri)
+      val title = if (!letters) "Title $i" else when (i) {
+        0 -> "1"
+        in 1..4 -> "Alpha"
+        else -> "Яблоко"
+      }
+      Game(title, uri, "", 0L, uri)
     }
     val start = items.first().uri.toString()
     val calls = mutableListOf<Uri>()
@@ -211,6 +262,16 @@ class LibraryViewInputTest {
       ui.mainClock.advanceTimeBy(420)
       ui.waitForIdle()
     }
+    if (letters) {
+      repeat(2) {
+        ui.runOnIdle { assertTrue(checkNotNull(pad.onLetter).invoke(1)) }
+        ui.mainClock.advanceTimeBy(420)
+        ui.waitForIdle()
+      }
+      send(KeyEvent.KEYCODE_MENU, Key.Menu)
+      assertEquals(listOf(items[5].uri), calls)
+      return
+    }
     if (scrollX) {
       send(KeyEvent.KEYCODE_DPAD_RIGHT, Key.DirectionRight)
       // Reorder with the same count. The current item, not the numerical slot, should survive.
@@ -225,6 +286,14 @@ class LibraryViewInputTest {
     assertEquals(listOf(items[0].uri), calls)
   }
 
+  @Test fun compactLetterGroupsUseUriAfterArrangement() = roundTrip(LibraryView.LIST, letters = true)
+  @Test fun singleArc() = roundTrip(LibraryView.ARC, 1)
+  @Test fun twoReel() = roundTrip(LibraryView.REEL, 2)
+  @Test fun threeArc() = roundTrip(LibraryView.ARC, 3)
+  @Test fun shortGrid() = roundTrip(LibraryView.COVERS, 10)
+  @Test fun largeShowcase() = roundTrip(LibraryView.SHOWCASE, 200)
+  @Test fun mediumList() = roundTrip(LibraryView.LIST, 53)
+  @Test fun twoBoxes() = roundTrip(LibraryView.BOXES, 2)
   @Test fun pulse() = roundTrip(LibraryView.COVERS)
   @Test fun showcase() = roundTrip(LibraryView.SHOWCASE)
   @Test fun compact() = roundTrip(LibraryView.LIST)
