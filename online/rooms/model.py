@@ -255,6 +255,7 @@ class Rooms:
         view = {"id": room_id, "name": f"{owner['name']}’s room", "visibility": "private",
                 "profile": {**PROFILE, "id": room["profile_id"], "revision": room["profile_revision"]},
                 "ownerId": owner["id"], "generation": room["generation"],
+                "serverTime": now,
                 "membershipExpiresAt": caller["expires_at"],
                 "members": [{"id": member["id"], "name": member["name"]} for member in members]}
         if player_id == owner["id"]:

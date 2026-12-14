@@ -1,5 +1,6 @@
 import java.util.Properties
 import java.security.MessageDigest
+import java.net.URI
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -25,8 +26,19 @@ val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "t
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
 val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
+val onlineOrigin = providers.gradleProperty("boxForeverOnlineOrigin").getOrElse("")
+val onlineEndpoint = onlineOrigin.takeIf(String::isNotEmpty)?.let(::URI)
 require(!onlineM0 || providers.gradleProperty("hakuxApplicationId").orNull ==
   "io.github.wannamingo.boxforever.onlinem0") { "Online M0 requires the isolated QA package" }
+require(onlineEndpoint == null || (!onlineM0 &&
+  providers.gradleProperty("hakuxApplicationId").orNull == "io.github.wannamingo.boxforever.onlinem1")) {
+  "Online M1 requires the isolated QA package"
+}
+val onlineLoopback = onlineEndpoint?.let { it.scheme == "http" && it.host == "127.0.0.1" } == true
+require(onlineEndpoint == null || ((onlineEndpoint.scheme == "https" || onlineLoopback) &&
+  onlineEndpoint.host != null && onlineEndpoint.path.isEmpty() && onlineEndpoint.userInfo == null &&
+  onlineEndpoint.query == null && onlineEndpoint.fragment == null && onlineEndpoint.port != 0 &&
+  onlineEndpoint.port <= 65535)) { "Online M1 requires an HTTPS origin or a loopback QA origin" }
 val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl")
   .getOrElse("https://boxforever.net/games/")
 val compatibilityReportUrl = providers.gradleProperty("boxForeverCompatibilityReportUrl")
@@ -63,11 +75,15 @@ android {
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
     buildConfigField("boolean", "ONLINE_M0", onlineM0.toString())
+    buildConfigField("String", "ONLINE_ORIGIN", "\"$onlineOrigin\"")
+    manifestPlaceholders["boxForeverOnlineHost"] = onlineEndpoint?.host ?: "online.disabled.invalid"
+    manifestPlaceholders["boxForeverOnlineScheme"] = if (onlineLoopback) "boxforever-online-qa" else "boxforever-online-disabled"
+    manifestPlaceholders["boxForeverOnlineEnabled"] = (onlineEndpoint != null).toString()
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     buildConfigField("String", "COMPATIBILITY_CATALOG_URL", "\"$compatibilityUrl\"")
     buildConfigField("String", "COMPATIBILITY_REPORT_URL", "\"$compatibilityReportUrl\"")
     buildConfigField("String", "COMPATIBILITY_CORE_SHA256", "\"$compatibilityCoreHash\"")
-    manifestPlaceholders["boxForeverCleartext"] = httpXisoPrototype.toString()
+    manifestPlaceholders["boxForeverCleartext"] = (httpXisoPrototype || onlineLoopback).toString()
     manifestPlaceholders["YANDEX_CLIENT_ID"] = "479cc0faa6714f2eb95b7f76760edd5e"
 
     ndk {

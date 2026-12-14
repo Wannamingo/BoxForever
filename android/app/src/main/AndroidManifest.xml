@@ -81,6 +81,26 @@
       </intent-filter>
     </activity>
 
+    <activity
+      android:name=".online.RoomInviteActivity"
+      android:theme="@android:style/Theme.NoDisplay"
+      android:enabled="${boxForeverOnlineEnabled}"
+      android:exported="true">
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="https" android:host="${boxForeverOnlineHost}" android:pathPrefix="/online/invite/" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="${boxForeverOnlineScheme}" android:host="invite" />
+      </intent-filter>
+    </activity>
+    <service android:name=".online.RoomControlService" android:exported="false" />
+
     <!-- A title's quick reboot into another of its XBEs: the core starts
          again in a new process once the old one is gone, the game's last
          frame on screen meanwhile. -->

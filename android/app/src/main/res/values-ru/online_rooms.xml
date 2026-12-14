@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="online_room_title">Комната System Link</string>
+  <string name="online_room_invitation">Приглашение</string>
+  <string name="online_room_invited">%1$s приглашает сыграть в %2$s.</string>
+  <string name="online_room_players">Игроки %1$d/2 · %2$s</string>
+  <string name="online_room_code">Код приглашения</string>
+  <string name="online_room_code_value">Код · %1$s</string>
+  <string name="online_room_share_text">Присоединяйся к моей комнате Halo 2 в BoxForever\n%1$s\nКод %2$s</string>
+  <string name="online_room_share">Поделиться приглашением</string>
+  <string name="online_room_copy">Скопировать код</string>
+  <string name="online_room_new_invite">Заменить приглашение</string>
+  <string name="online_room_waiting">Ждём второго игрока.</string>
+  <string name="online_room_match_hint">Откройте Halo 2 на обеих консолях. В меню System Link один игрок создаёт матч, второй присоединяется.</string>
+  <string name="online_room_leave">Покинуть комнату</string>
+  <string name="online_room_create">Создать закрытую комнату</string>
+  <string name="online_room_find_invite">Найти приглашение</string>
+  <string name="online_room_join">Присоединиться</string>
+  <string name="online_room_play">Открыть Halo 2</string>
+  <string name="online_room_state_unavailable">Во время сетевой игры нельзя загрузить снимок состояния.</string>
+  <string name="online_error_invite">Проверь код или попроси новую ссылку.</string>
+  <string name="online_error_expired">Приглашение истекло или было заменено. Попроси новое.</string>
+  <string name="online_error_full">В комнате уже два игрока.</string>
+  <string name="online_error_missing">Добавь поддерживаемый образ Halo 2 в локальную библиотеку.</string>
+  <string name="online_error_edition">Нужен образ Halo 2 USA / Europe с XBE ревизии 3.</string>
+  <string name="online_error_tu">Для этой комнаты нужна Halo 2 без обновления игры.</string>
+  <string name="online_error_mods">Отключи моды и читы Halo 2 перед входом.</string>
+  <string name="online_error_other_room">Покинь текущую комнату перед входом по этому приглашению.</string>
+  <string name="online_error_peer">Второй игрок или комната недоступны. Открой комнату ещё раз.</string>
+  <string name="online_error_running">Игра запущена. Вернись в игру, затем выйди в библиотеку и открой приглашение снова.</string>
+  <string name="online_error_network">Нет связи с сервисом комнат. Проверь подключение и повтори.</string>
+</resources>

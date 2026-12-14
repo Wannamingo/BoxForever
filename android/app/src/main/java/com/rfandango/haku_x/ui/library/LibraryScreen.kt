@@ -177,6 +177,7 @@ fun LibraryScreen(
   onDashboard: () -> Unit,
   initialReturnGame: String? = null,
   vm: LibraryViewModel = viewModel(),
+  onOnline: (() -> Unit)? = null,
 ) {
   val state by vm.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
@@ -406,6 +407,8 @@ fun LibraryScreen(
           Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_library_options))
         }
         DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
+          if (onOnline != null) DropdownMenuItem(text = { Text(stringResource(R.string.online_room_title)) },
+            onClick = { libraryMenu = false; onOnline() })
           if (compactBar) DropdownMenuItem(
             text = { Text(stringResource(R.string.library_refresh)) },
             leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },

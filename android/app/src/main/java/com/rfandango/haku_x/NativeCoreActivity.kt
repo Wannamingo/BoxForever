@@ -14,7 +14,13 @@ import com.rfandango.haku_x.data.NetworkImageChanged
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import com.rfandango.haku_x.online.RoomClient
+import com.rfandango.haku_x.online.RoomControlService
+import com.rfandango.haku_x.online.RoomRun
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -101,6 +107,11 @@ import org.libsdl.app.SDLActivity
  * through SDL3.
  */
 class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
+  private var roomBound = false
+  private val roomControl = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
+    override fun onServiceDisconnected(name: ComponentName) = Unit
+  }
   override fun attachBaseContext(base: Context) {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
@@ -403,6 +414,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   /** The game from its start again, in a new core process (RelaunchActivity, no frame held). */
   private fun restartGame() {
+    if (intent.hasExtra(RoomRun.EXTRA)) {
+      requestExitGame(ExitDestination.LIBRARY)
+      return
+    }
     if (relaunchStarted) return
     relaunchStarted = true
     Log.i(TAG, "restart: cold start of the current disc with current settings; no savestate")
@@ -577,7 +592,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
      * through an XLink Kai engine; the Internet through NAT, Insignia's DNS
      * server given by DHCP (Xbox Live); off, no cable. */
     val prefs = AppPrefs(this)
-    when (prefs.networkMode) {
+    val roomRequested = intent.hasExtra(RoomRun.EXTRA)
+    if (!roomRequested) when (prefs.networkMode) {
       AppPrefs.NET_LAN -> {
         args += "net=lan"
         Network.broadcastAddress(this)?.let { args += "lanbcast=$it" }
@@ -594,12 +610,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     /* The game's mods (their files and XBE patches) and cheats (mods/):
      * the manifest the core reads as the disc opens. */
-    val onlineM0 = if (state == null && !relaunch) stagedOnlineM0() else null
-    if (onlineM0 != null) {
+    val onlineDirectory = if (state == null && !relaunch) {
+      if (roomRequested && RoomClient.origin.isNotEmpty())
+        RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.directory
+      else stagedOnlineM0()
+    } else null
+    if (onlineDirectory != null) {
       // The staged test always uses an unmodified disc. The normal mod
       // manifest can be present even when all of the bundled mods are off.
-      args += "online-m0=${onlineM0.absolutePath}"
-      Log.i(TAG, "online M0: staged Halo 2 launch without mods or trainers")
+      args += "online-m0=${onlineDirectory.absolutePath}"
+      Log.i(TAG, "Online: private Halo 2 transport selected")
+    } else if (roomRequested) {
+      args += "net=off"
     } else {
       modsArg()?.let { args += it }
       trainersArg()?.let { args += it }
@@ -697,6 +719,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       else -> "started"
     }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
+    if (RoomClient.origin.isNotEmpty()) RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.let { run ->
+      roomBound = bindService(Intent(this, RoomControlService::class.java)
+        .setData(Uri.parse("boxforever-private://run/${run.id}")), roomControl, Context.BIND_AUTO_CREATE)
+    }
     xboxNetworkEnabled = AppPrefs(this).networkMode != AppPrefs.NET_OFF
     if (networkBoot == null && !xboxNetworkEnabled) {
       rewind = GameRewind(this, fpsHandler, intent.getStringExtra(EXTRA_REWIND_SESSION),
@@ -976,6 +1002,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   internal fun checkCoreState(path: String): String? = synchronized(stateLock) { nativeStateCheck(path) }
 
   fun restartInto(path: String, memory: Int? = null, rewindSession: String? = null) {
+    if (intent.hasExtra(RoomRun.EXTRA)) {
+      android.widget.Toast.makeText(this, R.string.online_room_state_unavailable, android.widget.Toast.LENGTH_LONG).show()
+      return
+    }
     if (relaunchStarted) return
     relaunchStarted = true
     Log.i(TAG, "savestate: starting the core again into $path")
@@ -1109,6 +1139,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onDestroy() {
+    if (roomBound) unbindService(roomControl)
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
     menuGameSpeed = 100

@@ -1,5 +1,5 @@
-/* Isolated two-device System Link test. A trusted QA controller exchanges
- * the SDP files over ADB; the game sends frames over one DTLS data channel. */
+/* Two-device System Link. The trusted controller exchanges SDP out of process
+ * while the game sends frames over one DTLS data channel. */
 #include "native/net/net.h"
 #include "native/core/nc.h"
 
@@ -33,6 +33,7 @@ enum M0Message { M0_ETHERNET, M0_PING, M0_PONG };
 static struct {
     int dir, peer, channel, queue[2];
     bool offer, remote_attempted, local_written, twin, connected, retry_requested;
+    bool managed, revoked;
     unsigned generation;
     atomic_uint gathered_generation;
     atomic_uint received_dropped;
@@ -186,7 +187,7 @@ static void message(int channel, const char *data, int size, void *opaque)
 
 static bool create_channel(void)
 {
-    char policy[16], role[16], server[1024] = {0};
+    char policy[16], role[16], server[1024] = {0}, stun_server[256] = {0};
     if (read_line("role", role, sizeof(role)) < 0 ||
         read_line("policy", policy, sizeof(policy)) < 0) {
         return false;
@@ -204,10 +205,21 @@ static bool create_channel(void)
         (relay && !turn) || (direct && turn)) {
         return false;
     }
-    const char *servers[] = { server };
+    const int stun_size = read_line("stun-server", stun_server, sizeof(stun_server));
+    if (stun_size != -2 && (stun_size < 0 || strncmp(stun_server, "stun:", 5))) {
+        return false;
+    }
+    const char *servers[2];
+    int server_count = 0;
+    if (server_size > 0) {
+        servers[server_count++] = server;
+    }
+    if (stun_size > 0 && !relay) {
+        servers[server_count++] = stun_server;
+    }
     const rtcConfiguration config = {
-        .iceServers = server_size > 0 ? servers : NULL,
-        .iceServersCount = server_size > 0 ? 1 : 0,
+        .iceServers = server_count > 0 ? servers : NULL,
+        .iceServersCount = server_count,
         .iceTransportPolicy = relay ? RTC_TRANSPORT_POLICY_RELAY : RTC_TRANSPORT_POLICY_ALL,
         .disableAutoNegotiation = true,
         .maxMessageSize = M0_PAYLOAD,
@@ -258,6 +270,7 @@ static bool start_channel(void)
     if (m0.dir < 0) {
         return false;
     }
+    m0.managed = faccessat(m0.dir, "lease", F_OK, 0) == 0;
     const int marker = openat(m0.dir, "used", O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
     if (marker < 0) {
         return false;
@@ -318,7 +331,10 @@ static void exchange_sdp(void)
 
 static void retry_tick(uint64_t now)
 {
-    if (m0.generation != 1 || !m0.connected) {
+    if (m0.generation != 1) {
+        return;
+    }
+    if (!m0.connected) {
         return;
     }
     char approval[8];
@@ -470,11 +486,32 @@ static int m0_fill(struct pollfd *fds, int max, int *timeout_ms)
     return 1;
 }
 
+static bool lease_is_live(void)
+{
+    char lease[24];
+    if (read_line("lease", lease, sizeof(lease)) <= 0 ||
+        strspn(lease, "0123456789") != strlen(lease)) {
+        return false;
+    }
+    struct timespec boot_time;
+    if (clock_gettime(CLOCK_BOOTTIME, &boot_time) != 0) {
+        return false;
+    }
+    uint64_t now = (uint64_t)boot_time.tv_sec * 1000 + boot_time.tv_nsec / 1000000;
+    return strtoull(lease, NULL, 10) > now;
+}
+
 static void m0_poll(struct pollfd *fds, int n)
 {
     const uint64_t now = now_ms();
     if (now >= m0.next_check) {
         m0.next_check = now + 250;
+        if (m0.managed && !m0.revoked && !lease_is_live()) {
+            close_channel();
+            m0.route = M0_IDLE;
+            m0.revoked = true;
+            nc_log(M0_LOG, "room lease ended; route=unavailable");
+        }
         exchange_sdp();
         const unsigned route = active_route();
         if (route != m0.route) {
@@ -482,7 +519,9 @@ static void m0_poll(struct pollfd *fds, int n)
             m0.connected |= route != M0_IDLE;
             nc_log(M0_LOG, "route=%s", route == M0_RELAY ? "relay" : route == M0_DIRECT ? "direct" : "unavailable");
         }
-        retry_tick(now);
+        if (!m0.revoked) {
+            retry_tick(now);
+        }
     }
     if (fds[0].revents & POLLIN) {
         for (unsigned i = 0; i < 128; i++) {
@@ -491,7 +530,7 @@ static void m0_poll(struct pollfd *fds, int n)
             if (size <= 0) {
                 break;
             }
-            if (size > 1 && size <= (ssize_t)sizeof(packet) && packet[0] == m0.generation) {
+            if (!m0.revoked && size > 1 && size <= (ssize_t)sizeof(packet) && packet[0] == m0.generation) {
                 receive(packet + 1, (size_t)size - 1, now);
             }
         }

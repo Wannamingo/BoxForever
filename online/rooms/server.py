@@ -143,6 +143,8 @@ class Service:
         title = title.format(name=invite["ownerName"], game=invite["profile"]["title"])
         details = (f"<p>{code}: <strong>{html.escape(invite['code'])}</strong></p><p>{note}</p>"
                    f'<p><a href="{html.escape(self.install_url, quote=True)}" rel="noreferrer">{install}</a></p>')
+        if self.rooms.origin.startswith("http://127.0.0.1:"):
+            details += f'<p><a href="boxforever-online-qa://invite/{token}">Open BoxForever QA</a></p>'
         return 200, "text/html; charset=utf-8", self.page(language, title, details)
 
     @staticmethod
