@@ -25,9 +25,9 @@ def adb(adb_path, serial, *args, data=None, checked=True):
     )
 
 
-def shell(adb_path, serial, command, data=None):
+def shell(adb_path, serial, command, data=None, checked=True):
     return adb(adb_path, serial, "shell", "-T", "run-as", PACKAGE, "sh", "-c",
-               f"'{command}'", data=data)
+               f"'{command}'", data=data, checked=checked)
 
 
 def put(adb_path, serial, name, data):
@@ -63,12 +63,14 @@ def stage(args):
 def read_sdp(args, serial, name):
     deadline = time.monotonic() + args.timeout
     while time.monotonic() < deadline:
-        result = adb(args.adb, serial, "exec-out", "run-as", PACKAGE, "cat", name, checked=False)
+        result = shell(args.adb, serial, f"test -f {name} || exit 3; cat {name}", checked=False)
         if result.returncode == 0:
             sdp = result.stdout
             if not (0 < len(sdp) < SDP_LIMIT and sdp.startswith(b"v=0")):
                 raise ValueError("Unexpected local SDP format")
             return sdp
+        if result.returncode != 3:
+            raise OSError(f"{serial}: could not read local SDP from the QA package")
         time.sleep(0.25)
     raise TimeoutError(f"{serial}: local SDP did not become available")
 

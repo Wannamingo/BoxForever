@@ -594,21 +594,15 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     /* The game's mods (their files and XBE patches) and cheats (mods/):
      * the manifest the core reads as the disc opens. */
-    val mods = modsArg()
-    val trainers = trainersArg()
-    mods?.let { args += it }
-    trainers?.let { args += it }
-    if (BuildConfig.DEBUG && BuildConfig.ONLINE_M0 && state == null && !relaunch &&
-      mods == null && trainers == null && gameKey() == GameOverrides.gameKey(0x4D530064L, 3L, null)) {
-      val root = File(noBackupFilesDir, "online-m0")
-      val selector = File(root, "active")
-      if (selector.length() == 32L) {
-        val session = runCatching { selector.readText(Charsets.US_ASCII) }.getOrNull()
-        if (session?.matches(Regex("[0-9a-f]{32}")) == true) {
-          val directory = File(root, session)
-          if (directory.isDirectory) args += "online-m0=${directory.absolutePath}"
-        }
-      }
+    val onlineM0 = if (state == null && !relaunch) stagedOnlineM0() else null
+    if (onlineM0 != null) {
+      // The staged test always uses an unmodified disc. The normal mod
+      // manifest can be present even when all of the bundled mods are off.
+      args += "online-m0=${onlineM0.absolutePath}"
+      Log.i(TAG, "online M0: staged Halo 2 launch without mods or trainers")
+    } else {
+      modsArg()?.let { args += it }
+      trainersArg()?.let { args += it }
     }
     /* The players with a controller plugged in at boot: player 1 and those a
      * connected controller plays as (later ones: syncPads). */
@@ -1264,6 +1258,17 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   @Volatile private var runKey = ""
 
   /** "mods=<manifest>" when the disc's title has mods or cheats (SDL's thread: may extract a mod's files). */
+  private fun stagedOnlineM0(): File? {
+    if (!BuildConfig.DEBUG || !BuildConfig.ONLINE_M0 ||
+      gameKey() != GameOverrides.gameKey(0x4D530064L, 3L, null)) return null
+    val root = File(noBackupFilesDir, "online-m0")
+    val selector = File(root, "active")
+    if (selector.length() != 32L) return null
+    val session = runCatching { selector.readText(Charsets.US_ASCII) }.getOrNull()
+    if (session?.matches(Regex("[0-9a-f]{32}")) != true) return null
+    return File(root, session).takeIf { it.isDirectory }
+  }
+
   private fun modsArg(): String? {
     val source = discUri ?: return null
     val key = gameKey()
