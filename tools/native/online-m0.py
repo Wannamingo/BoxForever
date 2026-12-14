@@ -37,8 +37,12 @@ def put(adb_path, serial, name, data):
 def stage(args):
     ice_server = b""
     if args.ice_server_file:
-        with args.ice_server_file.open("rb") as source:
-            ice_server = source.read(1024).strip(b"\r\n")
+        if args.ice_server_file == Path("-"):
+            ice_server = sys.stdin.buffer.read(1024)
+        else:
+            with args.ice_server_file.open("rb") as source:
+                ice_server = source.read(1024)
+        ice_server = ice_server.strip(b"\r\n")
         if not (0 < len(ice_server) < 1024) or not re.fullmatch(rb"[!-~]+", ice_server):
             raise ValueError("ICE URI must be one line of printable ASCII without spaces")
     turn = ice_server.startswith(b"turn:")
@@ -103,7 +107,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser("stage")
     prepare.add_argument("--policy", choices=("direct", "auto", "relay"), default="direct")
-    prepare.add_argument("--ice-server-file", type=Path)
+    prepare.add_argument("--ice-server-file", type=Path, help="private URI file, or - for stdin")
     handshake = commands.add_parser("exchange")
     handshake.add_argument("session")
     handshake.add_argument("--timeout", type=int, default=45)
