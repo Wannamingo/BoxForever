@@ -1,0 +1,28 @@
+# BoxForever Online M0
+
+The M0 build runs one two-device game over a WebRTC data channel. It carries the guest's Ethernet frames through the existing native NIC queues. The regular LAN backend is the control for the same game and remains available whenever a QA session is inactive.
+
+## Test build
+
+- Start from BoxForever 3.2.3 and use the Android toolchain in [android/README.md](../android/README.md).
+- Use [libdatachannel v0.25.0](https://github.com/paullouisageneau/libdatachannel/releases/tag/v0.25.0), commit `af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc`, with its pinned submodules. Build and install [Mbed TLS 3.6.5](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.5) for the same Android ABI and API, with position-independent static libraries and programs/tests disabled. Enable `MBEDTLS_SSL_DTLS_SRTP` in the Mbed TLS build configuration, as required by the DTLS implementation in this libdatachannel version.
+- Add `-DHAKUX_ONLINE_M0=<libdatachannel-source>` and `-DMbedTLS_DIR=<android-install>/lib/cmake/MbedTLS` to the native CMake command and build the app libraries. Copy `datachannel-m0/libdatachannel.so` to the QA worktree's `android/app/src/main/jniLibs/arm64-v8a` alongside the new core. Build `:app:assembleDebug` with `-PhakuxApplicationId=io.github.wannamingo.boxforever.onlinem0 -PboxForeverOnlineM0=true`. These settings are only for `io.github.wannamingo.boxforever.onlinem0.debug`.
+
+## Match
+
+1. Use the same Halo 2 USA/Europe build on both devices, Title ID `4D530064`, XBE certificate version `3`. Use a fresh guest HDD per device. Disable mods and start from the disc without a state restore. Record the runtime TU and image hashes.
+2. With the stock 3.2.3 core in the QA package, select LAN on both devices on the same Wi-Fi. Play to the results screen on both. Repeat with the other device hosting. Record the map, mode, score, elapsed time and both players' movement.
+3. Exit the games normally and install the M0 candidate over that QA package. Stage a fresh transport session. Start Halo 2 on both devices and exchange the private SDP files while the games are running.
+
+```text
+python tools/native/online-m0.py DEVICE_A DEVICE_B stage --policy direct
+python tools/native/online-m0.py DEVICE_A DEVICE_B exchange SESSION_ID
+```
+
+`direct` uses local ICE candidates and optionally a STUN URI loaded with `--ice-server-file`. To test the relay, use a test TURN server with short-lived credentials and pass a private file containing its libdatachannel ICE URI (`turn:USER:PASSWORD@HOST:PORT`), then stage with `--policy relay`. Use `--policy auto` with the test TURN URI for fallback testing. Keep credentials and SDP out of transcripts and committed files. Exchange SDP through the ADB helper, which transfers both descriptions directly between the isolated app data directories.
+
+4. On both devices confirm `route=direct` or `route=relay` in the `hakuX-online-m0` log. Record probe sample count, losses, RTT p50/p95, jitter and queue drops. The route and probes show transport status. Start the match from the game's System Link menu, observe the other player in-game and play to both results screens.
+5. For a route disruption, record whether the channel returns, whether the same match survives and whether a second match can be started. The native test transport reports the selected route. Room membership, resignaling and reconnect policy for a restarted process are later work.
+6. After leaving the games, run `python tools/native/online-m0.py DEVICE_A DEVICE_B disarm SESSION_ID` to remove that session's selector, ICE configuration and SDP. Start subsequent matches in the same game session or stage a fresh directory after a cold launch.
+
+The transport supports one authorized SDP counterpart. Game data uses unordered delivery with zero retransmissions. Measurements on one Wi-Fi are a transport smoke check. For M0 acceptance, repeat from distinct networks, including forced TURN and automatic fallback, and record the results against the product test matrix.

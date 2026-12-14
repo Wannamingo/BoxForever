@@ -104,6 +104,17 @@ static void parse_peers(const char *v)
 
 bool nc_net_option(const char *arg)
 {
+#ifdef NC_ONLINE_M0
+    if (!strncmp(arg, "online-m0=", 10)) {
+        const char *path = arg + 10;
+        if (path[0] != '/' || strlen(path) >= sizeof(g_net.cfg.online_m0_dir)) {
+            return false;
+        }
+        strcpy(g_net.cfg.online_m0_dir, path);
+        g_net.mode = NC_NET_ONLINE_M0;
+        return true;
+    }
+#endif
     if (!strncmp(arg, "net=", 4)) {
         const char *v = arg + 4;
         g_net.mode = !strcmp(v, "nat") ? NC_NET_NAT : !strcmp(v, "lan") ? NC_NET_LAN
@@ -375,6 +386,11 @@ void nc_net_start(void)
                              : g_net.mode == NC_NET_LAN ? &nc_net_lan
                              : g_net.mode == NC_NET_KAI ? &nc_net_kai
                                                         : NULL;
+#ifdef NC_ONLINE_M0
+    if (g_net.mode == NC_NET_ONLINE_M0) {
+        be = &nc_net_online_m0;
+    }
+#endif
     if (!be) {
         nc_log("hakuX-native-net", "network off: the NIC has no link");
         return;

@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-typedef enum NcNetMode { NC_NET_OFF, NC_NET_NAT, NC_NET_LAN, NC_NET_KAI } NcNetMode;
+typedef enum NcNetMode { NC_NET_OFF, NC_NET_NAT, NC_NET_LAN, NC_NET_KAI, NC_NET_ONLINE_M0 } NcNetMode;
 
 #define NC_NET_FRAME_MAX 1536           /* an Ethernet frame, header included, no FCS */
 
@@ -90,6 +90,9 @@ typedef struct NcNetBackend {
 } NcNetBackend;
 
 extern const NcNetBackend nc_net_nat, nc_net_lan, nc_net_kai;
+#ifdef NC_ONLINE_M0
+extern const NcNetBackend nc_net_online_m0;
+#endif
 
 /* A backend, on the network thread: a frame for the guest. */
 void nc_net_deliver(const uint8_t *frame, size_t len);
@@ -106,6 +109,7 @@ typedef struct NcNetConfig {
     char kai_host[64];                  /* as given, "" none */
     uint32_t kai_ip;                    /* network order, 0: kai_host is a name */
     uint16_t kai_port;
+    char online_m0_dir[256];
 } NcNetConfig;
 const NcNetConfig *nc_net_config(void);
 

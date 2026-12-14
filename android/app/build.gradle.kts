@@ -24,6 +24,9 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
+val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
+require(!onlineM0 || providers.gradleProperty("hakuxApplicationId").orNull ==
+  "io.github.wannamingo.boxforever.onlinem0") { "Online M0 requires the isolated QA package" }
 val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl")
   .getOrElse("https://boxforever.net/games/")
 val compatibilityReportUrl = providers.gradleProperty("boxForeverCompatibilityReportUrl")
@@ -59,6 +62,7 @@ android {
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
+    buildConfigField("boolean", "ONLINE_M0", onlineM0.toString())
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     buildConfigField("String", "COMPATIBILITY_CATALOG_URL", "\"$compatibilityUrl\"")
     buildConfigField("String", "COMPATIBILITY_REPORT_URL", "\"$compatibilityReportUrl\"")

@@ -594,8 +594,22 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     /* The game's mods (their files and XBE patches) and cheats (mods/):
      * the manifest the core reads as the disc opens. */
-    modsArg()?.let { args += it }
-    trainersArg()?.let { args += it }
+    val mods = modsArg()
+    val trainers = trainersArg()
+    mods?.let { args += it }
+    trainers?.let { args += it }
+    if (BuildConfig.DEBUG && BuildConfig.ONLINE_M0 && state == null && !relaunch &&
+      mods == null && trainers == null && gameKey() == GameOverrides.gameKey(0x4D530064L, 3L, null)) {
+      val root = File(noBackupFilesDir, "online-m0")
+      val selector = File(root, "active")
+      if (selector.length() == 32L) {
+        val session = runCatching { selector.readText(Charsets.US_ASCII) }.getOrNull()
+        if (session?.matches(Regex("[0-9a-f]{32}")) == true) {
+          val directory = File(root, session)
+          if (directory.isDirectory) args += "online-m0=${directory.absolutePath}"
+        }
+      }
+    }
     /* The players with a controller plugged in at boot: player 1 and those a
      * connected controller plays as (later ones: syncPads). */
     plugged = Controllers.load(this).padMask(Controllers.connected())
