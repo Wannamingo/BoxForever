@@ -1,8 +1,16 @@
 package com.rfandango.haku_x.ui.settings
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -10,87 +18,46 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.GraphicsProfile
-import kotlin.random.Random
 
-/** Small vector landscapes. Only the terrain varies between profiles, the active theme owns the focus ring. */
+/** Keep the nucleus on the right and reserve the lower left for the localized labels. */
 @Composable
 internal fun ProfileArt(profile: GraphicsProfile, modifier: Modifier) {
-  Canvas(modifier) {
-    val desert = profile == GraphicsProfile.PERFORMANCE
-    val alpine = profile == GraphicsProfile.QUALITY
-    val palette = when {
-      desert -> listOf(0x442437, 0xf19660, 0xffdc91, 0xbc5846, 0x7f3837, 0x4b2830, 0x251c29, 0xffaf66)
-      alpine -> listOf(0x183657, 0x799bda, 0xdcf6ff, 0x7893b3, 0x416187, 0x283e61, 0x112039, 0x95dafa)
-      else -> listOf(0x0e4544, 0xa6c76b, 0xf2ffc2, 0x608352, 0x315f46, 0x1d4739, 0x0d2e2f, 0xdbff78)
-    }.map { Color(it or 0xff000000.toInt()) }
-    scale(size.width / 240f, size.height / 160f, Offset.Zero) {
-      fun shape(ink: Int, vararg points: Int) {
-        val path = Path().apply {
-          moveTo(points[0].toFloat(), points[1].toFloat())
-          for (i in 2 until points.size step 2) lineTo(points[i].toFloat(), points[i + 1].toFloat())
-          close()
-        }
-        drawPath(path, palette[ink])
-      }
-      fun ridge(ink: Int, vararg points: Int) = shape(ink, 0,160, *points, 240,160)
-      val canvas = Size(240f,160f)
-      drawRect(Brush.verticalGradient(palette.take(3), endY = 138f), size = canvas)
-      val sun = when { desert -> Offset(161f,48f); alpine -> Offset(64f,45f); else -> Offset(117f,52f) }
-      drawCircle(Brush.radialGradient(listOf(palette[2].copy(alpha=.72f), Color.Transparent), sun, 70f), 70f, sun)
-      drawCircle(palette[2], if (alpine) 17f else 22f, sun)
-      val random = Random(87)
-      repeat(32) {
-        drawRect(palette[2].copy(alpha=.35f), Offset(random.nextFloat()*240, random.nextFloat()*44), Size(1.2f,.9f))
-      }
-      repeat(11) {
-        drawRect(palette[2].copy(alpha=.16f), Offset(random.nextFloat()*240,23+random.nextFloat()*41), Size(random.nextFloat()*62,1.3f))
-      }
-      when {
-        desert -> {
-          ridge(3, 0,62, 44,56, 81,58, 112,72, 170,75, 192,64, 240,50)
-          ridge(4, 0,57, 43,65, 58,55, 64,29, 75,28, 78,40, 86,42, 90,59, 125,79, 184,75, 204,58, 240,56)
-          shape(1, 75,28, 78,40, 86,42, 90,59, 106,68, 85,61, 82,45, 76,43)
-          ridge(5, 0,24, 25,28, 33,57, 50,68, 115,82, 179,79, 198,69, 205,40, 222,40, 228,29, 240,26)
-          ridge(6, 0,55, 56,84, 111,89, 169,86, 213,74, 240,57)
-          shape(7, 0,133, 116,85, 165,81, 122,86, 0,152)
-          shape(1, 125,160, 155,96, 176,83, 163,98, 170,160)
-        }
-        alpine -> {
-          ridge(3, 0,49, 35,66, 82,48, 117,63, 175,39, 224,46, 240,30)
-          ridge(4, 0,66, 25,54, 69,78, 112,43, 125,49, 157,15, 174,41, 181,38, 221,71, 240,65)
-          shape(2, 71,78, 112,43, 125,49, 157,15, 174,41, 163,34, 165,45, 153,31, 139,53, 141,42, 120,68, 110,54)
-          shape(3, 157,15, 180,73, 164,52, 150,70, 161,43)
-          ridge(5, 0,50, 29,63, 42,59, 105,93, 135,73, 158,79, 216,50, 240,56)
-          ridge(6, 0,66, 101,100, 146,98, 191,75, 223,78, 240,70)
-          shape(7, 123,91, 155,89, 147,91, 198,95, 134,97, 170,102, 79,105, 121,99, 102,96, 161,95)
-        }
-        else -> {
-          ridge(3, 0,25, 31,46, 67,34, 97,60, 112,57, 127,65, 165,43, 204,58, 240,31)
-          ridge(4, 0,33, 33,44, 64,61, 87,58, 126,78, 155,65, 173,65, 205,37, 240,40)
-          ridge(5, 0,53, 51,62, 77,78, 112,83, 157,81, 187,64, 240,45)
-          ridge(6, 0,65, 75,83, 139,84, 198,73, 240,61)
-          drawPath(Path().apply {
-            moveTo(132f,82f)
-            cubicTo(59f,90f,225f,93f,131f,105f)
-            cubicTo(85f,109f,48f,119f,67f,140f)
-          },palette[7],style=Stroke(3f))
-          fun pine(x:Int, h:Int) {
-            for (i in 0..2) {
-              val w = h * (12 + 5*i) / 100
-              val base = 94 - h/2 + i*h/4
-              shape(6, x,94-h+i*h/5, x-w,base, x+w,base)
-            }
-          }
-          for (x in 0..240 step 4) if (x < 85 || x > 167) pine(x,random.nextInt(12,40))
-          pine(23,67); pine(212,61)
+  val artwork = when (profile) {
+    GraphicsProfile.PERFORMANCE -> R.drawable.bf_nucleus_speed
+    GraphicsProfile.BALANCED -> R.drawable.bf_nucleus_balanced
+    GraphicsProfile.QUALITY -> R.drawable.bf_nucleus_quality
+    GraphicsProfile.ECONOMY -> return // Separate text action.
+  }
+  val shadow = Color(0xff000307)
+  BoxWithConstraints(modifier.background(shadow), contentAlignment = Alignment.CenterEnd) {
+    // Limit vertical cropping in the wide, stacked layout used on small screens.
+    val artWidth = minOf(maxWidth, maxHeight * (16f / 9f))
+    val fadeEdge = artWidth < maxWidth
+    Image(
+      painter = painterResource(artwork),
+      contentDescription = null,
+      alignment = BiasAlignment(0.42f, 0f),
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxHeight().width(artWidth).drawWithCache {
+        val shade = Brush.verticalGradient(
+          0.39f to Color.Transparent, 1f to shadow.copy(alpha = 0.62f)
+        )
+        val edge = if (fadeEdge) Brush.horizontalGradient(
+          0f to shadow, 0.26f to Color.Transparent
+        ) else null
+        onDrawWithContent {
+          drawContent()
+          if (edge != null) drawRect(edge)
+          drawRect(shade)
         }
       }
-      drawRect(Brush.verticalGradient(0f to Color.Transparent,.36f to Color.Transparent,
-        .7f to Color(0xcc080e14),1f to Color(0xff080e14),endY=160f),size=canvas)
-    }
+    )
   }
 }
 
