@@ -43,7 +43,7 @@ class AppPrefs(context: Context) {
     set(value) = sp.edit { putBoolean(KEY_FULLSCREEN, value) }
 
   var showBasicSettings: Boolean
-    get() = sp.getBoolean("show_basic_settings", true)
+    get() = sp.getBoolean("show_basic_settings", false)
     set(value) = sp.edit { putBoolean("show_basic_settings", value) }
 
   var replayDuration: Int

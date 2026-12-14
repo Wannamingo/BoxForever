@@ -202,13 +202,17 @@ fun SettingsScreen(
   }
   SettingsLayout(
     title = stringResource(R.string.settings_title), onBack = onBack, snackbar = snackbar,
-    entries = GlobalSettingsIndex.filter { it.title != R.string.settings_migrate || previous },
+    entries = GlobalSettingsIndex.filter { it.title != R.string.settings_migrate || previous } +
+      SettingsEntry(R.string.settings_about_title, SettingsCategory.APP, "about support поддержка"),
     searchValue = { id ->
       when (id) {
         R.string.settings_gpu_driver_title -> driver
         R.string.settings_fps_limit -> fpsLimitLabel(frameRateLimit)
         R.string.settings_uncap -> stringResource(if (uncapped) R.string.game_settings_on else R.string.game_settings_off)
-        R.string.settings_scale -> scaleLabel(scale)
+        R.string.settings_scale -> RenderScale.format(scale) + "×"
+        R.string.settings_upscale -> stringResource(upscaleLabel(upscale))
+        R.string.settings_async_shaders -> stringResource(if (asyncShaders) R.string.center_bg else R.string.center_off)
+        R.string.settings_show_fps -> stringResource(if (showFps) R.string.center_on else R.string.center_off)
         R.string.settings_aspect -> stringResource(aspectLabel(aspect))
         R.string.settings_screen_format -> stringResource(formatLabel(format))
         R.string.settings_language -> languageLabel(language)
@@ -262,12 +266,14 @@ fun SettingsScreen(
       androidx.compose.material3.Button(onClick = { selectBasics(false) }) { Text(stringResource(R.string.ux_all_settings)) }
       androidx.compose.material3.TextButton(onClick = { showBasicsHelp = true }) { Text(stringResource(R.string.ux_details)) }
     },
-  ) { category ->
-    if (category == SettingsCategory.GRAPHICS) Hint(stringResource(R.string.game_restart_graphics_hint))
-    if (category == SettingsCategory.DISPLAY) Hint(stringResource(R.string.game_restart_fps_hint))
-    if (category == SettingsCategory.GRAPHICS) ExperienceSettingsSection(category, autoOnly = true)
-    SettingsGroup(category == SettingsCategory.APP) {
-      Section(stringResource(R.string.ui_category_app))
+  ) { category, panel ->
+    if (panel == Panel.HOME) {
+      GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
+        onApply = ::applyProfile)
+    }
+    if (panel == Panel.FPS) Hint(stringResource(R.string.game_restart_fps_hint))
+    if (panel == Panel.AUTO) ExperienceSettingsSection(category, panel = panel, autoOnly = true)
+    SettingsGroup(panel == Panel.APPEARANCE) {
       SettingsTarget(R.string.settings_theme) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_theme)) },
@@ -297,8 +303,7 @@ fun SettingsScreen(
         )
       }
     }
-    SettingsGroup(category == SettingsCategory.GAMES) {
-      Section(stringResource(R.string.settings_section_games))
+    SettingsGroup(panel == Panel.LAUNCH) {
       SettingsTarget(R.string.library_launch_ask) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.library_launch_ask)) },
@@ -321,6 +326,8 @@ fun SettingsScreen(
           onChange = { libraryHaptics = it; libraryUi.libraryHaptics = it },
         )
       }
+    }
+    SettingsGroup(panel == Panel.FOLDERS) {
       SettingsTarget(R.string.library_cover_export) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.library_cover_export)) },
@@ -345,6 +352,15 @@ fun SettingsScreen(
           )
         }
       }
+      SettingsTarget(R.string.settings_games_folder_add) {
+        ActionItem(
+          title = stringResource(R.string.settings_games_folder_add),
+          summary = stringResource(R.string.settings_games_folder_add_desc),
+          icon = Icons.Filled.Add,
+        ) { addGamesFolder() }
+      }
+    }
+    SettingsGroup(panel == Panel.MEDIA) {
       SettingsTarget(R.string.replay_duration) {
         val supported = Build.VERSION.SDK_INT >= 29
         ListItem(
@@ -356,17 +372,8 @@ fun SettingsScreen(
           modifier = Modifier.clickable(enabled = supported) { replayDurationDialog = true },
         )
       }
-      SettingsTarget(R.string.settings_games_folder_add) {
-        ActionItem(
-          title = stringResource(R.string.settings_games_folder_add),
-          summary = stringResource(R.string.settings_games_folder_add_desc),
-          icon = Icons.Filled.Add,
-        ) { addGamesFolder() }
-      }
-
     }
-    SettingsGroup(category == SettingsCategory.CONTROLS) {
-      Section(stringResource(R.string.settings_section_controls))
+    SettingsGroup(panel == Panel.TOUCH) {
       SettingsTarget(R.string.settings_overlay) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_overlay)) },
@@ -374,6 +381,8 @@ fun SettingsScreen(
           modifier = Modifier.clickable(onClick = onEditControls),
         )
       }
+    }
+    SettingsGroup(panel == Panel.PAD) {
       SettingsTarget(R.string.controllers_title) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.controllers_title)) },
@@ -381,10 +390,8 @@ fun SettingsScreen(
           modifier = Modifier.clickable(onClick = onControllers),
         )
       }
-
     }
-    SettingsGroup(category == SettingsCategory.DISPLAY) {
-      Section(stringResource(R.string.settings_section_display))
+    SettingsGroup(panel == Panel.RATIO) {
       SettingsTarget(R.string.settings_aspect) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_aspect)) },
@@ -402,6 +409,8 @@ fun SettingsScreen(
           onChange = { horPlus = it; prefs.horPlus = it },
         )
       }
+    }
+    SettingsGroup(panel == Panel.HUD) {
       SettingsTarget(R.string.settings_show_fps) {
         SwitchItem(
           title = stringResource(R.string.settings_show_fps),
@@ -429,18 +438,23 @@ fun SettingsScreen(
           )
         }
       }
-
     }
-    SettingsGroup(category == SettingsCategory.SAVES) {
+    SettingsGroup(panel == Panel.BACKUP) {
       SettingsBackupSection()
+    }
+    SettingsGroup(panel == Panel.CLOUD) {
       SettingsTarget(R.string.state_cloud_title) {
         Column { CloudSavesSection() }
       }
+    }
+    SettingsGroup(panel == Panel.BACKUP) {
       SettingsTarget(R.string.migration_title) {
         ListItem(headlineContent = { Text(stringResource(R.string.migration_title)) },
           supportingContent = { Text(stringResource(R.string.migration_entry)) },
           modifier = Modifier.clickable { showLegacyMigration = true })
       }
+    }
+    SettingsGroup(panel == Panel.DISK) {
       SettingsTarget(R.string.hdd_title) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.hdd_title)) },
@@ -458,8 +472,7 @@ fun SettingsScreen(
         }
       }
     }
-    SettingsGroup(category == SettingsCategory.SYSTEM) {
-      Section(stringResource(R.string.settings_section_console))
+    SettingsGroup(panel == Panel.CONSOLE) {
       SettingsTarget(R.string.settings_language) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_language)) },
@@ -478,12 +491,11 @@ fun SettingsScreen(
           modifier = Modifier.clickable { clockDialog = true },
         )
       }
-
-      NetworkSettings(prefs, onInsignia)
-
     }
-    SettingsGroup(category == SettingsCategory.SYSTEM) {
-      Section(stringResource(R.string.settings_section_console_video))
+    SettingsGroup(panel == Panel.NETWORK) {
+      NetworkSettings(prefs, onInsignia)
+    }
+    SettingsGroup(panel == Panel.VIDEO) {
       Hint(stringResource(R.string.settings_console_video_desc))
       SettingsTarget(R.string.settings_screen_format) {
         ListItem(
@@ -531,10 +543,8 @@ fun SettingsScreen(
           modifier = Modifier.clickable { cableDialog = true },
         )
       }
-
     }
-    SettingsGroup(category == SettingsCategory.GRAPHICS) {
-      Section(stringResource(R.string.settings_section_graphics))
+    SettingsGroup(panel == Panel.DRIVER) {
       // Every device may manually select or import a driver through the isolated loader.
       SettingsTarget(R.string.settings_gpu_driver_title) {
         ListItem(
@@ -543,8 +553,8 @@ fun SettingsScreen(
           modifier = Modifier.clickable(onClick = onGpuDriver),
         )
       }
-      GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
-        onApply = ::applyProfile)
+    }
+    SettingsGroup(panel == Panel.RESOLUTION) {
       SettingsTarget(R.string.settings_scale) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.settings_scale)) },
@@ -555,26 +565,6 @@ fun SettingsScreen(
             )
           },
           modifier = Modifier.clickable { scaleDialog = true },
-        )
-      }
-      SettingsTarget(R.string.settings_fps_limit) {
-        ListItem(
-          headlineContent = { Text(stringResource(R.string.settings_fps_limit)) },
-          supportingContent = {
-            Text((if (frameRateLimit == 0) stringResource(R.string.settings_fps_no_limit)
-                  else stringResource(R.string.settings_fps_value, frameRateLimit)) + ". " +
-              stringResource(R.string.settings_applies_next_start))
-          },
-          modifier = Modifier.clickable { frameRateDialog = true },
-        )
-      }
-      SettingsTarget(R.string.settings_uncap) {
-        SwitchItem(
-          title = stringResource(R.string.settings_uncap),
-          summary = stringResource(R.string.settings_uncap_desc) + " " +
-            stringResource(R.string.settings_applies_next_start),
-          checked = uncapped,
-          onChange = { uncapped = it; prefs.uncapped = it },
         )
       }
       SettingsTarget(R.string.settings_fxaa) {
@@ -598,6 +588,30 @@ fun SettingsScreen(
           modifier = Modifier.clickable { upscaleDialog = true },
         )
       }
+    }
+    SettingsGroup(panel == Panel.FPS) {
+      SettingsTarget(R.string.settings_fps_limit) {
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.settings_fps_limit)) },
+          supportingContent = {
+            Text((if (frameRateLimit == 0) stringResource(R.string.settings_fps_no_limit)
+                  else stringResource(R.string.settings_fps_value, frameRateLimit)) + ". " +
+              stringResource(R.string.settings_applies_next_start))
+          },
+          modifier = Modifier.clickable { frameRateDialog = true },
+        )
+      }
+      SettingsTarget(R.string.settings_uncap) {
+        SwitchItem(
+          title = stringResource(R.string.settings_uncap),
+          summary = stringResource(R.string.settings_uncap_desc) + " " +
+            stringResource(R.string.settings_applies_next_start),
+          checked = uncapped,
+          onChange = { uncapped = it; prefs.uncapped = it },
+        )
+      }
+    }
+    SettingsGroup(panel == Panel.SHADERS) {
       SettingsTarget(R.string.settings_async_shaders) {
         SwitchItem(
           title = stringResource(R.string.settings_async_shaders),
@@ -616,10 +630,9 @@ fun SettingsScreen(
           onChange = { prebuildShaders = it; prefs.prebuildShaders = it },
         )
       }
-
     }
-    SettingsGroup(category == SettingsCategory.DISPLAY) { PictureSettingsSection(prefs) }
-    SettingsGroup(category == SettingsCategory.APP) {
+    SettingsGroup(panel == Panel.COLOR) { PictureSettingsSection(prefs) }
+    SettingsGroup(panel == Panel.UPDATES) {
       Section(stringResource(R.string.settings_section_updates))
       var previewUpdates by remember { mutableStateOf(Updates.includePreview(context)) }
       SwitchItem(
@@ -663,7 +676,7 @@ fun SettingsScreen(
       }
 
     }
-    SettingsGroup(category == SettingsCategory.APP) {
+    SettingsGroup(panel == Panel.LOGS) {
       Section(stringResource(R.string.settings_section_logs))
       SettingsTarget(R.string.settings_export_logs) {
         ListItem(
@@ -673,15 +686,15 @@ fun SettingsScreen(
         )
       }
     }
-    SettingsGroup(category == SettingsCategory.APP) {
-      ListItem(
+    SettingsGroup(panel == Panel.ABOUT) {
+      SettingsTarget(R.string.settings_about_title) { ListItem(
         headlineContent = { Text(stringResource(R.string.settings_about_title)) },
         supportingContent = { Text(stringResource(R.string.settings_about_desc)) },
-      )
+      ) }
       Section(stringResource(R.string.settings_support_title))
       ProjectSupportActions()
     }
-    ExperienceSettingsSection(category)
+    if (panel != Panel.HOME && panel != Panel.AUTO) ExperienceSettingsSection(category, panel = panel)
   }
 
   if (showBasicsHelp) androidx.compose.material3.AlertDialog(

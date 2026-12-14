@@ -223,6 +223,15 @@ fun GameSettingsScreen(
     categories = SettingsCategory.entries.filter { it in listOf(SettingsCategory.GRAPHICS, SettingsCategory.DISPLAY,
       SettingsCategory.CONTROLS, SettingsCategory.AUDIO, SettingsCategory.GAMES, SettingsCategory.SYSTEM) },
     initialCategory = initialCategory,
+    gameKey = gameKey,
+    overrides = buildSet {
+      for ((_, items) in sections) for (item in items) {
+        if (item.ownValue(values[item.setting]) != null) add(item.title)
+      }
+      for (control in PictureControl.entries) if (values[control.setting] != null) add(pictureLabel(control))
+      if (driverChoice != null) add(R.string.settings_gpu_driver_title)
+      if (values[GameSetting.TOUCH_PROFILE] != null) add(R.string.game_touch_profile)
+    },
     searchValue = { id ->
       val item = sections.asSequence().flatMap { it.second.asSequence() }.firstOrNull { it.title == id }
       if (item != null) {
@@ -243,16 +252,13 @@ fun GameSettingsScreen(
     otherScopeLabel = stringResource(R.string.ui_scope_global), onOtherScope = onOpenGlobal,
     actions = {
       RestartGameAction(gameKey)
-      TextButton(onClick = { changedOnly = !changedOnly }) {
-        Text(stringResource(if (changedOnly) R.string.ux_all_settings else R.string.ux_overrides))
-      }
       TextButton(
         onClick = { resetting = true },
-        enabled = true,
+        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = androidx.compose.material3.MaterialTheme.colorScheme.error),
       ) { Text(stringResource(R.string.game_settings_reset)) }
     },
     showBasics = changedOnly,
-    onSearchNavigation = { changedOnly = false },
+    onShowBasics = { changedOnly = it },
     basics = {
       val experience = remember { com.rfandango.haku_x.data.ExperienceStore(context) }
       val ownExperience = remember(experienceRevision) { experience.own(gameKey) }
@@ -330,17 +336,17 @@ fun GameSettingsScreen(
         experienceValue(setting, sharedExperience[setting]), null, false,
       )
     },
-  ) { selected ->
-    if (selected == SettingsCategory.GRAPHICS) androidx.compose.runtime.key(experienceRevision) {
-      ExperienceSettingsSection(selected, gameKey, autoOnly = true)
+  ) { selected, panel ->
+    if (panel == Panel.AUTO) androidx.compose.runtime.key(experienceRevision) {
+      ExperienceSettingsSection(selected, gameKey, panel, autoOnly = true)
     }
-    Hint(stringResource(R.string.game_settings_desc))
-    if (selected == SettingsCategory.GRAPHICS) Hint(stringResource(R.string.game_restart_graphics_hint))
-    if (selected == SettingsCategory.DISPLAY) Hint(stringResource(R.string.game_restart_fps_hint))
-    SettingsGroup(selected == SettingsCategory.CONTROLS) {
+    if (panel == Panel.FPS) Hint(stringResource(R.string.game_restart_fps_hint))
+    SettingsGroup(panel == Panel.PAD) {
       if (onMapGamePad != null) androidx.compose.runtime.key(experienceRevision) {
         GamePadProfileSection(overrides, onMapGamePad)
       }
+    }
+    SettingsGroup(panel == Panel.TOUCH) {
       if (hasProfileChoice) {
         val focus = remember { FocusRequester() }
         SettingsTarget(R.string.game_touch_profile, focus) {
@@ -364,8 +370,6 @@ fun GameSettingsScreen(
         }
         RacingBindingsAction(overrides) { values[GameSetting.RACING_BINDINGS] = it.encode().ifEmpty { null } }
       }
-      androidx.compose.runtime.key(gameKey, experienceRevision) { GameGyroscopeRows(overrides) }
-      ReplaySearchRow(gameKey)
       val gunFocus = remember { FocusRequester() }
       SettingsTarget(R.string.game_light_gun, gunFocus) {
         val enabled = values[GameSetting.TOUCH_LIGHT_GUN] == "true"
@@ -384,13 +388,19 @@ fun GameSettingsScreen(
         )
       }
     }
-    SettingsGroup(selected == SettingsCategory.GRAPHICS) {
+    SettingsGroup(panel == Panel.GYRO) {
+      androidx.compose.runtime.key(gameKey, experienceRevision) { GameGyroscopeRows(overrides) }
+    }
+    SettingsGroup(panel == Panel.KEYS) { ReplaySearchRow(gameKey) }
+    SettingsGroup(panel == Panel.DRIVER) {
       SettingsTarget(R.string.settings_gpu_driver_title) {
         GameDriverRow(driverChoice, session?.driver) { choice ->
           overrides.gpuDriver = choice
           driverChoice = choice
         }
       }
+    }
+    if (panel == Panel.HOME) {
       GraphicsProfileRow(GraphicsOptions(
         RenderScale.parse(values[GameSetting.RENDER_SCALE]) ?: prefs.renderScale,
         values[GameSetting.FXAA]?.toBooleanStrictOrNull() ?: prefs.fxaa,
@@ -401,9 +411,9 @@ fun GameSettingsScreen(
         GameSetting.entries.forEach { values[it] = overrides[it] }
       }
     }
-    for ((section, items) in sections) {
-      SettingsGroup(selected == category(section)) {
-        Section(stringResource(section))
+    for ((section, allItems) in sections) {
+      val items = allItems.filter { panelFor(category(section), it.title) == panel }
+      SettingsGroup(selected == category(section) && items.isNotEmpty()) {
         for (item in items) {
           val own = item.ownValue(values[item.setting])
           SettingsTarget(item.title) {
@@ -418,7 +428,7 @@ fun GameSettingsScreen(
                   else -> stringResource(R.string.game_settings_this_game, item.label(chosen))
                 }
                 androidx.compose.foundation.layout.Column {
-                  Text(description)
+                  Text(description, color = if (own != null) androidx.compose.material3.MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified)
                   if (item.compatibility) {
                     if (activeGame || session != null) {
                       val applied = item.liveLabel(live)
@@ -452,15 +462,16 @@ fun GameSettingsScreen(
         }
       }
     }
-    SettingsGroup(selected == SettingsCategory.DISPLAY) {
+    SettingsGroup(panel == Panel.COLOR) {
       PictureSettingsSection(prefs, game = true, values = values) { setting, value ->
         overrides[setting] = value; values[setting] = value
       }
     }
-    if (selected != SettingsCategory.CONTROLS) {
-      androidx.compose.runtime.key(experienceRevision) { ExperienceSettingsSection(selected, gameKey) }
+    if (selected != SettingsCategory.CONTROLS && panel != Panel.HOME && panel != Panel.AUTO) {
+      androidx.compose.runtime.key(experienceRevision) { ExperienceSettingsSection(selected, gameKey, panel) }
     }
-    TextButton(onClick = { resetSection = selected }) { Text(stringResource(R.string.interface_reset_section)) }
+    if (panel == Panel.HOME && selected != SettingsCategory.GRAPHICS) Hint(stringResource(R.string.game_settings_desc))
+    if (panel == Panel.HOME) TextButton(onClick = { resetSection = selected }) { Text(stringResource(R.string.interface_reset_section)) }
   }
 
   if (resetCompatibility) ConfirmDialog(

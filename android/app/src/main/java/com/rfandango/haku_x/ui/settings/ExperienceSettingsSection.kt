@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -82,7 +86,7 @@ internal val ExperienceIndex = ExperienceSetting.entries.filter { it != Experien
   replayCommandEntry)
 
 @Composable
-internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, gameKey: String? = null, autoOnly: Boolean = false) {
+internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, gameKey: String? = null, panel: Panel, autoOnly: Boolean = false) {
   val context = LocalContext.current
   val store = remember { ExperienceStore(context) }
   var revision by remember { mutableIntStateOf(0) }
@@ -95,29 +99,29 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
     runCatching { store.set(field, value, gameKey) }.onSuccess { revision++ }
       .onFailure { Toast.makeText(context, R.string.extra_save_failed, Toast.LENGTH_LONG).show() }
   }
-  if (!autoOnly && category == SettingsCategory.DISPLAY) PostShaderSettingsSection(gameKey)
+  if (panel == Panel.POST) PostShaderSettingsSection(gameKey)
   val fields = ExperienceSetting.entries.filter { it != ExperienceSetting.OFFER_RESUME &&
     it != ExperienceSetting.FAST_FORWARD_SPEED &&
     it !in PostShaders.allFields && experienceCategory(it) == category &&
+    panelFor(category, experienceLabel(it)) == panel &&
     (if (autoOnly) it == ExperienceSetting.AUTO_PERFORMANCE else it != ExperienceSetting.AUTO_PERFORMANCE) }
   if (fields.isNotEmpty()) SettingsGroup(true) {
-    Section(stringResource(when (category) {
-      SettingsCategory.AUDIO -> R.string.exp_audio
-      SettingsCategory.GRAPHICS -> if(autoOnly) R.string.exp_auto_heading else R.string.renderer_heading
-      SettingsCategory.GAMES -> R.string.exp_states
-      else -> R.string.exp_framing
-    }))
+    if (panel == Panel.DYNAMIC) Text(stringResource(R.string.center_exp),
+      color = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xffffc45d) else Color(0xff874800),
+      style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp,vertical = 8.dp))
     Hint(stringResource(when (category) {
       SettingsCategory.AUDIO -> R.string.exp_audio_desc
       SettingsCategory.GRAPHICS -> if(autoOnly) R.string.exp_auto_performance_desc else R.string.settings_applies_next_start
       else -> R.string.exp_runtime_desc
     }))
-    if (category == SettingsCategory.DISPLAY) TextButton(onClick = {
+    if (panel == Panel.FRAMING) TextButton(onClick = {
       for (field in listOf(ExperienceSetting.CROP_LEFT,ExperienceSetting.CROP_RIGHT,ExperienceSetting.CROP_TOP,
         ExperienceSetting.CROP_BOTTOM,ExperienceSetting.ZOOM,ExperienceSetting.SHIFT_X,ExperienceSetting.SHIFT_Y))
         update(field, if (gameKey != null) null else field.default)
     }) { Text(stringResource(R.string.exp_reset_framing)) }
     for (field in fields) {
+      if (panel == Panel.DYNAMIC && field != ExperienceSetting.DYNAMIC &&
+        effective[ExperienceSetting.DYNAMIC] == 0) continue
       val value = effective[field]
       val title = stringResource(experienceLabel(field))
       val inherited = gameKey != null && field !in own
@@ -163,7 +167,7 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
     }
     if(autoOnly) CalibrationSection(gameKey)
   }
-  if (!autoOnly && category == SettingsCategory.CONTROLS) {
+  if (panel == Panel.SPEED) {
     val speed = ExperienceSetting.FAST_FORWARD_SPEED
     SettingsGroup(true) {
       val current = stringResource(fastForwardRateLabel(effective[speed]))
@@ -175,9 +179,9 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
       }
       Hint(stringResource(R.string.fast_forward_hint))
     }
-    if (gameKey == null) HotkeysSection(store)
   }
-  if (!autoOnly && (category == SettingsCategory.APP || (gameKey != null && category == SettingsCategory.GRAPHICS))) {
+  if (panel == Panel.KEYS && gameKey == null) HotkeysSection(store)
+  if (panel == Panel.PROFILES) {
     SettingsGroup(true) { SettingsProfilesSection(gameKey) { revision++ } }
   }
   choosing?.let { field ->
