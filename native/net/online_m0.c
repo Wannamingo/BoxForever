@@ -26,16 +26,18 @@
 #define M0_IDLE 0
 #define M0_DIRECT 1
 #define M0_RELAY 2
+#define M0_RETRY_DELAY_MS 5000
 
 enum M0Message { M0_ETHERNET, M0_PING, M0_PONG };
 
 static struct {
     int dir, peer, channel, queue[2];
-    bool offer, remote_attempted, local_written, twin;
-    atomic_bool gathered;
+    bool offer, remote_attempted, local_written, twin, connected, retry_requested;
+    unsigned generation;
+    atomic_uint gathered_generation;
     atomic_uint received_dropped;
     unsigned route;
-    uint64_t next_check, next_summary, next_probe, probe_at, sequence;
+    uint64_t next_check, next_summary, next_probe, probe_at, sequence, down_since;
     uint64_t sent, received, dropped, probe_count, probe_lost, probe_ok;
     unsigned rtt[M0_RTT_SAMPLES], previous_rtt;
     double jitter;
@@ -95,12 +97,14 @@ static int read_line(const char *name, char *out, size_t cap)
 
 static bool publish_description(void)
 {
+    const char *path = m0.generation == 1 ? "local.sdp" : "local.retry.sdp";
+    const char *temporary = m0.generation == 1 ? "local.sdp.tmp" : "local.retry.sdp.tmp";
     char sdp[M0_SDP_LIMIT];
     const int len = rtcGetLocalDescription(m0.peer, sdp, sizeof(sdp));
     if (len <= 1 || len > (int)sizeof(sdp) || sdp[len - 1] != '\0') {
         return false;
     }
-    const int fd = openat(m0.dir, "local.sdp.tmp",
+    const int fd = openat(m0.dir, temporary,
                           O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_CREAT | O_EXCL, 0600);
     if (fd < 0) {
         return false;
@@ -117,34 +121,40 @@ static bool publish_description(void)
         written += (int)n;
     }
     const bool closed = close(fd) == 0;
-    if (closed && written == len - 1 && !renameat(m0.dir, "local.sdp.tmp", m0.dir, "local.sdp")) {
+    if (closed && written == len - 1 && !renameat(m0.dir, temporary, m0.dir, path)) {
         return true;
     }
-    unlinkat(m0.dir, "local.sdp.tmp", 0);
+    unlinkat(m0.dir, temporary, 0);
     return false;
 }
 
 static void gathering(int peer, rtcGatheringState state, void *opaque)
 {
     if (state == RTC_GATHERING_COMPLETE) {
-        atomic_store(&m0.gathered, true);
+        const unsigned generation = (unsigned)(uintptr_t)opaque;
+        unsigned gathered = atomic_load(&m0.gathered_generation);
+        while (gathered < generation &&
+               !atomic_compare_exchange_weak(&m0.gathered_generation, &gathered, generation)) {
+        }
     }
 }
 
 static void message(int channel, const char *data, int size, void *opaque)
 {
-    if (size > 0 && size <= M0_PAYLOAD &&
-        send(m0.queue[1], data, (size_t)size, MSG_DONTWAIT) != size) {
+    if (size <= 0 || size > M0_PAYLOAD) {
+        return;
+    }
+    uint8_t packet[1 + M0_PAYLOAD] = { (uint8_t)(uintptr_t)opaque };
+    memcpy(packet + 1, data, (size_t)size);
+    if (send(m0.queue[1], packet, (size_t)size + 1, MSG_DONTWAIT) != size + 1) {
         atomic_fetch_add(&m0.received_dropped, 1);
     }
 }
 
-static bool start_channel(void)
+static bool create_channel(void)
 {
     char policy[16], role[16], server[1024] = {0};
-    const char *path = nc_net_config()->online_m0_dir;
-    m0.dir = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (m0.dir < 0 || read_line("role", role, sizeof(role)) < 0 ||
+    if (read_line("role", role, sizeof(role)) < 0 ||
         read_line("policy", policy, sizeof(policy)) < 0) {
         return false;
     }
@@ -161,6 +171,56 @@ static bool start_channel(void)
         (relay && !turn) || (direct && turn)) {
         return false;
     }
+    const char *servers[] = { server };
+    const rtcConfiguration config = {
+        .iceServers = server_size > 0 ? servers : NULL,
+        .iceServersCount = server_size > 0 ? 1 : 0,
+        .iceTransportPolicy = relay ? RTC_TRANSPORT_POLICY_RELAY : RTC_TRANSPORT_POLICY_ALL,
+        .disableAutoNegotiation = true,
+        .maxMessageSize = M0_PAYLOAD,
+    };
+    m0.peer = rtcCreatePeerConnection(&config);
+    if (m0.peer < 0) {
+        return false;
+    }
+    rtcSetUserPointer(m0.peer, (void *)(uintptr_t)m0.generation);
+    if (rtcSetGatheringStateChangeCallback(m0.peer, gathering) < 0) {
+        return false;
+    }
+    const rtcDataChannelInit channel = {
+        .reliability = { .unordered = true, .unreliable = true, .maxRetransmits = 0 },
+        .negotiated = true,
+        .manualStream = true,
+        .stream = 0,
+    };
+    m0.channel = rtcCreateDataChannelEx(m0.peer, "boxforever-system-link-m0", &channel);
+    if (m0.channel < 0) {
+        return false;
+    }
+    rtcSetUserPointer(m0.channel, (void *)(uintptr_t)m0.generation);
+    return rtcSetMessageCallback(m0.channel, message) >= 0 &&
+           (!m0.offer || rtcSetLocalDescription(m0.peer, "offer") >= 0);
+}
+
+static void close_channel(void)
+{
+    if (m0.channel >= 0) {
+        rtcDeleteDataChannel(m0.channel);
+        m0.channel = -1;
+    }
+    if (m0.peer >= 0) {
+        rtcDeletePeerConnection(m0.peer);
+        m0.peer = -1;
+    }
+}
+
+static bool start_channel(void)
+{
+    const char *path = nc_net_config()->online_m0_dir;
+    m0.dir = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (m0.dir < 0) {
+        return false;
+    }
     const int marker = openat(m0.dir, "used", O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
     if (marker < 0) {
         return false;
@@ -173,27 +233,8 @@ static bool start_channel(void)
     if (setsockopt(m0.queue[1], SOL_SOCKET, SO_SNDBUF, &queue_limit, sizeof(queue_limit))) {
         return false;
     }
-    const char *servers[] = { server };
-    const rtcConfiguration config = {
-        .iceServers = server_size > 0 ? servers : NULL,
-        .iceServersCount = server_size > 0 ? 1 : 0,
-        .iceTransportPolicy = relay ? RTC_TRANSPORT_POLICY_RELAY : RTC_TRANSPORT_POLICY_ALL,
-        .disableAutoNegotiation = true,
-        .maxMessageSize = M0_PAYLOAD,
-    };
-    m0.peer = rtcCreatePeerConnection(&config);
-    if (m0.peer < 0 || rtcSetGatheringStateChangeCallback(m0.peer, gathering) < 0) {
-        return false;
-    }
-    const rtcDataChannelInit channel = {
-        .reliability = { .unordered = true, .unreliable = true, .maxRetransmits = 0 },
-        .negotiated = true,
-        .manualStream = true,
-        .stream = 0,
-    };
-    m0.channel = rtcCreateDataChannelEx(m0.peer, "boxforever-system-link-m0", &channel);
-    return m0.channel >= 0 && rtcSetMessageCallback(m0.channel, message) >= 0 &&
-           (!m0.offer || rtcSetLocalDescription(m0.peer, "offer") >= 0);
+    m0.generation = 1;
+    return create_channel();
 }
 
 static bool m0_init(void)
@@ -202,12 +243,7 @@ static bool m0_init(void)
         nc_log(M0_LOG, "waiting for trusted peer SDP");
         return true;
     }
-    if (m0.channel >= 0) {
-        rtcDeleteDataChannel(m0.channel);
-    }
-    if (m0.peer >= 0) {
-        rtcDeletePeerConnection(m0.peer);
-    }
+    close_channel();
     for (unsigned i = 0; i < 2; i++) {
         if (m0.queue[i] >= 0) {
             close(m0.queue[i]);
@@ -222,9 +258,13 @@ static bool m0_init(void)
 
 static void exchange_sdp(void)
 {
+    if (m0.peer < 0) {
+        return;
+    }
     if (!m0.remote_attempted) {
         char sdp[M0_SDP_LIMIT];
-        const int n = read_file("remote.sdp", sdp, sizeof(sdp));
+        const char *path = m0.generation == 1 ? "remote.sdp" : "remote.retry.sdp";
+        const int n = read_file(path, sdp, sizeof(sdp));
         if (n != -2) {
             m0.remote_attempted = true;
             if (n < 0 || rtcSetRemoteDescription(m0.peer, sdp, m0.offer ? "answer" : "offer") < 0 ||
@@ -233,9 +273,50 @@ static void exchange_sdp(void)
             }
         }
     }
-    if (!m0.local_written && atomic_load(&m0.gathered)) {
+    if (!m0.local_written && atomic_load(&m0.gathered_generation) == m0.generation) {
         m0.local_written = true;
         nc_log(M0_LOG, "%s", publish_description() ? "local SDP ready" : "could not write local SDP");
+    }
+}
+
+static void retry_tick(uint64_t now)
+{
+    if (m0.generation != 1 || !m0.connected) {
+        return;
+    }
+    char approval[8];
+    if (read_line("retry.approved", approval, sizeof(approval)) == 1 && approval[0] == '1') {
+        close_channel();
+        m0.generation++;
+        m0.route = M0_IDLE;
+        m0.remote_attempted = m0.local_written = false;
+        m0.probe_at = 0;
+        if (create_channel()) {
+            nc_log(M0_LOG, "reconnecting through trusted peer SDP");
+        } else {
+            close_channel();
+            nc_log(M0_LOG, "reconnect initialization failed");
+        }
+        return;
+    }
+    if (m0.route) {
+        m0.down_since = 0;
+        if (m0.retry_requested && !unlinkat(m0.dir, "retry.request", 0)) {
+            m0.retry_requested = false;
+        }
+        return;
+    }
+    if (!m0.down_since) {
+        m0.down_since = now;
+    }
+    if (!m0.retry_requested && now - m0.down_since >= M0_RETRY_DELAY_MS) {
+        const int marker = openat(m0.dir, "retry.request", O_WRONLY | O_CLOEXEC |
+                                  O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+        if (marker >= 0) {
+            close(marker);
+            m0.retry_requested = true;
+            nc_log(M0_LOG, "transport lost; waiting for a fresh trusted SDP exchange");
+        }
     }
 }
 
@@ -264,7 +345,7 @@ static void m0_input(const uint8_t *frame, size_t length)
 static unsigned active_route(void)
 {
     char local[512], remote[512];
-    if (!rtcIsOpen(m0.channel) ||
+    if (m0.channel < 0 || !rtcIsOpen(m0.channel) ||
         rtcGetSelectedCandidatePair(m0.peer, local, sizeof(local), remote, sizeof(remote)) <= 0) {
         return M0_IDLE;
     }
@@ -361,18 +442,20 @@ static void m0_poll(struct pollfd *fds, int n)
         const unsigned route = active_route();
         if (route != m0.route) {
             m0.route = route;
+            m0.connected |= route != M0_IDLE;
             nc_log(M0_LOG, "route=%s", route == M0_RELAY ? "relay" : route == M0_DIRECT ? "direct" : "unavailable");
         }
+        retry_tick(now);
     }
     if (fds[0].revents & POLLIN) {
         for (unsigned i = 0; i < 128; i++) {
-            uint8_t packet[M0_PAYLOAD];
+            uint8_t packet[1 + M0_PAYLOAD];
             const ssize_t size = recv(m0.queue[0], packet, sizeof(packet), MSG_TRUNC);
             if (size <= 0) {
                 break;
             }
-            if (size <= (ssize_t)sizeof(packet)) {
-                receive(packet, (size_t)size, now);
+            if (size > 1 && size <= (ssize_t)sizeof(packet) && packet[0] == m0.generation) {
+                receive(packet + 1, (size_t)size - 1, now);
             }
         }
     }

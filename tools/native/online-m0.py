@@ -79,14 +79,50 @@ def read_sdp(args, serial, name):
     raise TimeoutError(f"{serial}: local SDP did not become available")
 
 
-def exchange(args):
+def exchange(args, *, retry=False, transform=lambda sdp: sdp):
     directory = f"{ROOT}/{args.session}"
+    local = f"{directory}/{'local.retry.sdp' if retry else 'local.sdp'}"
+    remote = f"{directory}/{'remote.retry.sdp' if retry else 'remote.sdp'}"
     # The answerer gathers after receiving the offer. Keep SDP in memory.
-    offer = read_sdp(args, args.device_a, f"{directory}/local.sdp")
-    put(args.adb, args.device_b, f"{directory}/remote.sdp", offer)
-    answer = read_sdp(args, args.device_b, f"{directory}/local.sdp")
-    put(args.adb, args.device_a, f"{directory}/remote.sdp", answer)
+    offer = read_sdp(args, args.device_a, local)
+    put(args.adb, args.device_b, remote, transform(offer))
+    answer = read_sdp(args, args.device_b, local)
+    put(args.adb, args.device_a, remote, transform(answer))
     print("SDP exchanged. Confirm the selected route and bidirectional game traffic in logcat.")
+
+
+def recover(args, *, transform=lambda sdp: sdp):
+    directory = f"{ROOT}/{args.session}"
+    peers = (args.device_a, args.device_b)
+
+    def ready(name):
+        present = False
+        for serial in peers:
+            check = shell(args.adb, serial,
+                          f'test "$(cat {ROOT}/active 2>/dev/null)" = {args.session} || exit 4; '
+                          f'test -f {directory}/{name} || exit 3', checked=False)
+            if check.returncode not in (0, 3):
+                raise OSError(f"{serial}: the original QA session is no longer active")
+            present |= check.returncode == 0
+        return present
+
+    deadline = time.monotonic() + args.wait
+    while time.monotonic() < deadline:
+        if ready("retry.approved"):
+            break
+        if ready("retry.request"):
+            # Avoid replacing a connection that would resume on its own.
+            time.sleep(args.settle)
+            if ready("retry.request"):
+                break
+        time.sleep(0.5)
+    else:
+        raise TimeoutError("No recovery request from the original QA peers")
+
+    for serial in peers:
+        put(args.adb, serial, f"{directory}/retry.approved", b"1")
+    # A peer that accepted the marker will publish only the retry description.
+    exchange(args, retry=True, transform=transform)
 
 
 def disarm(args):
@@ -96,7 +132,10 @@ def disarm(args):
               f'if [ "$(cat {ROOT}/active 2>/dev/null)" = {args.session} ]; then rm -f {ROOT}/active; fi; '
               f'rm -f {directory}/role {directory}/policy {directory}/ice-server '
               f'{directory}/local.sdp {directory}/local.sdp.tmp {directory}/remote.sdp '
-              f'{directory}/remote.sdp.tmp {directory}/used && rmdir {directory}')
+              f'{directory}/remote.sdp.tmp {directory}/used {directory}/retry.request '
+              f'{directory}/retry.approved {directory}/retry.approved.tmp '
+              f'{directory}/local.retry.sdp {directory}/local.retry.sdp.tmp '
+              f'{directory}/remote.retry.sdp {directory}/remote.retry.sdp.tmp && rmdir {directory}')
 
 
 def main():
@@ -111,6 +150,11 @@ def main():
     handshake = commands.add_parser("exchange")
     handshake.add_argument("session")
     handshake.add_argument("--timeout", type=int, default=45)
+    reconnect = commands.add_parser("recover")
+    reconnect.add_argument("session")
+    reconnect.add_argument("--timeout", type=int, default=45)
+    reconnect.add_argument("--wait", type=int, default=600)
+    reconnect.add_argument("--settle", type=int, default=12, choices=range(3, 21), metavar="3..20")
     commands.add_parser("disarm").add_argument("session")
     args = parser.parse_args()
     if args.device_a == args.device_b:
@@ -118,7 +162,7 @@ def main():
     if args.command != "stage" and not re.fullmatch(r"[0-9a-f]{32}", args.session):
         parser.error("Invalid session identifier")
     try:
-        {"stage": stage, "exchange": exchange, "disarm": disarm}[args.command](args)
+        {"stage": stage, "exchange": exchange, "recover": recover, "disarm": disarm}[args.command](args)
     except subprocess.CalledProcessError:
         print("ADB command failed; check both device connections and the QA package.", file=sys.stderr)
         return 1
