@@ -4,6 +4,7 @@ import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -95,7 +96,7 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
   internal class LetterHint(val text: String)
 
   private val devices = mutableMapOf<Int, Device>()
-  private val blockedKeys = mutableSetOf<Pair<Int, Int>>()
+  private val keys = GridKeySessions()
   private var stickDevice = -1
   private var repeatingTrigger: LibraryTrigger? = null
   private var letterRepeat: Job? = null
@@ -103,7 +104,27 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
     private set
   var enabled = false
   var horizontal = false
-  var onVerticalMove: ((Int) -> Boolean)? = null
+  class GridInput(
+    val move: (GridStep) -> Boolean,
+    val bind: (Boolean) -> ((Boolean) -> Unit)?,
+    val stick: (Boolean) -> Unit,
+    val cancel: () -> Unit,
+    val owns: () -> Boolean,
+  )
+
+  var grid: GridInput? = null
+  var toolbarFocused = false
+    set(value) {
+      field = value
+      if (value && grid != null) cancelGrid()
+    }
+
+  fun cancelGrid() {
+    keys.stopRepeat()
+    cancelLetterRepeat()
+    stopStick()
+    grid?.cancel?.invoke()
+  }
   var onLetter: ((Int) -> Boolean)? = null
     set(value) {
       if (field !== value) cancelLetterRepeat()
@@ -111,13 +132,6 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
     }
   var axis by mutableFloatStateOf(0f)
     private set
-  var focusPending = false
-  var confirmMoving: (() -> (() -> Unit)?)? = null
-    set(value) {
-      if (value == null) movingKeys.clear()
-      field = value
-    }
-  private val movingKeys = mutableMapOf<Pair<Int, Int>, () -> Unit>()
   var hint by mutableStateOf<LetterHint?>(null)
     private set
 
@@ -141,18 +155,19 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
     devices.remove(id)?.let { pad ->
       if (repeatingTrigger === pad.left || repeatingTrigger === pad.right) cancelLetterRepeat()
     }
-    blockedKeys.removeAll { it.first == id }
-    movingKeys.keys.removeAll { it.first == id }
-    if (id == stickDevice) stopStick()
+    keys.clear(id)
+    if (id == stickDevice && axis != 0f) {
+      stopStick()
+      grid?.stick?.invoke(false)
+    } else grid?.cancel?.invoke()
   }
 
   fun reset() {
     // Keep the physical trigger state across group changes and modal windows.
     cancelLetterRepeat()
-    blockedKeys.clear()
-    movingKeys.clear()
+    keys.clear()
     stopStick()
-    focusPending = false
+    grid?.cancel?.invoke()
     clearHint()
   }
 
@@ -165,7 +180,10 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
   fun dispatch(event: InputEvent, controlsAvailable: Boolean): Boolean {
     val active = enabled && controlsAvailable
     return when (event) {
-      is KeyEvent -> key(event, active)
+      is KeyEvent -> key(event, active).also { consumed ->
+        gridTrace { "device=${event.deviceId} source=${event.source} code=${event.keyCode} action=${event.action} " +
+          "repeat=${event.repeatCount} down=${event.downTime} time=${event.eventTime} consumed=$consumed axis=$axis" }
+      }
       is MotionEvent -> {
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) motion(event, active)
         // Android still synthesizes navigation events from the left stick and hat.
@@ -176,41 +194,47 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
   }
 
   private fun key(event: KeyEvent, active: Boolean): Boolean {
-    val vertical = when (event.keyCode) {
-      KeyEvent.KEYCODE_DPAD_UP -> -1
-      KeyEvent.KEYCODE_DPAD_DOWN -> 1
-      else -> 0
+    val code = event.keyCode
+    val step = when (code) {
+      KeyEvent.KEYCODE_DPAD_UP -> GridStep.UP
+      KeyEvent.KEYCODE_DPAD_DOWN -> GridStep.DOWN
+      KeyEvent.KEYCODE_DPAD_LEFT -> GridStep.LEFT
+      KeyEvent.KEYCODE_DPAD_RIGHT -> GridStep.RIGHT
+      else -> null
     }
-    if (vertical != 0) {
-      val key = event.deviceId to event.keyCode
-      if (event.action == KeyEvent.ACTION_UP) return blockedKeys.remove(key)
-      if (active && event.action == KeyEvent.ACTION_DOWN && !event.isCanceled && onVerticalMove?.invoke(vertical) == true) {
-        blockedKeys.add(key)
-        return true
+    val details = code == KeyEvent.KEYCODE_BUTTON_Y || code == KeyEvent.KEYCODE_MENU
+    val confirm = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER ||
+      code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+    if (step != null || confirm || details) {
+      val owner = grid
+      val owned = active && owner?.owns?.invoke() == true
+      val repeat = event.repeatCount != 0
+      if (event.action == KeyEvent.ACTION_UP || event.isCanceled) {
+        val cancel = event.isCanceled && keys.matches(event.deviceId, code, event.downTime)
+        val handled = keys.up(event.deviceId, code, event.downTime, event.isCanceled || !active || axis != 0f)
+        if (cancel) owner?.cancel?.invoke()
+        return handled || (owned && step == null)
       }
-      return false
-    }
-    when (event.keyCode) {
-      KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-        val key = event.deviceId to event.keyCode
-        if (!active) {
-          if (event.action == KeyEvent.ACTION_UP) {
-            blockedKeys.remove(key)
-            movingKeys.remove(key)
+      if (!active || event.action != KeyEvent.ACTION_DOWN) return false
+      if (step != null) {
+        return keys.move(event.deviceId, code, event.downTime, event.eventTime, repeat) {
+          owner?.move?.invoke(step) == true
+        } || (repeat && owned)
+      }
+      if (!owned && (axis == 0f || !confirm)) return false
+      return keys.action(event.deviceId, code, event.downTime, repeat) {
+        if (axis != 0f) ({ _: Boolean -> }) else owner?.bind?.invoke(details)?.also {
+          if (confirm) {
+            // Mirror combinedClickable's hold-for-details even if the target is still scrolling.
+            val device = event.deviceId
+            val down = event.downTime
+            scope.launch {
+              delay(ViewConfiguration.getLongPressTimeout().toLong())
+              keys.longPress(device, code, down)
+            }
           }
-          return false
         }
-        if (event.action == KeyEvent.ACTION_DOWN && (axis != 0f || focusPending)) {
-          blockedKeys.add(key)
-          if (axis == 0f && event.repeatCount == 0) confirmMoving?.invoke()?.let { movingKeys[key] = it }
-        }
-        if (event.action == KeyEvent.ACTION_UP) {
-          val confirm = movingKeys.remove(key)
-          if (!event.isCanceled && axis == 0f) confirm?.invoke()
-        }
-        return if (event.action == KeyEvent.ACTION_UP) blockedKeys.remove(key) || axis != 0f || focusPending
-        else key in blockedKeys
-      }
+      } || owned
     }
     val direction = when (event.keyCode) {
       KeyEvent.KEYCODE_BUTTON_L2 -> -1
@@ -229,13 +253,19 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
     val device = event.device ?: return
     val pad = devices.getOrPut(device.id) { Device(device) }
     val stickAxis = if (horizontal) pad.horizontal else pad.vertical
-    if (active && stickAxis != null) {
+    if (active && stickAxis != null && !(grid != null && toolbarFocused)) {
       val value = event.getAxisValue(stickAxis)
       val deadZone = maxOf(.20f, device.getMotionRange(stickAxis)?.flat ?: 0f).coerceAtMost(.95f)
       val strength = ((abs(value) - deadZone) / (1f - deadZone)).coerceIn(0f, 1f) * value.sign
       if (strength != 0f || device.id == stickDevice) {
-        stickDevice = device.id
+        val wasActive = axis != 0f
+        stickDevice = if (strength != 0f) device.id else -1
         axis = strength
+        if (wasActive != (strength != 0f)) {
+          keys.stopRepeat()
+          if (strength != 0f) cancelLetterRepeat()
+          grid?.stick?.invoke(strength != 0f)
+        }
       }
     }
     pad.leftAxis?.let {
@@ -251,7 +281,8 @@ internal class LibraryGamepad(private val scope: CoroutineScope) {
   private fun updateLetterTrigger(trigger: LibraryTrigger, direction: Int, start: Boolean) {
     if (!trigger.pressed && repeatingTrigger === trigger) cancelLetterRepeat()
     val step = onLetter ?: return
-    if (!start) return
+    if (!start || (grid != null && toolbarFocused)) return
+    keys.stopRepeat()
     cancelLetterRepeat()
     if (!step(direction)) return
     repeatingTrigger = trigger

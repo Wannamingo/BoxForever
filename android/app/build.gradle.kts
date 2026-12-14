@@ -51,6 +51,7 @@ android {
   defaultConfig {
     applicationId = providers.gradleProperty("hakuxApplicationId")
       .getOrElse(if (boxForeverBridge) "com.rfandango.haku_x" else "io.github.wannamingo.boxforever")
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     minSdk = 28
     targetSdk = 36
 
@@ -98,7 +99,8 @@ android {
       // the interpreter's method and field caches kept missing, and the
       // library stuttered on fast scrolls. R8 shrinks and optimizes it as in
       // release; names are kept (proguard-debug.pro).
-      isMinifyEnabled = true
+      // Instrumentation calls app symbols that R8 may inline or remove in a standalone APK.
+      isMinifyEnabled = providers.gradleProperty("boxForeverUiTests").orNull != "true"
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro",
@@ -175,6 +177,11 @@ dependencies {
   implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.1")
   implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
   debugImplementation("androidx.compose.ui:ui-tooling")
+
+  androidTestImplementation(platform("androidx.compose:compose-bom:2025.06.00"))
+  androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+  androidTestImplementation("androidx.test:runner:1.6.2")
+  androidTestImplementation("androidx.test.ext:junit:1.2.1")
 
   // JVM unit tests (the hard disk image formats: data/hdd)
   testImplementation("junit:junit:4.13.2")

@@ -93,7 +93,12 @@ internal fun GameBoxCarousel(
   highlightFocus: Boolean,
 ) {
   val returnIndex = remember(feed, returningGame) { feed.indexOfFirst { it.uri.toString() == returningGame } }
-  var pageAnchor by key(query, recentOnly) { rememberSaveable { mutableIntStateOf(returnIndex.coerceAtLeast(0)) } }
+  // Page numbers describe the current order only. A scan can reorder a feed without changing its size.
+  val order = remember(feed) { feed.map { it.uri.toString() } }
+  var selectedUri by key(query, recentOnly) { rememberSaveable { mutableStateOf(returningGame) } }
+  var pageAnchor by remember(query, recentOnly, order) {
+    mutableIntStateOf(order.indexOf(selectedUri).coerceAtLeast(0))
+  }
   val returnFocus = rememberLibraryReturnFocus(returnIndex >= 0)
   var restored by remember(returningGame) { mutableStateOf(false) }
   LaunchedEffect(returnIndex) {
@@ -104,10 +109,11 @@ internal fun GameBoxCarousel(
   }
   val page = Math.floorMod(pageAnchor, feed.size)
   val game = feed[page]
+  SideEffect { selectedUri = game.uri.toString() }
   val scope = rememberCoroutineScope()
   val mirrored = !perspective && LocalLayoutDirection.current == LayoutDirection.Rtl
   val stepDirection = if (mirrored) -1 else 1
-  val motion = remember(query, recentOnly, feed.size) { Animatable(0f) }
+  val motion = remember(query, recentOnly, order) { Animatable(0f) }
   var drag by remember(motion) { mutableFloatStateOf(0f) }
   var bufferBefore by remember(motion) { mutableIntStateOf(1) }
   var bufferAfter by remember(motion) { mutableIntStateOf(1) }
@@ -134,6 +140,7 @@ internal fun GameBoxCarousel(
     drag = 0f
     if (actualStep == 0 && from == 0f) return
     pageAnchor += actualStep
+    selectedUri = order[Math.floorMod(pageAnchor, order.size)]
     bufferBefore = 1 + ceil(from.coerceAtLeast(0f)).toInt()
     bufferAfter = 1 + ceil((-from).coerceAtLeast(0f)).toInt()
     scope.launch(start = CoroutineStart.UNDISPATCHED) {

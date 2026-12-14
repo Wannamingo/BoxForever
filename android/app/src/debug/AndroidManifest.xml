@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Empty host for the Compose library tests. No launcher filter, no release component. -->
+  <application>
+    <activity android:name="androidx.activity.ComponentActivity" android:exported="false" />
+  </application>
+</manifest>

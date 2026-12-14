@@ -20,8 +20,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,7 +101,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,7 +117,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
@@ -248,17 +249,10 @@ fun LibraryScreen(
   }
   val gridState = rememberLazyGridState(firstIndex.coerceAtLeast(0),
     if (firstIndex >= 0) returnPosition?.offset ?: 0 else 0)
-  var anchorApplied by remember { mutableStateOf(firstIndex >= 0) }
-  LaunchedEffect(firstIndex, returningGame) {
-    if (!anchorApplied && firstIndex >= 0 && returningGame != null && libraryView.isCoverGrid) {
-      anchorApplied = true
-      gridState.requestScrollToItem(firstIndex, returnPosition?.offset ?: 0)
-    }
-  }
   val pullToRefresh = rememberPullToRefreshState()
   fun selectFilter(next: LibraryFilter, group: String? = null) {
     if (filter != next || selectedCollection != group) {
-      gamepad.cancelLetterRepeat()
+      gamepad.cancelGrid()
       clearReturn()
       gridState.requestScrollToItem(0)
     }
@@ -336,6 +330,14 @@ fun LibraryScreen(
     inputMode.requestInputMode(InputMode.Keyboard)
     toolbarFocus.getValue(LibraryAction.FILTER).requestFocus()
     selectFilter(next, group)
+  }
+  val empty = displayedGames.isEmpty()
+  val lostGrid = remember(empty) { empty && gamepad.grid?.owns?.invoke() == true }
+  LaunchedEffect(empty, state.loading, returningGame) {
+    if (empty && !state.loading && returningGame != null) clearReturn()
+    if (lostGrid && controlsAvailable && !gamepad.toolbarFocused && inputMode.inputMode == InputMode.Keyboard) {
+      toolbarFocus.getValue(LibraryAction.FILTER).requestFocus()
+    }
   }
   // Launcher dispatch works even before Compose focuses the first library control.
   val handleInput by rememberUpdatedState<(android.view.InputEvent) -> Boolean> { event ->
@@ -648,36 +650,43 @@ fun LibraryScreen(
       }
     }
 
-    Column(Modifier.padding(padding).fillMaxSize()) {
-      if (compactBar) {
-        CompactToolbar()
-      } else if (shortLandscape) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          LibraryHeader(Modifier.weight(.33f))
-          LibraryToolbar(Modifier.weight(.67f))
-        }
-      } else {
-        LibraryHeader(Modifier.fillMaxWidth())
-        LibraryToolbar(Modifier.fillMaxWidth())
+    Column(Modifier.padding(padding).fillMaxSize().pointerInput(gamepad) {
+      awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (gamepad.grid != null) gamepad.cancelGrid()
       }
-      if (!compactBar) Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-          .padding(start = 16.dp, end = 16.dp, top = if (shortLandscape) 0.dp else 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        FilterChip(modifier = Modifier.focusRequester(toolbarFocus.getValue(LibraryAction.FILTER)),
-          selected = activeFilter == LibraryFilter.ALL, onClick = { selectFilter(LibraryFilter.ALL) },
-          label = { Text(stringResource(R.string.ui_library_filter_all)) })
-        FilterChip(selected = recentOnly, onClick = { selectFilter(LibraryFilter.RECENT) },
-          label = { Text(stringResource(R.string.ui_library_filter_recent)) })
-        FilterChip(selected = favoritesOnly, onClick = { selectFilter(LibraryFilter.FAVORITES) },
-          label = { Text(stringResource(R.string.library_favorites)) })
-        FilterChip(selected = collection != null, onClick = { showCollections = true }, label = {
-          Text(collection?.name ?: stringResource(R.string.library_collections), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 180.dp))
-        })
-        FilterChip(selected = activeFilter == LibraryFilter.NETWORK, onClick = { selectFilter(LibraryFilter.NETWORK) },
-          label = { Text(stringResource(R.string.library_filter_network)) })
+    }) {
+      Column(Modifier.fillMaxWidth().onFocusChanged { gamepad.toolbarFocused = it.hasFocus }.focusGroup()) {
+        if (compactBar) {
+          CompactToolbar()
+        } else if (shortLandscape) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LibraryHeader(Modifier.weight(.33f))
+            LibraryToolbar(Modifier.weight(.67f))
+          }
+        } else {
+          LibraryHeader(Modifier.fillMaxWidth())
+          LibraryToolbar(Modifier.fillMaxWidth())
+        }
+        if (!compactBar) Row(
+          Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = if (shortLandscape) 0.dp else 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FilterChip(modifier = Modifier.focusRequester(toolbarFocus.getValue(LibraryAction.FILTER)),
+            selected = activeFilter == LibraryFilter.ALL, onClick = { selectFilter(LibraryFilter.ALL) },
+            label = { Text(stringResource(R.string.ui_library_filter_all)) })
+          FilterChip(selected = recentOnly, onClick = { selectFilter(LibraryFilter.RECENT) },
+            label = { Text(stringResource(R.string.ui_library_filter_recent)) })
+          FilterChip(selected = favoritesOnly, onClick = { selectFilter(LibraryFilter.FAVORITES) },
+            label = { Text(stringResource(R.string.library_favorites)) })
+          FilterChip(selected = collection != null, onClick = { showCollections = true }, label = {
+            Text(collection?.name ?: stringResource(R.string.library_collections), maxLines = 1, overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.widthIn(max = 180.dp))
+          })
+          FilterChip(selected = activeFilter == LibraryFilter.NETWORK, onClick = { selectFilter(LibraryFilter.NETWORK) },
+            label = { Text(stringResource(R.string.library_filter_network)) })
+        }
       }
       val scan = state
       // Never change a populated grid's constraints when scanning starts or finishes.
@@ -731,6 +740,7 @@ fun LibraryScreen(
             gamepad, controlsAvailable, returnPosition?.takeIf { it.game == returningGame },
             restoreReady = !state.loading && (returnPosition == null || returnPosition.query == query),
             onRestored = ::clearReturn,
+            toToolbar = { toolbarFocus.getValue(LibraryAction.FILTER).requestFocus() },
             onDrumIndex = { drumIndex.intValue = it },
           ) }
           state.loading -> Unit
@@ -832,7 +842,7 @@ private fun DashboardInstallDialog(j: DashboardInstall, onStart: () -> Unit, onD
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GameList(
+internal fun GameList(
   games: List<Game>,
   favorites: Set<String>,
   info: Map<Uri, DiscInfo>,
@@ -857,6 +867,7 @@ private fun GameList(
   returnPosition: LibraryPosition?,
   restoreReady: Boolean,
   onRestored: () -> Unit,
+  toToolbar: () -> Unit,
   onDrumIndex: (Int) -> Unit,
 ) {
   var launchFor by remember { mutableStateOf<Game?>(null) }
@@ -871,7 +882,7 @@ private fun GameList(
   }
   val carousel = libraryView == LibraryView.BOXES || libraryView == LibraryView.PERSPECTIVE
   val navigationEnabled = controlsAvailable && launchFor == null && unavailableGame == null && transition?.active == null
-  DisposableEffect(gamepad, navigationEnabled, carousel, recentOnly) {
+  DisposableEffect(gamepad, navigationEnabled, libraryView, recentOnly) {
     gamepad.enabled = navigationEnabled
     gamepad.horizontal = carousel
     onDispose {
@@ -904,34 +915,13 @@ private fun GameList(
       }
       val ordered = remember(games, compact?.columns, compact?.rows) { compact?.arrange(games) ?: games }
       val focusScale = if (showcase) 1.025f else if (covers) 1.045f else 1f
-      val gridFocus = rememberLibraryGridFocus(gamepad, gridState, ordered, navigationEnabled, recentOnly, focusScale,
-        games, ::launchGame)
-      val input = LocalInputModeManager.current
-      // Preserve the actual game across a window reflow, even when its visual index changes.
-      val viewport = maxWidth to maxHeight
-      var previous by remember(libraryView, query) { mutableStateOf(viewport to compact) }
-      LaunchedEffect(viewport, compact, query) {
-        val changed = previous != (viewport to compact)
-        previous = viewport to compact
-        if (!changed || returningGame != null || !navigationEnabled || !highlightFocus) return@LaunchedEffect
-        val uri = gridFocus.selection ?: gridFocus.lastSelected ?: return@LaunchedEffect
-        val index = ordered.indexOfFirst { it.uri == uri }
-        if (index >= 0) {
-          withFrameNanos { }
-          if (!gridState.isCardFullyVisible(index, focusScale)) gridState.scrollToItem(index)
-          gridFocus.focus(uri)
+      val layout = Triple(maxWidth to maxHeight, compact, libraryView to coverSize)
+      val gridFocus = rememberLibraryGridFocus(gamepad, gridState, ordered, navigationEnabled, recentOnly,
+        focusScale, games, layout, query, returningGame, returnPosition, restoreReady, onRestored, toToolbar,
+      ) { target, details ->
+        if (navigationEnabled) {
+          if (details) onOpenGame(target, info[target.uri]) else launchGame(target)
         }
-      }
-      LaunchedEffect(restoreReady, controlsAvailable, returningGame, ordered) {
-        if (!restoreReady || !controlsAvailable || returningGame == null) return@LaunchedEffect
-        val index = ordered.indexOfFirst { it.uri.toString() == returningGame }
-        if (index < 0) return@LaunchedEffect
-        val anchor = ordered.indexOfFirst { it.uri.toString() == returnPosition?.anchor }
-        if (anchor >= 0) gridState.scrollToItem(anchor, checkNotNull(returnPosition).offset)
-        if (!gridState.isCardFullyVisible(index, focusScale)) gridState.scrollToItem(index)
-        if (returnPosition?.keyboard == true && gamepad.connected) input.requestInputMode(InputMode.Keyboard)
-        if (input.inputMode == InputMode.Keyboard) gridFocus.focus(ordered[index].uri)
-        onRestored()
       }
       val revealCard = remember(focusScale) { LibraryCardBringIntoView(focusScale) }
       val focusScroll = if (highlightFocus) revealCard else LocalBringIntoViewSpec.current
@@ -1047,11 +1037,10 @@ private fun LibraryGrid(
         val disc = info[game.uri]
         val selected = gridFocus.selection == game.uri
         val highlighted = selected && highlightFocus
-        val revealCard = remember { BringIntoViewRequester() }
         LaunchedEffect(highlighted, index, focusScale) {
-          if (highlighted && gridFocus.rowMove == null) {
-            withFrameNanos { }
-            if (!gridState.isCardFullyVisible(index, focusScale)) revealCard.bringIntoView()
+          if (highlighted && gridFocus.pending == null && gridFocus.current == game.uri &&
+            gridFocus.pressed == null && !gridState.isCardFullyVisible(index, focusScale)) {
+            gridFocus.start(GridOwner.REVEAL, game.uri, gridFocus.preferred)
           }
         }
         val returnFocus = remember { FocusRequester() }
@@ -1065,21 +1054,9 @@ private fun LibraryGrid(
               .then(cardWidth)
               .focusRequester(returnFocus)
               .fillMaxWidth()
-              .bringIntoViewRequester(revealCard)
-              .onFocusChanged {
-                if (it.isFocused) {
-                  gridFocus.current = game.uri
-                  gridFocus.lastSelected = game.uri
-                }
-                else if (gridFocus.current == game.uri) gridFocus.current = null
-              }
+              .onFocusChanged { gridFocus.changed(game.uri, it.isFocused) }
               .then(if (covers) Modifier.semantics { contentDescription = game.title } else Modifier)
-              // A controller's Y or Select (sent as Menu) opens the game details.
-              .onKeyEvent { e ->
-                if (e.key != Key.ButtonY && e.key != Key.Menu) return@onKeyEvent false
-                if (e.type == KeyEventType.KeyUp) onOpenGame(game, disc)
-                true
-              }
+              // Controller actions are paired at InputCapture, including while this cell leaves composition.
               .combinedClickable(
                 interactionSource = interaction,
                 indication = if (covers) null else LocalIndication.current,
@@ -1087,7 +1064,7 @@ private fun LibraryGrid(
                 onClick = { gridFocus.lastSelected = game.uri; launchGame(game) },
                 onLongClick = { onOpenGame(game, disc) },
               )
-              .then(if (covers) Modifier.libraryCardFeedback(highlightFocus, selected, focusScale, pressed) else Modifier)
+              .then(if (covers) Modifier.libraryCardFeedback(highlightFocus, selected, focusScale, pressed || gridFocus.pressed == game.uri) else Modifier)
               .clip(shape),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {

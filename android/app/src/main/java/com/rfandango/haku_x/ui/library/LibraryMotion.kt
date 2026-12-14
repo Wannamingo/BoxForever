@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,46 +43,55 @@ internal fun Modifier.libraryOutline(
   val columns by remember(grid) { derivedStateOf { grid.layoutInfo.maxSpan.coerceAtLeast(1) } }
   val row = index / columns
   val col = index % columns
-  val previous = remember(columns) { intArrayOf(row, col) }
-  val nearby = abs(previous[0] - row) <= 1 && abs(previous[1] - col) <= 1
-  SideEffect { previous[0] = row; previous[1] = col }
-  val x by animateFloatAsState(col.toFloat(), if (nearby && listFill == null) tween(112) else snap(), label = "Focus column")
-  val slide = nearby && (listFill == null || previous[1] == col)
-  val y by animateFloatAsState(row.toFloat(),
-    if (slide) tween(if (listFill == null) 150 else 90, easing = FastOutSlowInEasing) else snap(), label = "Focus row")
-  return drawWithContent {
-    if (listFill == null) drawContent()
-    val view = grid.layoutInfo
-    val first = view.visibleItemsInfo.firstOrNull()
-    if (first == null || columns != view.maxSpan || focus.jumpTo != null) {
-      if (listFill != null) drawContent()
-      return@drawWithContent
+  return key(columns, focus.layoutVersion) {
+    val previous = remember(columns) { intArrayOf(row, col) }
+    val nearby = abs(previous[0] - row) <= 1 && abs(previous[1] - col) <= 1
+    SideEffect { previous[0] = row; previous[1] = col }
+    val x by animateFloatAsState(col.toFloat(), if (nearby && listFill == null) tween(112) else snap(), label = "Focus column")
+    val slide = nearby && (listFill == null || previous[1] == col)
+    val y by animateFloatAsState(row.toFloat(),
+      if (slide) tween(if (listFill == null) 150 else 90, easing = FastOutSlowInEasing) else snap(), label = "Focus row")
+    drawWithContent {
+      if (listFill == null) drawContent()
+      val view = grid.layoutInfo
+      val first = view.visibleItemsInfo.firstOrNull()
+      if (first == null || columns != view.maxSpan || focus.jumping ||
+        games.getOrNull(first.index)?.uri?.toString() != first.key) {
+        if (listFill != null) drawContent()
+        return@drawWithContent
+      }
+      val rowHeight = first.size.height
+      val pitch = rowHeight + view.mainAxisItemSpacing
+      val cy = first.offset.y - view.viewportStartOffset + (y - first.index / columns) * pitch + rowHeight / 2f
+      val horizontal = (size.width - 32.dp.toPx() + 8.dp.toPx()) / columns
+      val fromStart = 12.dp.toPx() + (x + .5f) * horizontal
+      val cx = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) fromStart else size.width - fromStart
+      if (listFill != null) {
+        val left = cx - first.size.width / 2f
+        val bounds = Offset(left, cy - rowHeight / 2f)
+        val extent = Size(first.size.width.toFloat(), rowHeight.toFloat())
+        val radius = CornerRadius(7.dp.toPx())
+        clipRect {
+          drawRoundRect(listFill, bounds, extent, radius)
+          drawRoundRect(color, bounds, extent, radius, style = Stroke(1.5.dp.toPx()))
+          drawRoundRect(color, Offset(left + 4.dp.toPx(), cy - rowHeight * .24f),
+            Size(2.5.dp.toPx(), rowHeight * .48f), CornerRadius(2.dp.toPx()))
+        }
+        gridTrace { "list=$bounds/$extent viewport=$size" }
+        drawContent()
+        return@drawWithContent
+      }
+      val art = focus.artwork[uri]?.bitmap
+      val aspect = if (art != null) art.width.toFloat() / art.height else 2f / 3f
+      val w = minOf(first.size.width.toFloat(), maxWidth.toPx(), rowHeight * aspect) * scale
+      val h = w / aspect
+      val stroke = if (showcase) 2.dp.toPx() else 2.3.dp.toPx()
+      val bounds = Offset(cx - w / 2 - stroke / 2, cy - h / 2 - stroke / 2)
+      clipRect {
+        drawRoundRect(color, bounds, Size(w + stroke, h + stroke), CornerRadius(4.dp.toPx()), style = Stroke(stroke))
+      }
+      gridTrace { "cover=$bounds/${w}x$h viewport=$size" }
     }
-    val rowHeight = first.size.height
-    val pitch = rowHeight + view.mainAxisItemSpacing
-    val cy = first.offset.y - view.viewportStartOffset + (y - first.index / columns) * pitch + rowHeight / 2f
-    val horizontal = (size.width - 32.dp.toPx() + 8.dp.toPx()) / columns
-    val fromStart = 12.dp.toPx() + (x + .5f) * horizontal
-    val cx = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) fromStart else size.width - fromStart
-    if (listFill != null) {
-      val left = cx - first.size.width / 2f
-      val bounds = Offset(left, cy - rowHeight / 2f)
-      val extent = Size(first.size.width.toFloat(), rowHeight.toFloat())
-      val radius = CornerRadius(7.dp.toPx())
-      drawRoundRect(listFill, bounds, extent, radius)
-      drawRoundRect(color, bounds, extent, radius, style = Stroke(1.5.dp.toPx()))
-      drawRoundRect(color, Offset(left + 4.dp.toPx(), cy - rowHeight * .24f),
-        Size(2.5.dp.toPx(), rowHeight * .48f), CornerRadius(2.dp.toPx()))
-      drawContent()
-      return@drawWithContent
-    }
-    val art = focus.artwork[uri]?.bitmap
-    val aspect = if (art != null) art.width.toFloat() / art.height else 2f / 3f
-    val w = minOf(first.size.width.toFloat(), maxWidth.toPx(), rowHeight * aspect) * scale
-    val h = w / aspect
-    val stroke = if (showcase) 2.dp.toPx() else 2.3.dp.toPx()
-    drawRoundRect(color, Offset(cx - w / 2 - stroke / 2, cy - h / 2 - stroke / 2),
-      Size(w + stroke, h + stroke), CornerRadius(4.dp.toPx()), style = Stroke(stroke))
   }
 }
 
