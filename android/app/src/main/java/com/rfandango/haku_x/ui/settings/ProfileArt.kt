@@ -1,14 +1,8 @@
 package com.rfandango.haku_x.ui.settings
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -20,7 +14,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.GraphicsProfile
@@ -34,31 +28,29 @@ internal fun ProfileArt(profile: GraphicsProfile, modifier: Modifier) {
     GraphicsProfile.QUALITY -> R.drawable.bf_nucleus_quality
     GraphicsProfile.ECONOMY -> return // Separate text action.
   }
-  val shadow = Color(0xff000307)
-  BoxWithConstraints(modifier.background(shadow), contentAlignment = Alignment.CenterEnd) {
-    // Limit vertical cropping in the wide, stacked layout used on small screens.
-    val artWidth = minOf(maxWidth, maxHeight * (16f / 9f))
-    val fadeEdge = artWidth < maxWidth
-    Image(
-      painter = painterResource(artwork),
-      contentDescription = null,
-      alignment = BiasAlignment(0.42f, 0f),
-      contentScale = ContentScale.Crop,
-      modifier = Modifier.fillMaxHeight().width(artWidth).drawWithCache {
-        val shade = Brush.verticalGradient(
-          0.39f to Color.Transparent, 1f to shadow.copy(alpha = 0.62f)
-        )
-        val edge = if (fadeEdge) Brush.horizontalGradient(
-          0f to shadow, 0.26f to Color.Transparent
-        ) else null
-        onDrawWithContent {
-          drawContent()
-          if (edge != null) drawRect(edge)
-          drawRect(shade)
-        }
-      }
+  val painter = painterResource(artwork)
+  // The profile row queries intrinsic heights. Only draw at the tile's final size.
+  Spacer(modifier.drawWithCache {
+    val shadow = Color(0xff000307)
+    val width = size.height * (16f / 9f)
+    val artSize = Size(width, size.height)
+    val gap = size.width - width
+    val left = if (gap > 0) gap else gap * 0.71f
+    val shade = Brush.verticalGradient(
+      0.39f to Color.Transparent, 1f to shadow.copy(alpha = 0.62f)
     )
-  }
+    val edge = if (gap > 0) Brush.horizontalGradient(
+      listOf(shadow, Color.Transparent), startX = left, endX = left + width * 0.26f
+    ) else null
+    onDrawBehind {
+      drawRect(shadow)
+      translate(left = left) {
+        with(painter) { draw(artSize) }
+      }
+      if (edge != null) drawRect(edge)
+      drawRect(shade)
+    }
+  })
 }
 
 @Composable
