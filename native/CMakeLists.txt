@@ -146,6 +146,7 @@ if(HAKUX_ONLINE_M0)
     "${NC_REPO}/tools/native/tests/online_m0_smoke.c")
   target_include_directories(online_m0_smoke PRIVATE "${NC_REPO}")
   target_compile_definitions(online_m0_smoke PRIVATE NC_ONLINE_M0)
+  target_link_options(online_m0_smoke PRIVATE "LINKER:--wrap=sendto")
   target_link_libraries(online_m0_smoke PRIVATE datachannel-static juice-static)
 endif()
 

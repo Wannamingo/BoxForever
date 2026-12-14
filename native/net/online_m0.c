@@ -139,6 +139,39 @@ static void gathering(int peer, rtcGatheringState state, void *opaque)
     }
 }
 
+static void peer_state(int peer, rtcState state, void *opaque)
+{
+    static const char *const names[] = {
+        [RTC_NEW] = "new", [RTC_CONNECTING] = "connecting", [RTC_CONNECTED] = "connected",
+        [RTC_DISCONNECTED] = "disconnected", [RTC_FAILED] = "failed", [RTC_CLOSED] = "closed",
+    };
+    if ((unsigned)state < sizeof(names) / sizeof(*names) && names[state]) {
+        nc_log(M0_LOG, "transport gen=%u peer=%s", (unsigned)(uintptr_t)opaque, names[state]);
+    }
+}
+
+static void ice_state(int peer, rtcIceState state, void *opaque)
+{
+    static const char *const names[] = {
+        [RTC_ICE_NEW] = "new", [RTC_ICE_CHECKING] = "checking", [RTC_ICE_CONNECTED] = "connected",
+        [RTC_ICE_COMPLETED] = "completed", [RTC_ICE_DISCONNECTED] = "disconnected",
+        [RTC_ICE_FAILED] = "failed", [RTC_ICE_CLOSED] = "closed",
+    };
+    if ((unsigned)state < sizeof(names) / sizeof(*names) && names[state]) {
+        nc_log(M0_LOG, "transport gen=%u ice=%s", (unsigned)(uintptr_t)opaque, names[state]);
+    }
+}
+
+static void channel_open(int channel, void *opaque)
+{
+    nc_log(M0_LOG, "transport gen=%u channel=open", (unsigned)(uintptr_t)opaque);
+}
+
+static void channel_closed(int channel, void *opaque)
+{
+    nc_log(M0_LOG, "transport gen=%u channel=closed", (unsigned)(uintptr_t)opaque);
+}
+
 static void message(int channel, const char *data, int size, void *opaque)
 {
     if (size <= 0 || size > M0_PAYLOAD) {
@@ -184,6 +217,8 @@ static bool create_channel(void)
         return false;
     }
     rtcSetUserPointer(m0.peer, (void *)(uintptr_t)m0.generation);
+    rtcSetStateChangeCallback(m0.peer, peer_state);
+    rtcSetIceStateChangeCallback(m0.peer, ice_state);
     if (rtcSetGatheringStateChangeCallback(m0.peer, gathering) < 0) {
         return false;
     }
@@ -198,6 +233,8 @@ static bool create_channel(void)
         return false;
     }
     rtcSetUserPointer(m0.channel, (void *)(uintptr_t)m0.generation);
+    rtcSetOpenCallback(m0.channel, channel_open);
+    rtcSetClosedCallback(m0.channel, channel_closed);
     return rtcSetMessageCallback(m0.channel, message) >= 0 &&
            (!m0.offer || rtcSetLocalDescription(m0.peer, "offer") >= 0);
 }

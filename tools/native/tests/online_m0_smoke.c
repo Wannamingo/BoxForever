@@ -4,9 +4,12 @@
 #include "native/net/net.h"
 
 #include <juice/juice.h>
+#include <arpa/inet.h>
 #include <poll.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -16,6 +19,43 @@ static uint8_t mac[6] = { 2, 0, 0, 0, 0, 0 };
 static uint8_t received;
 static uint8_t expected_peer;
 static unsigned verified_frames, foreign_frames;
+static uint16_t turn_only_port;
+static atomic_uint blocked_datagrams;
+
+ssize_t __real_sendto(int fd, const void *data, size_t size, int flags,
+                      const struct sockaddr *address, socklen_t address_size);
+
+static bool loopback_turn(const struct sockaddr *address, socklen_t size)
+{
+    if (!address || size < sizeof(address->sa_family)) {
+        return false;
+    }
+    if (address->sa_family == AF_INET && size >= sizeof(struct sockaddr_in)) {
+        const struct sockaddr_in *v4 = (const struct sockaddr_in *)address;
+        return v4->sin_addr.s_addr == htonl(INADDR_LOOPBACK) && v4->sin_port == turn_only_port;
+    }
+    if (address->sa_family == AF_INET6 && size >= sizeof(struct sockaddr_in6)) {
+        const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)address;
+        const uint8_t loopback[4] = { 127, 0, 0, 1 };
+        return v6->sin6_port == turn_only_port && IN6_IS_ADDR_V4MAPPED(&v6->sin6_addr) &&
+               !memcmp(v6->sin6_addr.s6_addr + 12, loopback, sizeof(loopback));
+    }
+    return false;
+}
+
+/* Dropping outbound peer UDP models a path that silently drops ICE checks.
+ * Leave libjuice's zero-byte local wakeups alone. The relay runs separately. */
+ssize_t __wrap_sendto(int fd, const void *data, size_t size, int flags,
+                      const struct sockaddr *address, socklen_t address_size)
+{
+    if (turn_only_port && size && !loopback_turn(address, address_size)) {
+        if (atomic_fetch_add_explicit(&blocked_datagrams, 1, memory_order_relaxed) == 0) {
+            fputs("test network: blocked non-TURN UDP\n", stderr);
+        }
+        return (ssize_t)size;
+    }
+    return __real_sendto(fd, data, size, flags, address, address_size);
+}
 
 const NcNetConfig *nc_net_config(void)
 {
@@ -44,16 +84,23 @@ void nc_net_deliver(const uint8_t *frame, size_t length)
         return;
     }
     verified_frames++;
+    const uint8_t before = received;
     received |= (length == 60 ? 1 : length == NC_NET_FRAME_MAX ? 2 : 0);
+    if (before != received && received == 3) {
+        printf("peer %u received both Ethernet frame sizes\n", expected_peer);
+        fflush(stdout);
+    }
 }
 
 void nc_log(const char *tag, const char *format, ...)
 {
     va_list args;
     va_start(args, format);
+    flockfile(stderr);
     fprintf(stderr, "%s: ", tag);
     vfprintf(stderr, format, args);
     fputc('\n', stderr);
+    funlockfile(stderr);
     va_end(args);
 }
 
@@ -145,6 +192,16 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--loopback-relay")) {
         return local_relay();
     }
+    const char *restriction = getenv("BF_SMOKE_TURN_ONLY_PORT");
+    if (restriction) {
+        char *end;
+        const unsigned long port = strtoul(restriction, &end, 10);
+        if (*end || !port || port > UINT16_MAX) {
+            fputs("Invalid test TURN port\n", stderr);
+            return 2;
+        }
+        turn_only_port = htons((uint16_t)port);
+    }
     const bool recovery = argc == 5 && !strcmp(argv[4], "recovery");
     const bool isolation = argc == 4 || recovery;
     if ((argc != 3 && !isolation) || strlen(argv[1]) >= sizeof(config.online_m0_dir) ||
@@ -167,6 +224,10 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < 240; i++) {
         pump();
         if (received == 3 && ++complete >= 16) {
+            if (turn_only_port) {
+                printf("test network: %u non-TURN UDP datagrams blocked\n",
+                       atomic_load_explicit(&blocked_datagrams, memory_order_relaxed));
+            }
             puts("PASS: verified 60-byte and 1536-byte guest frames");
             return 0;
         }
