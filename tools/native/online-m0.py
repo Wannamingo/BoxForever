@@ -125,6 +125,62 @@ def recover(args, *, transform=lambda sdp: sdp):
     exchange(args, retry=True, transform=transform)
 
 
+def control_room(args):
+    from online_m0_room import MEMBERS, Room, contact, exchange as room_exchange, serve
+
+    directory = f"{ROOT}/{args.session}"
+    peers = (args.device_a, args.device_b)
+
+    def confirm_session():
+        for serial in peers:
+            selected = shell(args.adb, serial, f"cat {ROOT}/active").stdout.strip()
+            if selected != args.session.encode("ascii"):
+                raise ValueError(f"{serial}: the original QA session is no longer active")
+
+    def mark(event):
+        print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), event, flush=True)
+
+    if args.cut_when.exists():
+        raise ValueError("The cut marker must be absent when the controller starts")
+    confirm_session()
+    room = Room()
+    devices = dict(zip(MEMBERS, peers))
+    with serve((room,)) as port:
+        room_exchange(port, room,
+                      lambda role: read_sdp(args, devices[role], f"{directory}/local.sdp"),
+                      lambda role, sdp: put(args.adb, devices[role], f"{directory}/remote.sdp", sdp))
+        mark("Room established. Create the cut marker when the match is in progress.")
+        deadline = time.monotonic() + args.wait
+        while not args.cut_when.exists():
+            if time.monotonic() >= deadline:
+                raise TimeoutError("No control cut was requested")
+            for role in MEMBERS:
+                contact(port, room.tokens[role])
+            time.sleep(0.5)
+        confirm_session()
+
+    mark("Control listener closed. The game transport remains running.")
+    start = time.monotonic()
+    try:
+        contact(port, room.tokens[MEMBERS[0]])
+    except ConnectionRefusedError:
+        pass  # Both participants connect to this listener.
+    else:
+        raise RuntimeError("The control listener still accepted a connection")
+    time.sleep(max(0, args.seconds - (time.monotonic() - start)))
+    with serve((room,), port) as resumed:
+        outage = time.monotonic() - start
+        for role in MEMBERS:
+            result = contact(resumed, room.tokens[role])
+            if result["self"] != role:
+                raise RuntimeError("A returning participant changed identity")
+        members = contact(resumed, room.tokens["offer"])["members"]
+        if len(members) != len(MEMBERS) or {member["id"] for member in members if member["online"]} != set(MEMBERS):
+            raise RuntimeError("Room membership did not recover")
+        confirm_session()
+        mark(f"Control listener resumed after {outage:.3f}s. Original participants active once each, no SDP re-exchanged.")
+
+
 def disarm(args):
     directory = f"{ROOT}/{args.session}"
     for serial in (args.device_a, args.device_b):
@@ -155,6 +211,12 @@ def main():
     reconnect.add_argument("--timeout", type=int, default=45)
     reconnect.add_argument("--wait", type=int, default=600)
     reconnect.add_argument("--settle", type=int, default=12, choices=range(3, 21), metavar="3..20")
+    control = commands.add_parser("control")
+    control.add_argument("session")
+    control.add_argument("--timeout", type=int, default=45)
+    control.add_argument("--wait", type=int, default=600)
+    control.add_argument("--seconds", type=int, default=5, choices=range(3, 31), metavar="3..30")
+    control.add_argument("--cut-when", type=Path, required=True)
     commands.add_parser("disarm").add_argument("session")
     args = parser.parse_args()
     if args.device_a == args.device_b:
@@ -162,11 +224,12 @@ def main():
     if args.command != "stage" and not re.fullmatch(r"[0-9a-f]{32}", args.session):
         parser.error("Invalid session identifier")
     try:
-        {"stage": stage, "exchange": exchange, "recover": recover, "disarm": disarm}[args.command](args)
+        {"stage": stage, "exchange": exchange, "recover": recover, "control": control_room,
+         "disarm": disarm}[args.command](args)
     except subprocess.CalledProcessError:
         print("ADB command failed; check both device connections and the QA package.", file=sys.stderr)
         return 1
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         print(error, file=sys.stderr)
         return 1
     return 0

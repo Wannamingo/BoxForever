@@ -26,3 +26,15 @@ python tools/native/online-m0.py DEVICE_A DEVICE_B exchange SESSION_ID
 6. After leaving the games, run `python tools/native/online-m0.py DEVICE_A DEVICE_B disarm SESSION_ID` to remove that session's selector, ICE configuration and SDP. Start subsequent matches in the same game session or stage a fresh directory after a cold launch.
 
 The transport supports one authorized SDP counterpart. Game data uses unordered delivery with zero retransmissions. Measurements on one Wi-Fi are a transport smoke check. For M0 acceptance, repeat from distinct networks, including forced TURN and automatic fallback, and record the results against the product test matrix.
+
+## Independent control path and room isolation
+
+Use the `control` action in place of `exchange` after both devices start the same staged session. Give it a new marker path, then create the marker once both devices are playing. The controller closes and reopens its loopback listener for five seconds by default. It checks that both original members return once each and keeps the original SDP. Record the match before, during and after the interruption, including the native PIDs, counters and final scores. A short control interruption leaves the ICE/DTLS game channel active.
+
+```text
+python tools/native/online-m0.py DEVICE_A DEVICE_B control SESSION_ID --cut-when PATH_TO_NEW_MARKER
+```
+
+The host-side fixture grants two preassigned participants access to their own room and keeps membership in memory while its listener is closed. ADB carries the selected SDP to the two QA app processes. This fixture is local to the test PC and can be used without rebuilding r3. If the planned fault is in the game transport, use `recover` instead.
+
+Run the host tests from `tools/native` with `python -B -m unittest -v test_online_m0_room`. To verify both the signaling and game data boundaries, build the existing `online_m0_smoke` CMake target and run `python tools/native/online_m0_room_smoke.py DEVICE PATH_TO_BINARY`. It starts four temporary native processes on one Android device, exchanges SDP in two rooms, and verifies that the two pairs keep receiving frames only from their assigned partner during the independent control outage. This is a transport test and uses no Xbox title.

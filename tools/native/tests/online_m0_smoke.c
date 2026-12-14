@@ -8,11 +8,14 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static NcNetConfig config;
 static uint8_t mac[6] = { 2, 0, 0, 0, 0, 0 };
 static uint8_t received;
+static uint8_t expected_peer;
+static unsigned verified_frames, foreign_frames;
 
 const NcNetConfig *nc_net_config(void)
 {
@@ -36,6 +39,11 @@ void nc_net_deliver(const uint8_t *frame, size_t length)
             return;
         }
     }
+    if (frame[11] != expected_peer) {
+        foreign_frames++;
+        return;
+    }
+    verified_frames++;
     received |= (length == 60 ? 1 : length == NC_NET_FRAME_MAX ? 2 : 0);
 }
 
@@ -59,6 +67,54 @@ static void transmit(size_t length)
         frame[i] = (uint8_t)(i ^ mac[5]);
     }
     nc_net_online_m0.input(frame, length);
+}
+
+static void pump(void)
+{
+    struct pollfd fd;
+    int timeout = 250;
+    const int count = nc_net_online_m0.fill(&fd, 1, &timeout);
+    poll(&fd, (nfds_t)count, timeout);
+    nc_net_online_m0.poll(&fd, count);
+    transmit(60);
+    transmit(NC_NET_FRAME_MAX);
+}
+
+static unsigned time_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (unsigned)(now.tv_sec * 1000ull + now.tv_nsec / 1000000);
+}
+
+static int isolation_run(void)
+{
+    const unsigned start = time_ms();
+    unsigned ready = 0, last = start;
+    while (time_ms() - start < 45000 && !foreign_frames) {
+        pump();
+        const unsigned now = time_ms();
+        if (received == 3 && !ready) {
+            ready = now;
+        }
+        if (now - last >= 1000) {
+            printf("sample elapsed_ms=%u peer=%u rx=%u foreign=%u\n",
+                   now - start, expected_peer, verified_frames, foreign_frames);
+            fflush(stdout);
+            last = now;
+        }
+        if (ready && now - ready >= 18000) {
+            break;
+        }
+        usleep(30000);
+    }
+    if (received != 3 || foreign_frames || !ready || time_ms() - ready < 18000) {
+        fprintf(stderr, "FAIL: missing frame sizes or foreign frames, mask=%u foreign=%u\n",
+                received, foreign_frames);
+        return 1;
+    }
+    printf("PASS: peer %u only, both Ethernet frame sizes, %u frames\n", expected_peer, verified_frames);
+    return 0;
 }
 
 static int local_relay(void)
@@ -89,25 +145,26 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--loopback-relay")) {
         return local_relay();
     }
-    if (argc != 3 || strlen(argv[1]) >= sizeof(config.online_m0_dir) ||
-        (strcmp(argv[2], "1") && strcmp(argv[2], "2"))) {
-        fprintf(stderr, "usage: online_m0_smoke SESSION_DIRECTORY 1|2\n");
+    const bool isolation = argc == 4;
+    if ((argc != 3 && !isolation) || strlen(argv[1]) >= sizeof(config.online_m0_dir) ||
+        strlen(argv[2]) != 1 || argv[2][0] < '1' || argv[2][0] > (isolation ? '4' : '2') ||
+        (isolation && (strlen(argv[3]) != 1 || argv[3][0] < '1' || argv[3][0] > '4' ||
+                       argv[2][0] == argv[3][0]))) {
+        fprintf(stderr, "usage: online_m0_smoke SESSION_DIRECTORY 1|2 [EXPECTED_PEER for four-peer test]\n");
         return 2;
     }
     strcpy(config.online_m0_dir, argv[1]);
     mac[5] = (uint8_t)(argv[2][0] - '0');
+    expected_peer = isolation ? (uint8_t)(argv[3][0] - '0') : (uint8_t)(3 - mac[5]);
     if (!nc_net_online_m0.init()) {
         return 1;
     }
+    if (isolation) {
+        return isolation_run();
+    }
     unsigned complete = 0;
     for (unsigned i = 0; i < 240; i++) {
-        struct pollfd fd;
-        int timeout = 250;
-        const int count = nc_net_online_m0.fill(&fd, 1, &timeout);
-        poll(&fd, (nfds_t)count, timeout);
-        nc_net_online_m0.poll(&fd, count);
-        transmit(60);
-        transmit(NC_NET_FRAME_MAX);
+        pump();
         if (received == 3 && ++complete >= 16) {
             puts("PASS: verified 60-byte and 1536-byte guest frames");
             return 0;
