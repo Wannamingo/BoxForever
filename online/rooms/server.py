@@ -1,0 +1,305 @@
+"""Loopback HTTP entry point for the BoxForever private room service."""
+
+import argparse
+from collections import Counter
+import html
+from http import HTTPStatus
+from ipaddress import ip_address
+import json
+from pathlib import Path
+import re
+from socketserver import ThreadingMixIn
+import threading
+import time
+from urllib.parse import parse_qs, urlsplit
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+from .model import PROFILE, Rejected, Rooms, TOKEN, shape
+
+
+MAX_BODY = 65536
+ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/(heartbeat|leave|invite|transport/(?:prepare|restart|sdp))")
+HEADERS = [
+    ("Cache-Control", "no-store"),
+    ("Referrer-Policy", "no-referrer"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Robots-Tag", "noindex, nofollow"),
+    ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
+]
+INVITE_COPY = {
+    "en": ("{name} invited you to play {game}", "Invitation code", "Get BoxForever",
+           "If you already have BoxForever, open this link in the app or enter the code there.",
+           "This invitation is unavailable."),
+    "ru": ("{name} приглашает сыграть в {game}", "Код приглашения", "Скачать BoxForever",
+           "Если BoxForever уже установлен, откройте ссылку в приложении или введите там код.",
+           "Это приглашение недоступно."),
+    "es": ("{name} te invita a jugar a {game}", "Código de invitación", "Descargar BoxForever",
+           "Si ya tienes BoxForever, abre el enlace en la aplicación o introduce el código allí.",
+           "Esta invitación no está disponible."),
+    "pt": ("{name} convidou você para jogar {game}", "Código do convite", "Baixar BoxForever",
+           "Se você já tem o BoxForever, abra o link no aplicativo ou digite o código nele.",
+           "Este convite está indisponível."),
+}
+
+
+class RateLimits:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.window = None
+        self.counts = Counter()
+
+    def take(self, category, key, limit):
+        window = int(time.monotonic()) // 60
+        with self.lock:
+            if window != self.window:
+                self.window = window
+                self.counts.clear()
+            bucket = category, key
+            if self.counts[bucket] >= limit or (bucket not in self.counts and len(self.counts) >= 4096):
+                raise Rejected(429, "rate_limited")
+            self.counts[bucket] += 1
+
+
+def unique_fields(pairs):
+    item = {}
+    for key, value in pairs:
+        if key in item:
+            raise ValueError("Duplicate JSON key")
+        item[key] = value
+    return item
+
+
+def body(environ):
+    content_type = environ.get("CONTENT_TYPE", "").split(";", 1)[0].strip().lower()
+    if environ.get("HTTP_TRANSFER_ENCODING"):
+        raise Rejected(415, "expected_json")
+    length = environ.get("CONTENT_LENGTH", "")
+    if length and (not length.isascii() or not length.isdecimal() or len(length) > 8):
+        raise Rejected(400, "invalid_content_length")
+    size = int(length or 0)
+    if size > MAX_BODY:
+        raise Rejected(413, "body_too_large")
+    if not size:
+        return {}
+    if content_type != "application/json":
+        raise Rejected(415, "expected_json")
+    raw = environ["wsgi.input"].read(size)
+    try:
+        if len(raw) != size:
+            raise ValueError("Incomplete body")
+        parsed = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        raise Rejected(400, "invalid_json") from None
+    if not isinstance(parsed, dict):
+        raise Rejected(400, "invalid_request")
+    return parsed
+
+
+def auth(environ):
+    scheme, _, token = environ.get("HTTP_AUTHORIZATION", "").partition(" ")
+    return token if scheme.lower() == "bearer" else ""
+
+
+def query_generation(environ):
+    try:
+        args = parse_qs(environ.get("QUERY_STRING", ""), strict_parsing=True, max_num_fields=1)
+    except ValueError:
+        raise Rejected(400, "invalid_generation") from None
+    values = args.get("generation", [])
+    if len(values) != 1 or not re.fullmatch(r"[0-9]{1,16}", values[0]):
+        raise Rejected(400, "invalid_generation")
+    return int(values[0])
+
+
+class Service:
+    def __init__(self, rooms, install_url, *, trust_local_proxy=False):
+        self.rooms = rooms
+        self.install_url = install_url
+        self.trust_local_proxy = trust_local_proxy
+        self.limits = RateLimits()
+
+    def source(self, environ):
+        source = environ.get("REMOTE_ADDR", "")
+        if self.trust_local_proxy and source == "127.0.0.1":
+            forwarded = environ.get("HTTP_X_REAL_IP", "")
+            try:
+                return str(ip_address(forwarded))
+            except ValueError:
+                raise Rejected(400, "invalid_proxy_source") from None
+        return source
+
+    def invitation_page(self, environ, token):
+        preferred = environ.get("HTTP_ACCEPT_LANGUAGE", "en").split(",", 1)[0].split(";", 1)[0].strip()
+        language = preferred.split("-", 1)[0].lower()
+        title, code, install, note, unavailable = INVITE_COPY.get(language, INVITE_COPY["en"])
+        language = language if language in INVITE_COPY else "en"
+        self.limits.take("html", self.source(environ), 120)
+        try:
+            if not TOKEN.fullmatch(token):
+                raise Rejected(404, "invite_not_found")
+            invite = self.rooms.preview({"token": token})
+        except Rejected as error:
+            return error.status, "text/html; charset=utf-8", self.page(language, unavailable, "")
+        title = title.format(name=invite["ownerName"], game=invite["profile"]["title"])
+        details = (f"<p>{code}: <strong>{html.escape(invite['code'])}</strong></p><p>{note}</p>"
+                   f'<p><a href="{html.escape(self.install_url, quote=True)}" rel="noreferrer">{install}</a></p>')
+        return 200, "text/html; charset=utf-8", self.page(language, title, details)
+
+    @staticmethod
+    def page(language, title, details):
+        safe = html.escape(title)
+        return (f'<!doctype html><html lang="{language}"><meta charset="utf-8">'
+                f'<meta name="viewport" content="width=device-width, initial-scale=1">'
+                f'<title>{safe}</title><main><h1>{safe}</h1>{details}</main></html>').encode()
+
+    def dispatch(self, environ):
+        path = environ.get("PATH_INFO", "")
+        method = environ["REQUEST_METHOD"]
+        token = auth(environ)
+        if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
+            return self.invitation_page(environ, path.removeprefix("/online/invite/"))
+        if method == "GET" and path == "/v1/profiles":
+            return self.json(200, {"profiles": [PROFILE]})
+        if method == "GET" and path == "/v1/rooms/current":
+            return self.json(200, self.rooms.current(token))
+        if method == "POST" and path == "/v1/players":
+            self.limits.take("register", self.source(environ), 20)
+            return self.json(201, self.rooms.register(body(environ)))
+        if method == "POST" and path == "/v1/rooms":
+            return self.json(200, self.rooms.create(token, body(environ)))
+        if method == "POST" and path in {"/v1/invites/preview", "/v1/invites/join"}:
+            player_id = self.rooms.authenticate(token)
+            self.limits.take("invite_ip", self.source(environ), 60)
+            self.limits.take("invite_player", player_id, 12)
+            request = body(environ)
+            result = self.rooms.join(token, request) if path.endswith("/join") else self.rooms.preview(request)
+            return self.json(200, result)
+        match = ROOM_PATH.fullmatch(path)
+        if match:
+            return self.room_request(environ, token, *match.groups())
+        raise Rejected(404, "not_found")
+
+    def room_request(self, environ, token, room_id, action):
+        method = environ["REQUEST_METHOD"]
+        if action == "invite" and method in {"POST", "DELETE"}:
+            shape(body(environ), ())
+            return self.json(200, self.rooms.invite(token, room_id, replace=method == "POST"))
+        if action == "transport/sdp" and method == "GET":
+            return self.json(200, self.rooms.sdp(token, room_id, query_generation(environ)))
+        if method != "POST":
+            raise Rejected(405, "method_not_allowed")
+        request = body(environ)
+        if action == "heartbeat":
+            shape(request, ())
+            return self.json(200, self.rooms.heartbeat(token, room_id))
+        if action == "leave":
+            shape(request, ())
+            self.rooms.leave(token, room_id)
+            return 204, "application/json", b""
+        if action == "transport/prepare":
+            return self.json(200, self.rooms.prepare(token, room_id, request))
+        if action == "transport/restart":
+            return self.json(200, self.rooms.restart(token, room_id, request))
+        shape(request, ("generation", "sdp"))
+        if not isinstance(request["sdp"], str):
+            raise Rejected(400, "invalid_sdp")
+        return self.json(200, self.rooms.sdp(token, room_id, request["generation"], request["sdp"]))
+
+    @staticmethod
+    def json(status, data):
+        return status, "application/json; charset=utf-8", json.dumps(data, ensure_ascii=False).encode()
+
+    def __call__(self, environ, start_response):
+        try:
+            status, content_type, payload = self.dispatch(environ)
+        except Rejected as error:
+            status, content_type, payload = self.json(error.status, {"error": error.code})
+        headers = [*HEADERS, ("Content-Type", content_type), ("Content-Length", str(len(payload)))]
+        if status == 429:
+            headers.append(("Retry-After", "60"))
+        start_response(f"{status} {HTTPStatus(status).phrase}", headers)
+        return [b"" if environ["REQUEST_METHOD"] == "HEAD" else payload]
+
+
+class QuietHandler(WSGIRequestHandler):
+    def setup(self):
+        self.request.settimeout(10)
+        super().setup()
+
+    def log_message(self, _format, *_args):
+        # Access paths can hold an invite token. Don't log request lines, headers or bodies.
+        pass
+
+
+class LocalHTTPServer(ThreadingMixIn, WSGIServer):
+    pass
+
+
+def web_url(value, *, origin=False):
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+        secure = parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in {"127.0.0.1", "localhost"})
+        if (not secure or not parts.hostname or parts.username is not None or parts.password is not None or
+                parts.fragment or any(char.isspace() or ord(char) < 32 or char == "\\" for char in value) or
+                port == 0 or
+                (origin and (parts.path not in {"/", ""} or bool(parts.query)))):
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError("Expected an HTTPS URL or a local HTTP development URL") from None
+    return value.rstrip("/") if origin else value
+
+
+def turn_uri(uri):
+    match = re.fullmatch(r"turn:[A-Za-z0-9.-]+:([0-9]{1,5})\?transport=udp", uri)
+    if not match:
+        raise argparse.ArgumentTypeError("Expected turn:hostname:port?transport=udp without credentials")
+    if not 1 <= int(match[1]) <= 65535:
+        raise argparse.ArgumentTypeError("Invalid TURN port")
+    return uri
+
+
+def secret_file(path):
+    try:
+        secret = path.read_bytes().strip()
+    except OSError:
+        raise argparse.ArgumentTypeError("Cannot read the configured secret file") from None
+    if not re.fullmatch(rb"[!-~]{32,512}", secret):
+        raise argparse.ArgumentTypeError("Use a printable secret of at least 32 characters")
+    return secret
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--origin", required=True, type=lambda value: web_url(value, origin=True))
+    parser.add_argument("--install-url", required=True, type=web_url)
+    parser.add_argument("--invite-key-file", type=Path, required=True)
+    parser.add_argument("--turn-secret-file", type=Path, required=True)
+    parser.add_argument("--turn-url", type=turn_uri, required=True)
+    parser.add_argument("--trust-local-proxy", action="store_true",
+                        help="Use X-Real-IP overwritten by an exclusive local HTTPS reverse proxy")
+    args = parser.parse_args()
+    try:
+        invite_key = secret_file(args.invite_key_file)
+        turn_secret = secret_file(args.turn_secret_file)
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
+    if invite_key == turn_secret:
+        parser.error("The invite and TURN secrets must differ")
+    rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret)
+    try:
+        service = Service(rooms, args.install_url, trust_local_proxy=args.trust_local_proxy)
+        with make_server("127.0.0.1", args.port, service,
+                         server_class=LocalHTTPServer, handler_class=QuietHandler) as server:
+            print(f"BoxForever rooms available on 127.0.0.1:{server.server_port}", flush=True)
+            server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        rooms.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,273 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import base64
+import hmac
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+from threading import Barrier, Thread
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit
+from wsgiref.simple_server import make_server
+
+from .model import BUILD, LEASE_SECONDS, PROFILE, Rooms, TURN_SECONDS
+from .server import LocalHTTPServer, QuietHandler, Service
+
+
+GAME = {"profileId": PROFILE["id"], "profileRevision": PROFILE["revision"], "build": BUILD}
+OFFER = "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=setup:actpass\r\n"
+ANSWER = OFFER.replace("actpass", "active")
+TURN_SECRET = b"test-turn-secret-only-not-for-a-deployment"
+
+
+class RoomsTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.database = Path(self.directory.name) / "rooms.sqlite"
+        self.now = 1800000000
+        self.boot()
+        self.addCleanup(self.shutdown)
+
+    def boot(self):
+        self.rooms = Rooms(self.database, invite_key=b"test-invite-key-only-not-for-a-deployment",
+                           origin="https://qa.example", turn_url="turn:relay.example:3478?transport=udp",
+                           turn_secret=TURN_SECRET, clock=lambda: self.now)
+        self.service = Service(self.rooms, "https://qa.example/install")
+        self.server = make_server("127.0.0.1", 0, self.service,
+                                  server_class=LocalHTTPServer, handler_class=QuietHandler)
+        self.thread = Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        self.thread.start()
+
+    def shutdown(self):
+        self.server.shutdown()
+        self.thread.join()
+        self.server.server_close()
+        self.rooms.close()
+
+    def http(self, method, path, token=None, data=None, headers=None):
+        conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        headers = dict(headers or {})
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if isinstance(data, dict):
+            data = json.dumps(data).encode()
+            headers["Content-Type"] = "application/json"
+        try:
+            conn.request(method, path, data, headers)
+            response = conn.getresponse()
+            payload = response.read().decode()
+            if payload and response.getheader("Content-Type").startswith("application/json"):
+                payload = json.loads(payload)
+            return response.status, payload, dict(response.getheaders())
+        finally:
+            conn.close()
+
+    def call(self, method, path, token=None, data=None, status=200):
+        actual, response, _ = self.http(method, path, token, data)
+        self.assertEqual(status, actual, response)
+        return response
+
+    def player(self, name="Player"):
+        return self.call("POST", "/v1/players", data={"name": name}, status=201)
+
+    def create(self, player):
+        return self.call("POST", "/v1/rooms", player["token"], GAME)["room"]
+
+    def join(self, player, credential, status=200, game=GAME):
+        return self.call("POST", "/v1/invites/join", player["token"], {**game, **credential}, status=status)
+
+    def pair(self):
+        owner, guest = self.player("Host"), self.player("Guest")
+        room = self.create(owner)
+        joined = self.join(guest, {"code": room["invite"]["code"]})["room"]
+        return owner, guest, joined
+
+    def test_create_idempotent_and_preview_does_not_consume_invite(self):
+        automatic = self.call("POST", "/v1/players", status=201)
+        self.assertRegex(automatic["player"]["name"], r"^Player [0-9]{4}$")
+        owner = self.player("<script> & игрок")
+        barrier = Barrier(6)
+
+        def create(_):
+            barrier.wait(timeout=3)
+            return self.create(owner)
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(create, range(6)))
+        room = results[0]
+        self.assertTrue(all(result == room for result in results))
+        self.assertEqual(room["visibility"], "private")
+        self.assertEqual(room["profile"]["capacity"], 2)
+        self.assertRegex(room["invite"]["code"], r"^[A-Z0-9]{4}-[A-Z0-9]{4}$")
+        path = urlsplit(room["invite"]["url"]).path
+        status, preview, headers = self.http("GET", path, headers={"Accept-Language": "ru-RU"})
+        self.assertEqual(status, 200)
+        self.assertIn("Код приглашения", preview)
+        self.assertIn("&lt;script&gt; &amp; игрок", preview)
+        self.assertNotIn("<script>", preview)
+        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(self.http("HEAD", path)[1], "")
+        self.assertEqual(len(self.call("GET", "/v1/rooms/current", owner["token"])["room"]["members"]), 1)
+        guest = self.player()
+        token = path.rsplit("/", 1)[-1]
+        joined = self.join(guest, {"token": token})["room"]
+        self.assertNotIn("invite", joined)
+        self.assertEqual(len(joined["members"]), 2)
+        self.assertEqual(self.join(guest, {"token": token})["room"], joined)
+        self.assertEqual(self.call("GET", "/v1/rooms/current", status=401)["error"], "authentication_required")
+
+    def test_invite_admission_is_atomic_and_id_alone_is_insufficient(self):
+        owner, a, b = [self.player() for _ in range(3)]
+        room = self.create(owner)
+        barrier = Barrier(2)
+
+        def admission(player):
+            barrier.wait(timeout=3)
+            return self.http("POST", "/v1/invites/join", player["token"], {**GAME, "code": room["invite"]["code"]})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(admission, (a, b)))
+        self.assertEqual(sorted(status for status, _, _ in results), [200, 409])
+        self.assertEqual(next(body["error"] for status, body, _ in results if status == 409), "room_full")
+        self.assertEqual(self.join(self.player(), {"inviteId": room["id"]}, status=400)["error"], "invalid_request")
+
+    def test_build_and_existing_membership_are_enforced(self):
+        owner, outsider = self.player(), self.player()
+        room = self.create(owner)
+        credential = {"code": room["invite"]["code"].lower().replace("-", "")}
+        other_title = {**GAME, "build": {**BUILD, "titleId": "4D530001"}}
+        modified = {**GAME, "build": {**BUILD, "mods": ["60fps"]}}
+        updated = {**GAME, "build": {**BUILD, "titleUpdate": 4}}
+        self.assertEqual(self.join(outsider, credential, status=409, game=other_title)["error"], "incompatible_edition")
+        self.assertEqual(self.join(outsider, credential, status=409, game=modified)["error"], "incompatible_mods")
+        self.assertEqual(self.join(outsider, credential, status=409, game=updated)["error"], "incompatible_title_update")
+        self.create(outsider)
+        self.assertEqual(self.join(outsider, credential, status=409)["error"], "already_in_other_room")
+        self.assertEqual(len(self.create(owner)["members"]), 1)
+
+    def test_rotation_revocation_and_expiry_apply_to_link_and_code(self):
+        owner, guest = self.player(), self.player()
+        with patch("online.rooms.model.INVITE_SECONDS", 60):
+            room = self.create(owner)
+            old_path = urlsplit(room["invite"]["url"]).path
+            old_code = room["invite"]["code"]
+            self.now += 60
+            self.assertEqual(self.http("GET", old_path)[0], 410)
+            self.assertEqual(self.join(guest, {"code": old_code}, status=410)["error"], "invite_expired")
+            request = f"/v1/rooms/{room['id']}/invite"
+            rotated = self.call("POST", request, owner["token"], {})["room"]["invite"]
+            self.assertNotEqual(rotated["code"], old_code)
+            self.assertEqual(self.join(guest, {"code": old_code}, status=410)["error"], "invite_revoked")
+            self.call("DELETE", request, owner["token"])
+            self.assertIsNone(self.create(owner)["invite"])
+            self.assertEqual(self.http("GET", urlsplit(rotated["url"]).path)[0], 410)
+            self.assertEqual(self.join(guest, {"code": rotated["code"]}, status=410)["error"], "invite_revoked")
+
+    def test_expired_owner_hands_room_to_live_guest(self):
+        owner, guest, room = self.pair()
+        prefix = f"/v1/rooms/{room['id']}"
+        self.now += LEASE_SECONDS - 1
+        self.call("POST", f"{prefix}/heartbeat", guest["token"])
+        self.now += 1
+        restored = self.call("GET", "/v1/rooms/current", guest["token"])["room"]
+        self.assertEqual(restored["ownerId"], guest["player"]["id"])
+        self.assertIsNone(restored["invite"])
+        self.assertGreater(restored["generation"], room["generation"])
+        self.assertIsNone(self.call("GET", "/v1/rooms/current", owner["token"])["room"])
+        self.assertEqual(self.call("POST", f"{prefix}/heartbeat", owner["token"], status=403)["error"],
+                         "membership_inactive")
+
+    def test_transport_credentials_and_exact_sdp_exchange(self):
+        owner, guest, room = self.pair()
+        outsider = self.player()
+        other_room = self.create(outsider)
+        self.join(self.player(), {"code": other_room["invite"]["code"]})
+        prefix = f"/v1/rooms/{room['id']}/transport"
+        epoch = room["generation"]
+        for player, role in ((owner, "offer"), (guest, "answer")):
+            config = self.call("POST", f"{prefix}/prepare", player["token"], {**GAME, "generation": epoch})
+            self.assertEqual((config["backend"], config["icePolicy"], config["role"]), ("libdatachannel", "auto", role))
+            stun, credentials = config["iceServers"]
+            self.assertEqual(stun, {"urls": ["stun:relay.example:3478"]})
+            self.assertEqual(credentials["urls"], ["turn:relay.example:3478?transport=udp"])
+            self.assertEqual(int(credentials["username"].split(":", 1)[0]), self.now + TURN_SECONDS)
+            expected = base64.b64encode(hmac.digest(TURN_SECRET, credentials["username"].encode(), "sha1")).decode()
+            self.assertEqual(credentials["credential"], expected)
+        offer = {"generation": epoch, "sdp": OFFER}
+        answer = {"generation": epoch, "sdp": ANSWER}
+        read_peer = f"{prefix}/sdp?generation={epoch}"
+        self.assertEqual(self.call("POST", f"{prefix}/sdp", guest["token"], answer, 409)["error"], "waiting_for_offer")
+        self.call("POST", f"{prefix}/sdp", owner["token"], offer)
+        self.call("POST", f"{prefix}/sdp", owner["token"], offer)
+        self.assertEqual(self.call("POST", f"{prefix}/sdp", owner["token"], answer, 409)["error"],
+                         "description_already_set")
+        self.assertEqual(self.call("GET", read_peer, guest["token"])["sdp"], OFFER)
+        self.assertIsNone(self.call("GET", read_peer, owner["token"])["sdp"])
+        self.call("POST", f"{prefix}/sdp", guest["token"], answer)
+        self.assertEqual(self.call("GET", read_peer, owner["token"])["sdp"], ANSWER)
+        self.assertEqual(self.call("GET", read_peer, outsider["token"], status=403)["error"], "membership_inactive")
+        next_epoch = self.call("POST", f"{prefix}/restart", guest["token"], {"generation": epoch})["generation"]
+        self.assertGreater(next_epoch, epoch)
+        self.assertEqual(self.call("GET", read_peer, guest["token"], status=409)["error"], "stale_generation")
+        self.call("POST", f"{prefix}/prepare", owner["token"], {**GAME, "generation": next_epoch})
+        self.assertIsNone(self.call("GET", f"{prefix}/sdp?generation={next_epoch}", owner["token"])["sdp"])
+        self.call("POST", f"/v1/rooms/{room['id']}/leave", guest["token"], status=204)
+        self.assertEqual(self.call("POST", f"{prefix}/prepare", guest["token"], {**GAME, "generation": next_epoch}, 403)["error"],
+                         "membership_inactive")
+
+    def test_restart_preserves_invitation_and_membership_but_discards_signaling(self):
+        owner, guest, room = self.pair()
+        invite = self.create(owner)["invite"]
+        prefix = f"/v1/rooms/{room['id']}/transport"
+        self.call("POST", f"{prefix}/prepare", owner["token"], {**GAME, "generation": room["generation"]})
+        self.call("POST", f"{prefix}/sdp", owner["token"], {"generation": room["generation"], "sdp": OFFER})
+        self.shutdown()
+        self.boot()
+        restored = self.call("GET", "/v1/rooms/current", guest["token"])["room"]
+        self.assertEqual(restored["id"], room["id"])
+        self.assertEqual(len(restored["members"]), 2)
+        self.assertEqual(self.create(owner)["invite"], invite)
+        self.assertGreater(restored["generation"], room["generation"])
+        self.assertEqual(self.call("GET", f"{prefix}/sdp?generation={room['generation']}", guest["token"], status=409)["error"],
+                         "stale_generation")
+        self.call("POST", f"{prefix}/prepare", guest["token"], {**GAME, "generation": restored["generation"]})
+        self.assertIsNone(self.call("GET", f"{prefix}/sdp?generation={restored['generation']}", guest["token"])["sdp"])
+        with closing(sqlite3.connect(self.database)) as stored:
+            saved = " ".join(stored.iterdump())
+        self.assertNotIn(owner["token"], saved)
+        self.assertNotIn(invite["code"], saved)
+        self.assertNotIn(invite["url"].rsplit("/", 1)[-1], saved)
+        self.assertNotIn("UDP/DTLS/SCTP", saved)
+
+    def test_http_size_and_code_attempt_limits(self):
+        status, payload, _ = self.http("POST", "/v1/players", data=b"x" * 65537,
+                                       headers={"Content-Type": "application/json"})
+        self.assertEqual((status, payload["error"]), (413, "body_too_large"))
+        player = self.player()
+        with patch("online.rooms.server.time.monotonic", return_value=60):
+            for _ in range(12):
+                self.call("POST", "/v1/invites/preview", player["token"], {"code": "0000-0000"}, status=404)
+            status, payload, headers = self.http("POST", "/v1/invites/preview", player["token"], {"code": "0000-0000"},
+                                                 {"X-Real-IP": "198.51.100.1"})
+        self.assertEqual((status, payload["error"]), (429, "rate_limited"))
+        self.assertEqual(headers["Retry-After"], "60")
+
+    def test_proxy_rate_limits_use_only_the_configured_source(self):
+        self.service.trust_local_proxy = True
+        path = "/v1/players"
+        self.call("POST", path, status=400)
+        with patch("online.rooms.server.time.monotonic", return_value=60):
+            address = {"X-Real-IP": "198.51.100.1"}
+            for _ in range(20):
+                self.assertEqual(self.http("POST", path, headers=address)[0], 201)
+            self.assertEqual(self.http("POST", path, headers=address)[0], 429)
+            self.assertEqual(self.http("POST", path, headers={"X-Real-IP": "198.51.100.2"})[0], 201)
+
+
+if __name__ == "__main__":
+    unittest.main()
