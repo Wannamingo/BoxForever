@@ -56,9 +56,7 @@ internal class GameRoomVoice(private val activity: Activity) {
     panel.addView(listen)
     panel.addView(mic)
     panel.addView(ptt)
-    header.setOnClickListener {
-      if (panel.visibility == View.VISIBLE) collapse() else expand()
-    }
+    header.setOnClickListener { toggle() }
     listen.setOnClickListener { send(RoomVoiceBridge.LISTEN, status.link == VoiceLink.OFF) }
     mic.setOnClickListener {
       if (status.requested) stopTalking() else startTalking(hold = false)
@@ -94,6 +92,10 @@ internal class GameRoomVoice(private val activity: Activity) {
     if (!available) return
     panel.visibility = View.VISIBLE
     listen.requestFocus()
+  }
+
+  fun toggle() {
+    if (panel.visibility == View.VISIBLE) collapse() else expand()
   }
 
   fun stopTalking() {

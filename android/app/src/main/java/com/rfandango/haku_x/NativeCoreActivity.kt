@@ -2606,7 +2606,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     if (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE && Controllers.isGameController(event.device)) {
       if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-        showMenu()
+        val voice = gameRoomVoice?.takeIf { it.available }
+        if (voice != null && event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
+          voice.toggle()
+        } else {
+          showMenu()
+        }
       }
       return true
     }
