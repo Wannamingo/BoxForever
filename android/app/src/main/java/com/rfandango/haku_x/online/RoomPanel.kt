@@ -50,6 +50,16 @@ internal fun RoomPanel(
   var code by remember(request) { mutableStateOf("") }
   var busy by remember(request) { mutableStateOf(true) }
   var failure by remember(request) { mutableStateOf<String?>(null) }
+  var catalogOptions by remember(request) { mutableStateOf<CatalogOptions?>(null) }
+  var catalogOpen by remember(request) { mutableStateOf(false) }
+  var catalogPage by remember(request) { mutableStateOf<CatalogPage?>(null) }
+  var catalogBuild by remember(request) { mutableStateOf<JSONObject?>(null) }
+  var language by remember(request) { mutableStateOf<String?>(null) }
+  var voiceFilter by remember(request) { mutableStateOf<String?>(null) }
+  var expectVoice by remember(request) { mutableStateOf(false) }
+  val game = request.game
+  val defaultLanguage = context.resources.configuration.locales[0]?.language
+    ?.takeIf { it in catalogLanguages } ?: "any"
 
   suspend fun <T> io(block: suspend () -> T): T? {
     return try {
@@ -91,10 +101,18 @@ internal fun RoomPanel(
     throw RoomFailure(reason)
   }
 
+  suspend fun refreshCatalog(target: Game) {
+    catalogPage = null
+    val build = catalogBuild ?: io { RoomRun.probe(context, target) }?.also { catalogBuild = it } ?: return
+    catalogPage = io { client.catalog(build, language, voiceFilter) }
+  }
+
   LaunchedEffect(request) {
     val token = request.token
     if (token != null) {
       review = io { val key = RoomClient.token(token); key to client.preview(key) }
+    } else if (game != null) {
+      catalogOptions = io { client.catalogOptions() }
     }
     busy = false
   }
@@ -102,11 +120,22 @@ internal fun RoomPanel(
   val room = status.room
   val loading = busy || status.connection == RoomConnection.CHECKING
   val invite = review
+  val inCatalog = catalogOpen && room == null && invite == null && game != null
   val link = room?.link
   val shareText = link?.let { stringResource(R.string.online_room_share_text, it.url, it.code) }
+  fun back() {
+    if (inCatalog) catalogOpen = false else onDismiss()
+  }
   AlertDialog(
-    onDismissRequest = { if (!busy) onDismiss() },
-    title = { Text(stringResource(if (invite == null) R.string.online_room_title else R.string.online_room_invitation)) },
+    onDismissRequest = { if (!busy) back() },
+    title = {
+      Text(when {
+        invite != null -> stringResource(R.string.online_room_invitation)
+        inCatalog && game != null -> stringResource(R.string.online_catalog_title, game.title)
+        room == null && game != null && catalogOptions != null -> stringResource(R.string.online_game_title, game.title)
+        else -> stringResource(R.string.online_room_title)
+      })
+    },
     text = {
       Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
         if (loading) CircularProgressIndicator()
@@ -119,6 +148,7 @@ internal fun RoomPanel(
         when {
           invite != null -> Text(stringResource(R.string.online_room_invited, invite.second.owner, invite.second.title))
           room != null -> {
+            if (room.listed) Text(stringResource(R.string.online_catalog_listed))
             Text(stringResource(R.string.online_room_players, room.names.size, room.names.joinToString(", ")))
             if (link != null) {
               Text(stringResource(R.string.online_room_code_value, link.code))
@@ -135,6 +165,9 @@ internal fun RoomPanel(
             }
             Text(stringResource(if (room.names.size < 2) R.string.online_room_waiting else R.string.online_room_match_hint))
             voice?.let { RoomVoiceControls(it) }
+            if (room.listed && room.isOwner) TextButton(enabled = !busy, onClick = {
+              act { io { membership.change { client.unlist(room.id) } } }
+            }) { Text(stringResource(R.string.online_catalog_unlist)) }
             TextButton(enabled = !busy, onClick = { act {
               io {
                 membership.change {
@@ -148,13 +181,47 @@ internal fun RoomPanel(
               }
             } }) { Text(stringResource(R.string.online_room_leave)) }
           }
+          inCatalog && game != null -> {
+            val roomLanguage = language ?: defaultLanguage
+            RoomCatalogContent(
+              page = catalogPage, enabled = !loading, language = language, voice = voiceFilter,
+              voiceAvailable = catalogOptions?.voiceAvailable == true, roomLanguage = roomLanguage,
+              expectVoice = expectVoice,
+              onLanguage = { value -> act { language = value; refreshCatalog(game) } },
+              onVoice = { value -> act { voiceFilter = value; refreshCatalog(game) } },
+              onRefresh = { act { refreshCatalog(game) } },
+              onExpectVoice = { expectVoice = !expectVoice },
+              onWait = { act {
+                io {
+                  val build = RoomRun.probe(context, game)
+                  membership.change { client.createPublic(build, roomLanguage, expectVoice) }
+                }
+              } },
+              onJoin = { entry -> act {
+                val joined = io {
+                  if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
+                  val build = RoomRun.probe(context, game)
+                  membership.change { client.joinPublic(entry.id, build) }
+                }
+                if (joined != null) selected = game
+                else if (failure in setOf("room_full", "public_room_unavailable")) refreshCatalog(game)
+              } },
+            )
+          }
           else -> {
-            if (request.game != null) TextButton(enabled = !loading, onClick = {
+            if (game != null) TextButton(enabled = !loading, onClick = {
               act { io {
-                val build = RoomRun.probe(context, request.game)
+                val build = RoomRun.probe(context, game)
                 membership.change { client.create(build) }
               } }
-            }) { Text(stringResource(R.string.online_room_create)) }
+            }) { Text(stringResource(if (catalogOptions == null) R.string.online_room_create else R.string.online_catalog_friends)) }
+            if (game != null && catalogOptions != null) TextButton(enabled = !loading, onClick = {
+              act {
+                catalogOpen = true
+                catalogBuild = null
+                refreshCatalog(game)
+              }
+            }) { Text(stringResource(R.string.online_catalog_find)) }
             OutlinedTextField(code, { if (it.length <= 9) code = it },
               label = { Text(stringResource(R.string.online_room_code)) }, singleLine = true,
               enabled = !busy, modifier = Modifier.fillMaxWidth())
@@ -185,7 +252,9 @@ internal fun RoomPanel(
       }
     },
     dismissButton = {
-      TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+      TextButton(enabled = !busy, onClick = ::back) {
+        Text(stringResource(if (inCatalog) R.string.online_catalog_back else android.R.string.cancel))
+      }
     },
   )
 }
@@ -194,6 +263,9 @@ private fun roomError(code: String): Int = when (code) {
   "invalid_invite", "invite_not_found" -> R.string.online_error_invite
   "invite_expired", "invite_revoked" -> R.string.online_error_expired
   "room_full" -> R.string.online_error_full
+  "public_room_unavailable" -> R.string.online_catalog_room_unavailable
+  "catalog_disabled" -> R.string.online_catalog_disabled
+  "rate_limited" -> R.string.online_error_rate_limited
   "missing_game", "local_disc_required" -> R.string.online_error_missing
   "incompatible_edition", "unsupported_profile" -> R.string.online_error_edition
   "incompatible_title_update" -> R.string.online_error_tu

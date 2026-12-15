@@ -83,21 +83,21 @@ class RoomMembershipTest {
 
   private class Directory : RoomMembership.Directory {
     override var rememberedRoomId: String? = null
-    var room: PrivateRoom? = ROOM
+    var room: OnlineRoom? = ROOM
     var failure: Exception? = null
     var now = 1_000L
     var requests = 0
     var heartbeats = 0
     var responseDelay = 0L
 
-    override fun current(): PrivateRoom? {
+    override fun current(): OnlineRoom? {
       requests++
       now += responseDelay
       failure?.let { throw it }
       return room
     }
 
-    override fun heartbeat(id: String): PrivateRoom {
+    override fun heartbeat(id: String): OnlineRoom {
       assertEquals(ROOM.id, id)
       heartbeats++
       return current() ?: throw RoomFailure("membership_inactive")
@@ -105,6 +105,6 @@ class RoomMembershipTest {
   }
 
   private companion object {
-    val ROOM = PrivateRoom("one", "host", listOf("Host", "Guest"), 2, 60, null)
+    val ROOM = OnlineRoom("one", "host", listOf("Host", "Guest"), 2, 60, null)
   }
 }

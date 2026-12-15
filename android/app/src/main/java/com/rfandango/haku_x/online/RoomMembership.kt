@@ -12,7 +12,7 @@ internal enum class RoomConnection { CHECKING, IDLE, READY, RECOVERING, ENDED }
 
 internal data class RoomStatus(
   val connection: RoomConnection = RoomConnection.CHECKING,
-  val room: PrivateRoom? = null,
+  val room: OnlineRoom? = null,
   val leaseDeadline: Long = 0,
 )
 
@@ -20,8 +20,8 @@ internal data class RoomStatus(
 internal class RoomMembership(private val directory: Directory, private val now: () -> Long) {
   interface Directory {
     var rememberedRoomId: String?
-    fun current(): PrivateRoom?
-    fun heartbeat(id: String): PrivateRoom
+    fun current(): OnlineRoom?
+    fun heartbeat(id: String): OnlineRoom
   }
 
   private val lock = Mutex()
@@ -62,7 +62,7 @@ internal class RoomMembership(private val directory: Directory, private val now:
   }
 
   // Serialize explicit create, join, rotate and leave with requests that update the lease.
-  suspend fun change(request: () -> PrivateRoom?): PrivateRoom? = withContext(Dispatchers.IO) {
+  suspend fun change(request: () -> OnlineRoom?): OnlineRoom? = withContext(Dispatchers.IO) {
     lock.withLock {
       val started = now()
       val room = request()
@@ -84,7 +84,7 @@ internal class RoomMembership(private val directory: Directory, private val now:
     return status
   }
 
-  private fun accept(room: PrivateRoom, started: Long): RoomStatus {
+  private fun accept(room: OnlineRoom, started: Long): RoomStatus {
     val deadline = started + room.leaseSeconds * 1_000
     if (deadline <= now()) return ended()
     directory.rememberedRoomId = room.id

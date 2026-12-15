@@ -40,6 +40,9 @@ SESSION_SECONDS = 30 * 86400
 TURN_SECONDS = 300
 HISTORY_SECONDS = 7 * 86400
 MAX_SDP_BYTES = 32768
+CATALOG_LIMIT = 30
+ROOM_LANGUAGES = ("any", "en", "ru", "es", "pt")
+BUILD_FIELDS = ("profileId", "profileRevision", "build")
 
 
 SCHEMA = """
@@ -58,6 +61,12 @@ CREATE TABLE IF NOT EXISTS rooms (
     generation INTEGER NOT NULL DEFAULT 0,
     closed_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS public_rooms (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    language TEXT NOT NULL,
+    voice_expected INTEGER NOT NULL CHECK(voice_expected IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS public_rooms_language ON public_rooms(language);
 CREATE TABLE IF NOT EXISTS members (
     player_id TEXT PRIMARY KEY REFERENCES players(id),
     room_id TEXT NOT NULL REFERENCES rooms(id),
@@ -119,8 +128,10 @@ def validate_build(body):
 
 
 class Rooms:
-    def __init__(self, path, *, invite_key, origin, turn_url, turn_secret, voice=None, clock=time.time):
+    def __init__(self, path, *, invite_key, origin, turn_url, turn_secret, voice=None,
+                 public_catalog=False, clock=time.time):
         self.voice = voice
+        self.public_catalog = public_catalog
         self.invite_key = invite_key
         self.origin = origin
         self.turn_url = turn_url
@@ -222,9 +233,12 @@ class Rooms:
                              (room_id,)).fetchall()
         if not members:
             self._revoke_invite(db, room_id, now)
+            db.execute("DELETE FROM public_rooms WHERE room_id=?", (room_id,))
             db.execute("UPDATE rooms SET closed_at=? WHERE id=?", (now, room_id))
         elif room["owner_id"] not in {member["player_id"] for member in members}:
             self._revoke_invite(db, room_id, now)
+            # A new owner has not chosen to publish their name in the catalog.
+            db.execute("DELETE FROM public_rooms WHERE room_id=?", (room_id,))
             db.execute("UPDATE rooms SET owner_id=? WHERE id=?", (members[0]["player_id"], room_id))
 
     def _expire(self, db, now):
@@ -271,9 +285,10 @@ class Rooms:
                              (room_id,)).fetchall()
         owner = next(member for member in members if member["id"] == room["owner_id"])
         caller = next(member for member in members if member["id"] == player_id)
-        view = {"id": room_id, "name": f"{owner['name']}’s room", "visibility": "private",
+        listed = db.execute("SELECT 1 FROM public_rooms WHERE room_id=?", (room_id,)).fetchone() is not None
+        view = {"id": room_id, "name": f"{owner['name']}’s room", "visibility": "public" if listed else "private",
                 "profile": {**PROFILE, "id": room["profile_id"], "revision": room["profile_revision"]},
-                "ownerId": owner["id"], "generation": room["generation"],
+                "ownerId": owner["id"], "isOwner": player_id == owner["id"], "generation": room["generation"],
                 "serverTime": now,
                 "membershipExpiresAt": caller["expires_at"],
                 "voiceAvailable": self.voice is not None,
@@ -295,8 +310,26 @@ class Rooms:
         return db.execute("SELECT * FROM rooms WHERE id=?", (room_id,)).fetchone()
 
     def create(self, token, body):
-        shape(body, ("profileId", "profileRevision", "build"))
+        shape(body, BUILD_FIELDS)
         validate_build(body)
+        return self._create(token)
+
+    def require_catalog(self):
+        if not self.public_catalog:
+            raise Rejected(404, "catalog_disabled")
+
+    def create_public(self, token, body):
+        self.require_catalog()
+        shape(body, (*BUILD_FIELDS, "language", "voiceExpected"))
+        validate_build(body)
+        language, expected = body["language"], body["voiceExpected"]
+        if language not in ROOM_LANGUAGES or type(expected) is not bool:
+            raise Rejected(400, "invalid_room_preferences")
+        if expected and self.voice is None:
+            raise Rejected(409, "voice_disabled")
+        return self._create(token, (language, expected))
+
+    def _create(self, token, listing=None):
         with self.session(token) as (db, player, now):
             room_id = self._room_for(db, player["id"])
             if room_id is None:
@@ -306,7 +339,43 @@ class Rooms:
                 db.execute("INSERT INTO members VALUES (?, ?, ?, ?)",
                            (player["id"], room_id, now, min(now + LEASE_SECONDS, player["expires_at"])))
                 self._issue_invite(db, room_id, now)
+                if listing is not None:
+                    db.execute("INSERT INTO public_rooms VALUES (?, ?, ?)", (room_id, *listing))
+            elif listing is not None and not db.execute("SELECT 1 FROM public_rooms WHERE room_id=?", (room_id,)).fetchone():
+                raise Rejected(409, "already_in_other_room")
             return {"room": self._view(db, room_id, player["id"], now)}
+
+    def catalog(self, token, body):
+        self.require_catalog()
+        shape(body, BUILD_FIELDS, ("language", "voice"))
+        validate_build(body)
+        language, voice = body.get("language"), body.get("voice")
+        if language not in (None, *ROOM_LANGUAGES) or voice not in (None, "optional", "expected"):
+            raise Rejected(400, "invalid_room_preferences")
+        with self.session(token) as (db, player, now):
+            if self.voice is None and voice is not None:
+                return {"rooms": [], "more": False}
+            voice_filter = None if voice is None else voice == "expected"
+            rows = db.execute("""SELECT rooms.id, players.name, public_rooms.language, public_rooms.voice_expected,
+                       COUNT(members.player_id) AS size
+                FROM public_rooms JOIN rooms ON rooms.id=public_rooms.room_id
+                JOIN players ON players.id=rooms.owner_id
+                JOIN members ON members.room_id=rooms.id
+                WHERE rooms.closed_at IS NULL AND rooms.profile_id=? AND rooms.profile_revision=?
+                  AND (? IS NULL OR public_rooms.language=?)
+                  AND (? IS NULL OR public_rooms.voice_expected=?)
+                  AND (? OR public_rooms.voice_expected=0)
+                  AND NOT EXISTS (SELECT 1 FROM members own WHERE own.room_id=rooms.id AND own.player_id=?)
+                GROUP BY rooms.id HAVING COUNT(members.player_id) < ?
+                ORDER BY MIN(members.joined_at), rooms.id LIMIT ?""",
+                (PROFILE["id"], PROFILE["revision"], language, language, voice_filter, voice_filter,
+                 self.voice is not None, player["id"], PROFILE["capacity"], CATALOG_LIMIT + 1)).fetchall()
+            cards = [{"id": row["id"], "name": f"{row['name']}’s room", "ownerName": row["name"],
+                      "players": row["size"], "capacity": PROFILE["capacity"], "language": row["language"],
+                      "voice": ("unavailable" if self.voice is None else
+                                "expected" if row["voice_expected"] else "optional")}
+                     for row in rows[:CATALOG_LIMIT]]
+            return {"rooms": cards, "more": len(rows) > CATALOG_LIMIT}
 
     def current(self, token):
         with self.session(token) as (db, player, now):
@@ -349,21 +418,44 @@ class Rooms:
                     "expiresAt": invite["expires_at"], "code": self._invitation(invite)["code"]}
 
     def join(self, token, body):
-        shape(body, ("profileId", "profileRevision", "build"), ("token", "code"))
+        shape(body, BUILD_FIELDS, ("token", "code"))
         validate_build(body)
         with self.session(token) as (db, player, now):
             invite = self._resolve(db, body, now)
-            room_id = invite["room_id"]
-            current = self._room_for(db, player["id"])
-            if current is not None and current != room_id:
-                raise Rejected(409, "already_in_other_room")
-            if current is None:
-                count = db.execute("SELECT COUNT(*) FROM members WHERE room_id=?", (room_id,)).fetchone()[0]
-                if count >= PROFILE["capacity"]:
-                    raise Rejected(409, "room_full")
-                db.execute("INSERT INTO members VALUES (?, ?, ?, ?)",
-                           (player["id"], room_id, now, min(now + LEASE_SECONDS, player["expires_at"])))
-                self._reset_transport(db, room_id)
+            return self._join_room(db, player, invite["room_id"], now)
+
+    def join_public(self, token, room_id, body):
+        self.require_catalog()
+        shape(body, BUILD_FIELDS)
+        validate_build(body)
+        with self.session(token) as (db, player, now):
+            listing = db.execute("""SELECT public_rooms.voice_expected FROM public_rooms
+                JOIN rooms ON rooms.id=public_rooms.room_id WHERE rooms.id=? AND rooms.closed_at IS NULL
+                    AND rooms.profile_id=? AND rooms.profile_revision=?""",
+                (room_id, PROFILE["id"], PROFILE["revision"])).fetchone()
+            if listing is None or (listing["voice_expected"] and self.voice is None):
+                raise Rejected(404, "public_room_unavailable")
+            return self._join_room(db, player, room_id, now)
+
+    def _join_room(self, db, player, room_id, now):
+        current = self._room_for(db, player["id"])
+        if current is not None and current != room_id:
+            raise Rejected(409, "already_in_other_room")
+        if current is None:
+            count = db.execute("SELECT COUNT(*) FROM members WHERE room_id=?", (room_id,)).fetchone()[0]
+            if count >= PROFILE["capacity"]:
+                raise Rejected(409, "room_full")
+            db.execute("INSERT INTO members VALUES (?, ?, ?, ?)",
+                       (player["id"], room_id, now, min(now + LEASE_SECONDS, player["expires_at"])))
+            self._reset_transport(db, room_id)
+        return {"room": self._view(db, room_id, player["id"], now)}
+
+    def unlist(self, token, room_id):
+        with self.session(token) as (db, player, now):
+            room = self._require_member(db, player["id"], room_id)
+            if room["owner_id"] != player["id"]:
+                raise Rejected(403, "owner_required")
+            db.execute("DELETE FROM public_rooms WHERE room_id=?", (room_id,))
             return {"room": self._view(db, room_id, player["id"], now)}
 
     def heartbeat(self, token, room_id):

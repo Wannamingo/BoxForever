@@ -14,10 +14,17 @@ internal class RoomFailure(val code: String) : IOException(code)
 
 internal data class RoomInvite(val owner: String, val title: String)
 internal data class RoomLink(val code: String, val url: String)
-internal data class PrivateRoom(
+internal data class OnlineRoom(
   val id: String, val ownerId: String, val names: List<String>, val generation: Long,
   val leaseSeconds: Long, val link: RoomLink?, val voiceAvailable: Boolean = false,
+  val listed: Boolean = false, val isOwner: Boolean = false,
 )
+internal data class CatalogOptions(val voiceAvailable: Boolean)
+internal data class CatalogRoom(
+  val id: String, val name: String, val owner: String, val players: Int,
+  val capacity: Int, val language: String, val voice: String,
+)
+internal data class CatalogPage(val rooms: List<CatalogRoom>, val more: Boolean)
 
 internal class RoomClient(context: Context) : RoomMembership.Directory {
   private val prefs = context.getSharedPreferences("online_private_rooms", Context.MODE_PRIVATE)
@@ -30,23 +37,49 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     }
 
   // Observing or renewing a room must never implicitly mint another identity.
-  override fun current(): PrivateRoom? = prefs.getString("token", null)?.let {
+  override fun current(): OnlineRoom? = prefs.getString("token", null)?.let {
     request("GET", "/v1/rooms/current", null, it).room()
   }
-  fun create(build: JSONObject): PrivateRoom = authorized("POST", "/v1/rooms", build).room()!!
+  fun create(build: JSONObject): OnlineRoom = authorized("POST", "/v1/rooms", build).room()!!
+  fun catalogOptions(): CatalogOptions? = request("GET", "/v1/profiles", null, null)
+    .optJSONObject("catalog")?.let { CatalogOptions(it.optBoolean("voiceAvailable")) }
+
+  fun catalog(build: JSONObject, language: String?, voice: String?): CatalogPage {
+    val filter = JSONObject(build.toString()).put("language", language).put("voice", voice)
+    val response = authorized("POST", "/v1/rooms/catalog", filter)
+    val entries = response.getJSONArray("rooms")
+    val rooms = (0 until entries.length()).map { index ->
+      val item = entries.getJSONObject(index)
+      val id = item.getString("id")
+      val capacity = item.getInt("capacity")
+      val players = item.getInt("players")
+      if (!idPattern.matches(id) || players !in 1 until capacity) throw RoomFailure("invalid_room")
+      CatalogRoom(id, item.getString("name"), item.getString("ownerName"), players, capacity,
+        item.getString("language"), item.getString("voice"))
+    }
+    return CatalogPage(rooms, response.optBoolean("more"))
+  }
+
+  fun createPublic(build: JSONObject, language: String, voiceExpected: Boolean): OnlineRoom =
+    authorized("POST", "/v1/rooms/public", JSONObject(build.toString())
+      .put("language", language).put("voiceExpected", voiceExpected)).room()!!
+
+  fun joinPublic(id: String, build: JSONObject): OnlineRoom = roomAction(id, "join", build).room()!!
+  fun unlist(id: String): OnlineRoom = roomAction(id, "unlist").room()!!
+
   fun preview(invite: JSONObject): RoomInvite {
     val response = authorized("POST", "/v1/invites/preview", invite)
     if (response.getJSONObject("profile").getString("id") != PROFILE) throw RoomFailure("unsupported_profile")
     return RoomInvite(response.getString("ownerName"), response.getJSONObject("profile").getString("title"))
   }
-  fun join(invite: JSONObject, build: JSONObject): PrivateRoom {
+  fun join(invite: JSONObject, build: JSONObject): OnlineRoom {
     invite.keys().forEach { build.put(it, invite.getString(it)) }
     return authorized("POST", "/v1/invites/join", build).room()!!
   }
-  override fun heartbeat(id: String): PrivateRoom = roomAction(id, "heartbeat").room()!!
+  override fun heartbeat(id: String): OnlineRoom = roomAction(id, "heartbeat").room()!!
   fun leave(id: String) { roomAction(id, "leave") }
-  fun rotate(id: String): PrivateRoom = roomAction(id, "invite").room()!!
-  fun prepare(room: PrivateRoom, build: JSONObject, runId: String, newLaunch: Boolean = false): JSONObject =
+  fun rotate(id: String): OnlineRoom = roomAction(id, "invite").room()!!
+  fun prepare(room: OnlineRoom, build: JSONObject, runId: String, newLaunch: Boolean = false): JSONObject =
     roomAction(room.id, "transport/prepare", JSONObject(build.toString())
       .put("generation", room.generation).put("runId", runId).put("newLaunch", newLaunch))
   fun restart(id: String, generation: Long): Long =
@@ -136,7 +169,7 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     }
   }
 
-  private fun JSONObject.room(): PrivateRoom? {
+  private fun JSONObject.room(): OnlineRoom? {
     val value = optJSONObject("room") ?: return null
     if (value.getJSONObject("profile").getString("id") != PROFILE) throw RoomFailure("unsupported_profile")
     val id = value.getString("id")
@@ -144,9 +177,9 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     val members = value.getJSONArray("members")
     val names = (0 until members.length()).map { members.getJSONObject(it).getString("name") }
     val remaining = value.getLong("membershipExpiresAt") - value.getLong("serverTime")
-    return PrivateRoom(id, value.getString("ownerId"), names, value.getLong("generation"),
+    return OnlineRoom(id, value.getString("ownerId"), names, value.getLong("generation"),
       remaining.coerceIn(0, 600), value.optJSONObject("invite")?.let { RoomLink(it.getString("code"), it.getString("url")) },
-      value.optBoolean("voiceAvailable"))
+      value.optBoolean("voiceAvailable"), value.optString("visibility") == "public", value.optBoolean("isOwner"))
   }
 
   companion object {

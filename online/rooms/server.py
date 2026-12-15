@@ -1,4 +1,4 @@
-"""Loopback HTTP entry point for the BoxForever private room service."""
+"""Loopback HTTP entry point for the BoxForever room service."""
 
 import argparse
 from collections import Counter
@@ -20,7 +20,7 @@ from .voice import LiveKitVoice, enforce_voice_revocations
 
 MAX_BODY = 65536
 ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/"
-                       r"(heartbeat|leave|invite|transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
+                       r"(heartbeat|leave|invite|join|unlist|transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
 ASSET_LINKS_PATH = "/.well-known/assetlinks.json"
 ANDROID_PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 CERT_SHA256 = re.compile(r"(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{64}")
@@ -190,7 +190,10 @@ class Service:
         if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
             return self.invitation_page(environ, path.removeprefix("/online/invite/"))
         if method == "GET" and path == "/v1/profiles":
-            return self.json(200, {"profiles": [PROFILE]})
+            data = {"profiles": [PROFILE]}
+            if self.rooms.public_catalog:
+                data["catalog"] = {"voiceAvailable": self.rooms.voice is not None}
+            return self.json(200, data)
         if method == "GET" and path == "/v1/rooms/current":
             return self.json(200, self.rooms.current(token))
         if method == "POST" and path == "/v1/players":
@@ -198,6 +201,12 @@ class Service:
             return self.json(201, self.rooms.register(body(environ)))
         if method == "POST" and path == "/v1/rooms":
             return self.json(200, self.rooms.create(token, body(environ)))
+        if method == "POST" and path == "/v1/rooms/catalog":
+            self.limit_public(environ, token, "catalog", 120, 24)
+            return self.json(200, self.rooms.catalog(token, body(environ)))
+        if method == "POST" and path == "/v1/rooms/public":
+            self.limit_public(environ, token, "public_create", 30, 8)
+            return self.json(200, self.rooms.create_public(token, body(environ)))
         if method == "POST" and path in {"/v1/invites/preview", "/v1/invites/join"}:
             player_id = self.rooms.authenticate(token)
             self.limits.take("invite_ip", self.source(environ), 60)
@@ -210,6 +219,12 @@ class Service:
             return self.room_request(environ, token, *match.groups())
         raise Rejected(404, "not_found")
 
+    def limit_public(self, environ, token, action, ip_limit, player_limit):
+        self.rooms.require_catalog()
+        player = self.rooms.authenticate(token)
+        self.limits.take(action + "_ip", self.source(environ), ip_limit)
+        self.limits.take(action + "_player", player, player_limit)
+
     def room_request(self, environ, token, room_id, action):
         method = environ["REQUEST_METHOD"]
         if action == "invite" and method in {"POST", "DELETE"}:
@@ -219,7 +234,13 @@ class Service:
             return self.json(200, self.rooms.sdp(token, room_id, query_generation(environ)))
         if method != "POST":
             raise Rejected(405, "method_not_allowed")
+        if action == "join":
+            self.limit_public(environ, token, "public_join", 60, 12)
+            return self.json(200, self.rooms.join_public(token, room_id, body(environ)))
         request = body(environ)
+        if action == "unlist":
+            shape(request, ())
+            return self.json(200, self.rooms.unlist(token, room_id))
         if action == "heartbeat":
             shape(request, ())
             return self.json(200, self.rooms.heartbeat(token, room_id))
@@ -322,6 +343,7 @@ def main():
     parser.add_argument("--livekit-admin-url", help="Optional private HTTP(S) origin for LiveKit administration")
     parser.add_argument("--livekit-key", help="Server-side LiveKit API key")
     parser.add_argument("--livekit-secret-file", type=Path, help="Server-side LiveKit API secret file")
+    parser.add_argument("--public-catalog", action="store_true", help="Enable M2 public room discovery and admission")
     parser.add_argument("--android-package", help="Package name from the signed APK or installed app")
     parser.add_argument("--android-cert-sha256", action="append", default=[],
                         help="SHA-256 of the APK signing certificate; repeat to specify multiple signing certificates")
@@ -340,7 +362,7 @@ def main():
     if invite_key == turn_secret:
         parser.error("The invite and TURN secrets must differ")
     rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret,
-                  voice=voice)
+                  voice=voice, public_catalog=args.public_catalog)
     try:
         service = Service(rooms, args.install_url, trust_local_proxy=args.trust_local_proxy, asset_links=asset_links)
         with (enforce_voice_revocations(rooms, voice),

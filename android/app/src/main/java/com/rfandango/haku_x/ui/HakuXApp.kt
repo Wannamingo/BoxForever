@@ -127,6 +127,8 @@ internal fun HakuXApp(
     roomStatus.connection == RoomConnection.ENDED -> R.string.online_room_membership_ended
     roomStatus.room == null -> null
     roomStatus.connection == RoomConnection.RECOVERING -> R.string.online_room_recovering
+    roomStatus.room.listed && roomStatus.room.names.size > 1 -> R.string.online_catalog_player_arrived
+    roomStatus.room.listed -> R.string.online_catalog_waiting
     else -> R.string.online_room_active
   }
   var settingsGameKey by rememberSaveable { mutableStateOf("") }

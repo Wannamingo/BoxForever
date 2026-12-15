@@ -87,6 +87,121 @@ class RoomsTest(unittest.TestCase):
         joined = self.join(guest, {"code": room["invite"]["code"]})["room"]
         return owner, guest, joined
 
+    def test_public_catalog_filters_compatible_open_rooms_without_disclosing_invites(self):
+        finder, private_host, public_host, voice_host = (self.player(name) for name in ("Finder", "Private", "Open", "Voice"))
+        catalog = "/v1/rooms/catalog"
+        create = "/v1/rooms/public"
+        private = self.create(private_host)
+        self.assertNotIn("catalog", self.call("GET", "/v1/profiles"))
+        self.assertEqual(self.call("POST", catalog, finder["token"], GAME, 404)["error"], "catalog_disabled")
+        self.rooms.public_catalog = True
+        self.assertFalse(self.call("GET", "/v1/profiles")["catalog"]["voiceAvailable"])
+        self.call("POST", create, voice_host["token"], {**GAME, "language": "ru", "voiceExpected": True}, 409)
+        self.rooms.voice = LiveKitVoice("wss://voice.example", "voice-test", b"x" * 48)
+        self.assertTrue(self.call("GET", "/v1/profiles")["catalog"]["voiceAvailable"])
+        self.call("POST", catalog, data=GAME, status=401)
+        prefs = {**GAME, "language": "en", "voiceExpected": False}
+        self.call("POST", create, private_host["token"], prefs, 409)
+        recovered = self.create(private_host)
+        self.assertEqual((recovered["id"], recovered["visibility"], recovered["invite"]),
+                         (private["id"], "private", private["invite"]))
+        listed = self.call("POST", create, public_host["token"], prefs)["room"]
+        self.assertEqual(listed["visibility"], "public")
+        self.assertEqual(self.call("POST", create, public_host["token"], {**prefs, "language": "es"})["room"], listed)
+        self.call("POST", create, voice_host["token"], {**prefs, "language": "ru", "voiceExpected": True})
+        page = self.call("POST", catalog, finder["token"], {**GAME, "language": "en", "voice": "optional"})
+        self.assertEqual(page, {"rooms": [{"id": listed["id"], "name": "Open’s room", "ownerName": "Open",
+                          "players": 1, "capacity": 2, "language": "en", "voice": "optional"}], "more": False})
+        self.assertEqual(self.call("POST", catalog, finder["token"], {**GAME, "voice": "expected"})["rooms"][0]["ownerName"], "Voice")
+        self.assertEqual(self.call("POST", catalog, finder["token"], {**GAME, "language": "es"})["rooms"], [])
+        with patch("online.rooms.model.CATALOG_LIMIT", 1):
+            limited = self.call("POST", catalog, finder["token"], GAME)
+            self.assertTrue(limited["more"])
+            self.assertEqual(len(limited["rooms"]), 1)
+        owned = self.call("POST", catalog, public_host["token"], GAME)["rooms"]
+        self.assertNotIn(listed["id"], [card["id"] for card in owned])
+        self.call("POST", catalog, finder["token"], {**GAME, "build": {**BUILD, "mods": ["test"]}}, 409)
+        self.assertEqual(self.call("POST", f"/v1/rooms/{private['id']}/join", finder["token"], GAME, 404)["error"],
+                         "public_room_unavailable")
+        self.assertIsNone(self.call("GET", "/v1/rooms/current", finder["token"])["room"])
+
+    def test_public_capacity_is_atomic_across_catalog_and_invitation_entry(self):
+        self.rooms.public_catalog = True
+        owner, a, b, spectator = (self.player() for _ in range(4))
+        room = self.call("POST", "/v1/rooms/public", owner["token"],
+                         {**GAME, "language": "any", "voiceExpected": False})["room"]
+        path = f"/v1/rooms/{room['id']}/join"
+        requests = ((path, a["token"], GAME),
+                    ("/v1/invites/join", b["token"], {**GAME, "code": room["invite"]["code"]}))
+        barrier = Barrier(2)
+
+        def join(args):
+            barrier.wait(timeout=3)
+            return self.http("POST", *args)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(join, requests))
+        self.assertEqual(sorted(status for status, _, _ in results), [200, 409])
+        self.assertEqual(next(body["error"] for status, body, _ in results if status == 409), "room_full")
+        winner = (a, b)[next(i for i, result in enumerate(results) if result[0] == 200)]
+        rejoined = self.call("POST", path, winner["token"], GAME)["room"]
+        self.assertEqual(len(rejoined["members"]), 2)
+        self.assertNotIn("invite", rejoined)
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", spectator["token"], GAME)["rooms"], [])
+        self.call("POST", f"/v1/rooms/{room['id']}/leave", winner["token"], {}, 204)
+        self.assertEqual(len(self.call("POST", "/v1/rooms/catalog", spectator["token"], GAME)["rooms"]), 1)
+
+    def test_public_listing_respects_expiry_unlisting_and_owner_transfer(self):
+        self.rooms.public_catalog = True
+        owner, guest, finder = (self.player() for _ in range(3))
+        settings = {**GAME, "language": "pt", "voiceExpected": False}
+        room = self.call("POST", "/v1/rooms/public", owner["token"], settings)["room"]
+        prefix = f"/v1/rooms/{room['id']}"
+        self.call("POST", prefix + "/join", guest["token"], GAME)
+        self.call("POST", prefix + "/unlist", guest["token"], {}, 403)
+        self.now += LEASE_SECONDS - 1
+        self.call("POST", prefix + "/heartbeat", guest["token"], {})
+        self.now += 1
+        restored = self.call("GET", "/v1/rooms/current", guest["token"])["room"]
+        self.assertTrue(restored["isOwner"])
+        self.assertEqual(restored["visibility"], "private")
+        self.call("POST", prefix + "/join", finder["token"], GAME, 404)
+        room = self.call("POST", "/v1/rooms/public", owner["token"], settings)["room"]
+        prefix = f"/v1/rooms/{room['id']}"
+        private = self.call("POST", prefix + "/unlist", owner["token"], {})["room"]
+        self.assertEqual(private["invite"], room["invite"])
+        self.call("POST", prefix + "/join", finder["token"], GAME, 404)
+        self.join(finder, {"code": private["invite"]["code"]})
+        self.call("POST", prefix + "/leave", finder["token"], {}, 204)
+        self.call("POST", prefix + "/leave", owner["token"], {}, 204)
+        expired = self.call("POST", "/v1/rooms/public", owner["token"], settings)["room"]
+        self.now += LEASE_SECONDS
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", finder["token"], GAME)["rooms"], [])
+        self.call("POST", f"/v1/rooms/{expired['id']}/join", finder["token"], GAME, 404)
+
+    def test_catalog_rate_limit_returns_retry_after(self):
+        self.rooms.public_catalog = True
+        finder = self.player()
+        with patch("online.rooms.server.time.monotonic", return_value=100.0):
+            for _ in range(24):
+                self.call("POST", "/v1/rooms/catalog", finder["token"], GAME)
+            status, body, headers = self.http("POST", "/v1/rooms/catalog", finder["token"], GAME)
+        self.assertEqual((status, body["error"], headers["Retry-After"]), (429, "rate_limited", "60"))
+
+    def test_existing_m1_database_adds_catalog_without_listing_private_rooms(self):
+        owner, observer = self.player(), self.player()
+        original = self.create(owner)
+        self.shutdown()
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("DROP TABLE public_rooms")
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+        self.boot()
+        self.rooms.public_catalog = True
+        restored = self.call("GET", "/v1/rooms/current", owner["token"])["room"]
+        self.assertEqual((restored["id"], restored["visibility"], restored["invite"]),
+                         (original["id"], "private", original["invite"]))
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", observer["token"], GAME)["rooms"], [])
+
     def test_create_idempotent_and_preview_does_not_consume_invite(self):
         automatic = self.call("POST", "/v1/players", status=201)
         self.assertRegex(automatic["player"]["name"], r"^Player [0-9]{4}$")

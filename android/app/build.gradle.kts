@@ -28,24 +28,25 @@ val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == 
 val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
 val onlineOrigin = providers.gradleProperty("boxForeverOnlineOrigin").getOrElse("")
 val onlineVoice = providers.gradleProperty("boxForeverOnlineVoice").orNull == "true"
-require(!onlineVoice || onlineOrigin.isNotEmpty()) { "Room voice needs a configured M1 room service" }
+require(!onlineVoice || onlineOrigin.isNotEmpty()) { "Room voice needs a configured room service" }
 val onlineEndpoint = onlineOrigin.takeIf(String::isNotEmpty)?.let(::URI)
 val onlinePackage = providers.gradleProperty("hakuxApplicationId").orNull
 require(!onlineM0 || providers.gradleProperty("hakuxApplicationId").orNull ==
   "io.github.wannamingo.boxforever.onlinem0") { "Online M0 requires the isolated QA package" }
+val onlineLoopbackPackages = setOf("io.github.wannamingo.boxforever.onlinem1", "io.github.wannamingo.boxforever.onlinem2")
 require(onlineEndpoint == null || (!onlineM0 &&
-  onlinePackage in setOf("io.github.wannamingo.boxforever.onlinem1", "io.github.wannamingo.boxforever.onlinem1https"))) {
-  "Online M1 requires the isolated QA package"
+  (onlinePackage in onlineLoopbackPackages || onlinePackage == "io.github.wannamingo.boxforever.onlinem1https"))) {
+  "Online rooms require an isolated QA package"
 }
 val onlineLoopback = onlineEndpoint?.let { it.scheme == "http" && it.host == "127.0.0.1" } == true
-require(!onlineLoopback || onlinePackage == "io.github.wannamingo.boxforever.onlinem1") {
-  "Loopback is reserved for the M1 loopback QA package"
+require(!onlineLoopback || onlinePackage in onlineLoopbackPackages) {
+  "Loopback is reserved for the loopback QA packages"
 }
 require(onlineEndpoint == null || ((onlineEndpoint.scheme == "https" || onlineLoopback) &&
   onlineEndpoint.host != null && onlineEndpoint.path.isEmpty() && onlineEndpoint.userInfo == null &&
   onlineEndpoint.query == null && onlineEndpoint.fragment == null && onlineEndpoint.port != 0 &&
   onlineEndpoint.port <= 65535 && (onlineLoopback || onlineEndpoint.port in setOf(-1, 443)))) {
-  "Online M1 requires an HTTPS origin on port 443 or a loopback QA origin"
+  "Online rooms require an HTTPS origin on port 443 or a loopback QA origin"
 }
 val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl")
   .getOrElse("https://boxforever.net/games/")
