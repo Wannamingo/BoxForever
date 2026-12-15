@@ -15,10 +15,12 @@ from urllib.parse import parse_qs, urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from .model import PROFILE, Rejected, Rooms, TOKEN, shape
+from .voice import LiveKitVoice, enforce_voice_revocations
 
 
 MAX_BODY = 65536
-ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/(heartbeat|leave|invite|transport/(?:prepare|restart|sdp))")
+ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/"
+                       r"(heartbeat|leave|invite|transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
 ASSET_LINKS_PATH = "/.well-known/assetlinks.json"
 ANDROID_PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 CERT_SHA256 = re.compile(r"(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{64}")
@@ -225,6 +227,13 @@ class Service:
             shape(request, ())
             self.rooms.leave(token, room_id)
             return 204, "application/json", b""
+        if action in {"voice/token", "voice/leave"}:
+            shape(request, ())
+            if action == "voice/leave":
+                self.rooms.leave_voice(token, room_id)
+                return 204, "application/json", b""
+            self.limits.take("voice_token", self.rooms.authenticate(token), 12)
+            return self.json(200, self.rooms.voice_token(token, room_id))
         if action == "transport/prepare":
             return self.json(200, self.rooms.prepare(token, room_id, request))
         if action == "transport/restart":
@@ -309,6 +318,9 @@ def main():
     parser.add_argument("--turn-url", type=turn_uri, required=True)
     parser.add_argument("--trust-local-proxy", action="store_true",
                         help="Use X-Real-IP overwritten by an exclusive local HTTPS reverse proxy")
+    parser.add_argument("--livekit-url", help="WSS origin for optional room voice")
+    parser.add_argument("--livekit-key", help="Server-side LiveKit API key")
+    parser.add_argument("--livekit-secret-file", type=Path, help="Server-side LiveKit API secret file")
     parser.add_argument("--android-package", help="Package name from the signed APK or installed app")
     parser.add_argument("--android-cert-sha256", action="append", default=[],
                         help="SHA-256 of the APK signing certificate; repeat to specify multiple signing certificates")
@@ -317,15 +329,21 @@ def main():
         invite_key = secret_file(args.invite_key_file)
         turn_secret = secret_file(args.turn_secret_file)
         asset_links = association(args.origin, args.android_package, args.android_cert_sha256)
+        voice_args = (args.livekit_url, args.livekit_key, args.livekit_secret_file)
+        if any(voice_args) and not all(voice_args):
+            raise ValueError("Provide the URL, API key and API secret file together for LiveKit voice")
+        voice = LiveKitVoice(args.livekit_url, args.livekit_key, secret_file(args.livekit_secret_file)) if all(voice_args) else None
     except (argparse.ArgumentTypeError, ValueError) as error:
         parser.error(str(error))
     if invite_key == turn_secret:
         parser.error("The invite and TURN secrets must differ")
-    rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret)
+    rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret,
+                  voice=voice)
     try:
         service = Service(rooms, args.install_url, trust_local_proxy=args.trust_local_proxy, asset_links=asset_links)
-        with make_server("127.0.0.1", args.port, service,
-                         server_class=LocalHTTPServer, handler_class=QuietHandler) as server:
+        with (enforce_voice_revocations(rooms, voice),
+              make_server("127.0.0.1", args.port, service,
+                          server_class=LocalHTTPServer, handler_class=QuietHandler) as server):
             print(f"BoxForever rooms available on 127.0.0.1:{server.server_port}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

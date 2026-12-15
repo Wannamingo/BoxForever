@@ -12,6 +12,8 @@ import time
 import unicodedata
 import uuid
 
+from .voice import REAPER_INTERVAL, VOICE_TOKEN_SECONDS
+
 
 PROFILE = {
     "id": "halo2-usa-europe-base",
@@ -64,6 +66,16 @@ CREATE TABLE IF NOT EXISTS members (
 );
 CREATE INDEX IF NOT EXISTS members_room ON members(room_id);
 CREATE INDEX IF NOT EXISTS members_expiry ON members(expires_at);
+CREATE TABLE IF NOT EXISTS room_voice (
+    identity TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    player_id TEXT NOT NULL,
+    token_expires_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    next_removal_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS room_voice_active_member ON room_voice(room_id, player_id) WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS room_voice_removal ON room_voice(next_removal_at) WHERE revoked_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS invites (
     id TEXT PRIMARY KEY,
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -107,7 +119,8 @@ def validate_build(body):
 
 
 class Rooms:
-    def __init__(self, path, *, invite_key, origin, turn_url, turn_secret, clock=time.time):
+    def __init__(self, path, *, invite_key, origin, turn_url, turn_secret, voice=None, clock=time.time):
+        self.voice = voice
         self.invite_key = invite_key
         self.origin = origin
         self.turn_url = turn_url
@@ -200,6 +213,10 @@ class Rooms:
 
     def _membership_changed(self, db, room_id, now):
         self._reset_transport(db, room_id)
+        db.execute("""UPDATE room_voice SET revoked_at=?
+            WHERE room_id=? AND revoked_at IS NULL AND NOT EXISTS (
+              SELECT 1 FROM members WHERE members.room_id=room_voice.room_id AND members.player_id=room_voice.player_id)""",
+                   (now, room_id))
         room = db.execute("SELECT owner_id FROM rooms WHERE id=?", (room_id,)).fetchone()
         members = db.execute("SELECT player_id FROM members WHERE room_id=? ORDER BY joined_at, player_id",
                              (room_id,)).fetchall()
@@ -259,6 +276,7 @@ class Rooms:
                 "ownerId": owner["id"], "generation": room["generation"],
                 "serverTime": now,
                 "membershipExpiresAt": caller["expires_at"],
+                "voiceAvailable": self.voice is not None,
                 "members": [{"id": member["id"], "name": member["name"]} for member in members]}
         if player_id == owner["id"]:
             invite = db.execute("""SELECT id, expires_at FROM invites
@@ -370,6 +388,45 @@ class Rooms:
             if replace:
                 self._issue_invite(db, room_id, now)
             return {"room": self._view(db, room_id, player["id"], now)}
+
+    def voice_token(self, token, room_id):
+        with self.session(token) as (db, player, now):
+            self._require_member(db, player["id"], room_id)
+            if self.voice is None:
+                raise Rejected(404, "voice_disabled")
+            member = db.execute("SELECT expires_at FROM members WHERE player_id=?", (player["id"],)).fetchone()
+            expires = min(now + VOICE_TOKEN_SECONDS, member["expires_at"])
+            active = db.execute("SELECT identity FROM room_voice WHERE room_id=? AND player_id=? AND revoked_at IS NULL",
+                                (room_id, player["id"])).fetchone()
+            identity = active["identity"] if active is not None else uuid.uuid4().hex
+            db.execute("""INSERT INTO room_voice(identity, room_id, player_id, token_expires_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(identity) DO UPDATE SET token_expires_at=excluded.token_expires_at""",
+                       (identity, room_id, player["id"], expires))
+            return {"url": self.voice.url, "token": self.voice.token(room_id, identity, now, expires),
+                    "expiresAt": expires}
+
+    def leave_voice(self, token, room_id):
+        with self.session(token) as (db, player, now):
+            self._require_member(db, player["id"], room_id)
+            db.execute("UPDATE room_voice SET revoked_at=? WHERE room_id=? AND player_id=? AND revoked_at IS NULL",
+                       (now, room_id, player["id"]))
+
+    def voice_removals(self):
+        with self.transaction() as db:
+            now = int(self.clock())
+            self._expire(db, now)
+            pending = db.execute("""SELECT room_id, identity FROM room_voice
+                WHERE revoked_at IS NOT NULL AND next_removal_at<=?
+                ORDER BY next_removal_at, revoked_at LIMIT 8""", (now,)).fetchall()
+            db.executemany("UPDATE room_voice SET next_removal_at=? WHERE identity=?",
+                           ((now + REAPER_INTERVAL, row["identity"]) for row in pending))
+            return [(row["room_id"], row["identity"], now) for row in pending]
+
+    def complete_voice_removal(self, identity, now):
+        with self.transaction() as db:
+            # Retry removal while the last issued admission token could still be presented.
+            db.execute("DELETE FROM room_voice WHERE identity=? AND revoked_at IS NOT NULL AND token_expires_at<=?",
+                       (identity, now))
 
     def _pair(self, db, player_id, room_id, generation):
         room = self._require_member(db, player_id, room_id)

@@ -32,4 +32,16 @@
   <string name="online_room_active">Active System Link room</string>
   <string name="online_room_recovering">Reconnecting to the room service…</string>
   <string name="online_room_membership_ended">Room access ended. Open an invitation or enter a code to join again.</string>
+  <string name="room_voice_title">Room voice</string>
+  <string name="room_voice_off">Voice is off</string>
+  <string name="room_voice_connecting">Connecting voice…</string>
+  <string name="room_voice_ready">Voice connected</string>
+  <string name="room_voice_recovering">Reconnecting voice…</string>
+  <string name="room_voice_listen_on">Listen</string>
+  <string name="room_voice_listen_off">Stop listening</string>
+  <string name="room_voice_mic_on">Enable microphone</string>
+  <string name="room_voice_mic_off">Mute microphone</string>
+  <string name="room_voice_hold">Hold to talk</string>
+  <string name="room_voice_mic_denied">Microphone access is off. You can still listen and play.</string>
+  <string name="room_voice_permission_ready">Microphone available. Press again to speak.</string>
 </resources>

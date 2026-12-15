@@ -27,3 +27,9 @@ adb shell pm get-app-links io.github.wannamingo.boxforever.onlinem1https.debug
 Allow time for the platform verifier to finish. Confirm the test host is `verified`, then open the original invite from another app or through a plain `ACTION_VIEW` with no package or component override. The system should open the invitation dialog directly and one confirmation should put the guest in the same room. Repeat after rotating the guest display while the invite is pending. The off-host and non-invitation URLs should remain with the browser. Do not copy tokens or invitation URLs into reports. [Android device verification procedure](https://developer.android.com/training/app-links/verify-applinks)
 
 The earlier loopback APK remains available for transport tests. The HTTPS build can exercise invitation routing and room admission independently of a TURN allocation or match.
+
+## Room voice QA
+
+Add `-PboxForeverOnlineVoice=true` together with the configured room origin. Start a room service with optional LiveKit credentials as described in the [room service README](../online/rooms/README.md#голос-закрытой-комнаты). The standard APK omits the voice SDK and microphone permission.
+
+With two devices in the same Halo 2 room, verify both can listen before either requests access to the microphone. Deny the first permission request, then grant it and check explicit mute and push-to-talk. Verify the other device can hear the speaker. Open the voice panel over the running game and use the gamepad to start and release PTT while the game continues. Verify that returning to the library keeps room membership, and that leaving the room or losing the membership lease ends voice. The voice check is independent of the Halo 2 System Link match test.

@@ -54,6 +54,7 @@ import com.rfandango.haku_x.online.RoomMembership
 import com.rfandango.haku_x.online.RoomPanel
 import com.rfandango.haku_x.online.RoomPanelRequest
 import com.rfandango.haku_x.online.RoomRun
+import com.rfandango.haku_x.online.RoomVoice
 
 private object Routes {
   const val MIGRATE = "migrate"
@@ -111,6 +112,7 @@ internal fun HakuXApp(
   announceRelease: Boolean = true,
   incomingRoom: RoomPanelRequest? = null,
   roomMembership: RoomMembership? = null,
+  roomVoice: RoomVoice? = null,
   onRoomDismiss: () -> Unit = {},
   onLaunchOnline: (Game, RoomRun) -> Unit = { _, _ -> },
 ) {
@@ -327,7 +329,7 @@ internal fun HakuXApp(
     }
   }
   if (roomMembership != null) (incomingRoom ?: roomPanel)?.let { room ->
-    RoomPanel(room, roomMembership, libraryState.games.filter { libraryState.info[it.uri]?.titleId == RoomRun.HALO_ID },
+    RoomPanel(room, roomMembership, roomVoice, libraryState.games.filter { libraryState.info[it.uri]?.titleId == RoomRun.HALO_ID },
       onDismiss = { roomPanel = null; onRoomDismiss() }, launch = onLaunchOnline)
   }
 }

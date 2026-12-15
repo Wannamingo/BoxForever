@@ -15,6 +15,7 @@ from wsgiref.simple_server import make_server
 
 from .model import BUILD, LEASE_SECONDS, PROFILE, Rooms, TURN_SECONDS
 from .server import ASSET_LINKS_PATH, LocalHTTPServer, QuietHandler, Service, association
+from .voice import LiveKitVoice, VOICE_TOKEN_SECONDS
 
 
 GAME = {"profileId": PROFILE["id"], "profileRevision": PROFILE["revision"], "build": BUILD}
@@ -207,6 +208,57 @@ class RoomsTest(unittest.TestCase):
         self.assertIsNone(self.call("GET", "/v1/rooms/current", owner["token"])["room"])
         self.assertEqual(self.call("POST", f"{prefix}/heartbeat", owner["token"], status=403)["error"],
                          "membership_inactive")
+
+    def test_voice_grant_is_room_scoped_and_leaving_game_room_revokes_identity(self):
+        secret = b"a-test-voice-secret-of-at-least-32-bytes"
+        self.rooms.voice = LiveKitVoice("wss://voice.example", "voice-test", secret)
+        owner, guest, room = self.pair()
+        prefix = f"/v1/rooms/{room['id']}"
+        self.assertTrue(room["voiceAvailable"])
+        self.assertEqual(self.call("POST", f"{prefix}/voice/token", self.player()["token"], {}, 403)["error"],
+                         "membership_inactive")
+        credential = self.call("POST", f"{prefix}/voice/token", guest["token"], {})
+        self.assertEqual(credential["url"], "wss://voice.example")
+        header, payload, signature = credential["token"].split(".")
+        expected = base64.urlsafe_b64encode(hmac.digest(secret, f"{header}.{payload}".encode(), "sha256")).rstrip(b"=")
+        self.assertEqual(signature.encode(), expected)
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        self.assertEqual(claims["video"]["room"], "boxforever-" + room["id"])
+        self.assertTrue(claims["video"]["canSubscribe"])
+        self.assertEqual(claims["video"]["canPublishSources"], ["microphone"])
+        self.assertFalse(claims["video"]["canPublishData"])
+        self.assertNotIn("roomAdmin", claims["video"])
+        self.assertEqual(claims["exp"], self.now + VOICE_TOKEN_SECONDS)
+        self.assertEqual(credential, self.call("POST", f"{prefix}/voice/token", guest["token"], {}))
+        self.call("POST", f"{prefix}/leave", guest["token"], status=204)
+        self.assertEqual(self.rooms.voice_removals(), [(room["id"], claims["sub"], self.now)])
+        self.rooms.complete_voice_removal(claims["sub"], self.now)
+        self.join(guest, {"code": self.create(owner)["invite"]["code"]})
+        restored = self.call("POST", f"{prefix}/voice/token", guest["token"], {})
+        self.assertNotEqual(restored["token"], credential["token"])
+        self.now += VOICE_TOKEN_SECONDS
+        self.assertEqual(self.rooms.voice_removals(), [(room["id"], claims["sub"], self.now)])
+        self.rooms.complete_voice_removal(claims["sub"], self.now)
+        self.assertEqual(self.rooms.voice_removals(), [])
+        self.assertIsNotNone(self.call("GET", "/v1/rooms/current", owner["token"])["room"])
+
+    def test_voice_opt_out_preserves_membership_and_bounds_grant_by_lease(self):
+        owner, guest, room = self.pair()
+        prefix = f"/v1/rooms/{room['id']}"
+        self.assertFalse(room["voiceAvailable"])
+        self.assertEqual(self.call("POST", f"{prefix}/voice/token", owner["token"], {}, 404)["error"], "voice_disabled")
+        self.rooms.voice = LiveKitVoice("wss://voice.example", "voice-test", b"x" * 48)
+        self.now += LEASE_SECONDS - 4
+        initial = self.call("POST", f"{prefix}/voice/token", guest["token"], {})
+        self.assertEqual(initial["expiresAt"], self.now + 4)
+        self.call("POST", f"{prefix}/voice/leave", guest["token"], status=204)
+        self.assertEqual(len(self.call("GET", "/v1/rooms/current", guest["token"])["room"]["members"]), 2)
+        self.assertEqual(len(self.rooms.voice_removals()), 1)
+        fresh = self.call("POST", f"{prefix}/voice/token", guest["token"], {})
+        self.assertNotEqual(fresh["token"], initial["token"])
+        self.now += 6
+        self.assertEqual(len(self.rooms.voice_removals()), 2)
+        self.assertIsNone(self.call("GET", "/v1/rooms/current", guest["token"])["room"])
 
     def test_transport_credentials_and_exact_sdp_exchange(self):
         owner, guest, room = self.pair()

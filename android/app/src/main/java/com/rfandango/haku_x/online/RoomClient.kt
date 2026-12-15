@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 internal class RoomFailure(val code: String) : IOException(code)
@@ -15,7 +16,7 @@ internal data class RoomInvite(val owner: String, val title: String)
 internal data class RoomLink(val code: String, val url: String)
 internal data class PrivateRoom(
   val id: String, val ownerId: String, val names: List<String>, val generation: Long,
-  val leaseSeconds: Long, val link: RoomLink?,
+  val leaseSeconds: Long, val link: RoomLink?, val voiceAvailable: Boolean = false,
 )
 
 internal class RoomClient(context: Context) : RoomMembership.Directory {
@@ -53,6 +54,17 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   fun send(id: String, generation: Long, sdp: String) {
     roomAction(id, "transport/sdp", JSONObject().put("generation", generation).put("sdp", sdp))
   }
+  fun voiceToken(id: String): RoomVoiceTicket {
+    val answer = roomAction(id, "voice/token")
+    val url = answer.getString("url")
+    val endpoint = URI(url)
+    val secure = endpoint.scheme == "wss" ||
+      (endpoint.scheme == "ws" && endpoint.host in setOf("127.0.0.1", "localhost") && origin.startsWith("http://127.0.0.1:"))
+    if (!secure || endpoint.host.isNullOrBlank() || endpoint.userInfo != null || endpoint.fragment != null ||
+      endpoint.query != null || endpoint.path !in setOf("", "/")) throw RoomFailure("invalid_voice_endpoint")
+    return RoomVoiceTicket(url, answer.getString("token"))
+  }
+
   fun receive(id: String, generation: Long): String? =
     existing("GET", "/v1/rooms/$id/transport/sdp?generation=$generation").let { response ->
       if (response.isNull("sdp")) null else response.getString("sdp")
@@ -133,7 +145,8 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     val names = (0 until members.length()).map { members.getJSONObject(it).getString("name") }
     val remaining = value.getLong("membershipExpiresAt") - value.getLong("serverTime")
     return PrivateRoom(id, value.getString("ownerId"), names, value.getLong("generation"),
-      remaining.coerceIn(0, 600), value.optJSONObject("invite")?.let { RoomLink(it.getString("code"), it.getString("url")) })
+      remaining.coerceIn(0, 600), value.optJSONObject("invite")?.let { RoomLink(it.getString("code"), it.getString("url")) },
+      value.optBoolean("voiceAvailable"))
   }
 
   companion object {

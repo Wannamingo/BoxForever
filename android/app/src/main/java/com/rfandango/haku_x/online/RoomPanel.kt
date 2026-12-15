@@ -38,7 +38,7 @@ internal class RoomPanelRequest(val game: Game? = null, val token: String? = nul
 
 @Composable
 internal fun RoomPanel(
-  request: RoomPanelRequest, membership: RoomMembership, candidates: List<Game>, onDismiss: () -> Unit,
+  request: RoomPanelRequest, membership: RoomMembership, voice: RoomVoice?, candidates: List<Game>, onDismiss: () -> Unit,
   launch: (Game, RoomRun) -> Unit,
 ) {
   val context = LocalContext.current
@@ -134,6 +134,7 @@ internal fun RoomPanel(
               }
             }
             Text(stringResource(if (room.names.size < 2) R.string.online_room_waiting else R.string.online_room_match_hint))
+            voice?.let { RoomVoiceControls(it) }
             TextButton(enabled = !busy, onClick = { act {
               io {
                 membership.change {

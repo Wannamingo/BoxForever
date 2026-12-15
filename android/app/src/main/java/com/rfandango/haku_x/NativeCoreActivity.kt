@@ -18,6 +18,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import com.rfandango.haku_x.online.GameRoomVoice
 import com.rfandango.haku_x.online.RoomClient
 import com.rfandango.haku_x.online.RoomControlService
 import com.rfandango.haku_x.online.RoomRun
@@ -108,9 +109,15 @@ import org.libsdl.app.SDLActivity
  */
 class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var roomBound = false
+  private var gameRoomVoice: GameRoomVoice? = null
   private val roomControl = object : ServiceConnection {
-    override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
-    override fun onServiceDisconnected(name: ComponentName) = Unit
+    override fun onServiceConnected(name: ComponentName, service: IBinder) {
+      gameRoomVoice?.bind(service)
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+      gameRoomVoice?.disconnected()
+    }
   }
   override fun attachBaseContext(base: Context) {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
@@ -720,6 +727,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
     if (RoomClient.origin.isNotEmpty()) RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.let { run ->
+      if (BuildConfig.ONLINE_VOICE) {
+        gameRoomVoice = GameRoomVoice(this).also { voice ->
+          mLayout?.addView(voice.view, RelativeLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            addRule(RelativeLayout.ALIGN_PARENT_TOP)
+            addRule(RelativeLayout.CENTER_HORIZONTAL)
+            topMargin = (36 * resources.displayMetrics.density).toInt()
+          })
+        }
+      }
       roomBound = bindService(Intent(this, RoomControlService::class.java)
         .setData(Uri.parse("boxforever-private://run/${run.id}")), roomControl, Context.BIND_AUTO_CREATE)
     }
@@ -1102,6 +1119,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) hideSystemBars() else {
+      gameRoomVoice?.releaseHold()
       fastForwardOwner = null
       stopLoupe()
       onScreenController?.resetAllInputs()
@@ -1124,6 +1142,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onPause() {
+    gameRoomVoice?.stopTalking()
     fpsHandler.removeCallbacks(calibrationPrompt)
     calibration.pause()
     experience.clearKeys { router?.onKey(it) }
@@ -1138,7 +1157,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     super.onPause()
   }
 
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+    if (requestCode == GameRoomVoice.MIC_PERMISSION) {
+      gameRoomVoice?.permissionResult(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+      return
+    }
+    super.onRequestPermissionsResult(requestCode, permissions, results)
+  }
+
   override fun onDestroy() {
+    gameRoomVoice?.stopTalking()
     if (roomBound) unbindService(roomControl)
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
@@ -1684,6 +1712,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     item(PauseActionId.EXIT, exit) { requestExitGame() }
     item(PauseActionId.RESUME, R.string.overlay_menu_resume) {}
+    gameRoomVoice?.takeIf { it.available }?.let { voice ->
+      item(PauseActionId.ROOM_VOICE, R.string.room_voice_title, voice::expand)
+    }
     item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
     if (states) {
       item(PauseActionId.SAVE, R.string.overlay_menu_save_state) { saveStates.showSlots(save = true) }
@@ -2549,6 +2580,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       return true
     }
     val padRouter = router
+    if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
+      gameRoomVoice?.handleController(event) == true) return true
     if (editorBar == null && menuDialogs == 0) {
       val gamepad = Controllers.isGameController(event.device)
       val direct = experience.directShortcutKey(event, gamepad)
@@ -2591,6 +2624,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   override fun onInputDeviceAdded(deviceId: Int) = onControllersChanged()
   override fun onInputDeviceRemoved(deviceId: Int) {
+    gameRoomVoice?.controllerRemoved(deviceId)
     if (loupe.owner == deviceId) stopLoupe()
     if (fastForwardOwner == deviceId) stopFastForward()
     experience.forgetKeys(deviceId)

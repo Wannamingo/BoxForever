@@ -32,4 +32,16 @@
   <string name="online_room_active">Активная комната System Link</string>
   <string name="online_room_recovering">Восстанавливаем связь с комнатой…</string>
   <string name="online_room_membership_ended">Доступ к комнате закончился. Чтобы войти снова, откройте приглашение или введите код.</string>
+  <string name="room_voice_title">Голос комнаты</string>
+  <string name="room_voice_off">Голос выключен</string>
+  <string name="room_voice_connecting">Подключаем голос…</string>
+  <string name="room_voice_ready">Голос подключён</string>
+  <string name="room_voice_recovering">Восстанавливаем голос…</string>
+  <string name="room_voice_listen_on">Слушать</string>
+  <string name="room_voice_listen_off">Не слушать</string>
+  <string name="room_voice_mic_on">Включить микрофон</string>
+  <string name="room_voice_mic_off">Выключить микрофон</string>
+  <string name="room_voice_hold">Удерживайте, чтобы говорить</string>
+  <string name="room_voice_mic_denied">Нет доступа к микрофону. Слушать и играть можно.</string>
+  <string name="room_voice_permission_ready">Микрофон доступен. Нажмите ещё раз, чтобы говорить.</string>
 </resources>

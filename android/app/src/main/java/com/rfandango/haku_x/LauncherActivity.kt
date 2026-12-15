@@ -74,6 +74,7 @@ import com.rfandango.haku_x.online.RoomMembership
 import com.rfandango.haku_x.online.RoomInviteLinks
 import com.rfandango.haku_x.online.RoomPanelRequest
 import com.rfandango.haku_x.online.RoomRun
+import com.rfandango.haku_x.online.RoomVoice
 import com.rfandango.haku_x.ui.HakuXApp
 import com.rfandango.haku_x.ui.theme.AppTheme
 import com.rfandango.haku_x.ui.theme.HakuXTheme
@@ -111,14 +112,18 @@ class LauncherActivity : ComponentActivity() {
   private var shortcutJob: Job? = null
   private var incomingRoom by mutableStateOf<RoomPanelRequest?>(null)
   private var roomMembership by mutableStateOf<RoomMembership?>(null)
+  private var roomVoice by mutableStateOf<RoomVoice?>(null)
   private var roomBound = false
   private val roomConnection = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-      roomMembership = (binder as RoomControlService.LibraryBinding).rooms
+      val binding = binder as RoomControlService.LibraryBinding
+      roomMembership = binding.rooms
+      roomVoice = binding.roomVoice
     }
 
     override fun onServiceDisconnected(name: ComponentName) {
       roomMembership = null
+      roomVoice = null
     }
   }
   private var preparing by mutableStateOf<GameSources.Progress?>(null)
@@ -292,6 +297,7 @@ class LauncherActivity : ComponentActivity() {
               openInsignia = openInsignia,
               incomingRoom = incomingRoom,
               roomMembership = roomMembership,
+              roomVoice = roomVoice,
               onRoomDismiss = { incomingRoom = null },
               onLaunchOnline = { game, run ->
                 Storage.persistPermission(this@LauncherActivity, game.uri)
@@ -373,6 +379,7 @@ class LauncherActivity : ComponentActivity() {
   }
 
   override fun onStop() {
+    roomVoice?.talk(false)
     getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(fullscreenListener)
     super.onStop()
   }

@@ -27,6 +27,8 @@ val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
 val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
 val onlineOrigin = providers.gradleProperty("boxForeverOnlineOrigin").getOrElse("")
+val onlineVoice = providers.gradleProperty("boxForeverOnlineVoice").orNull == "true"
+require(!onlineVoice || onlineOrigin.isNotEmpty()) { "Room voice needs a configured M1 room service" }
 val onlineEndpoint = onlineOrigin.takeIf(String::isNotEmpty)?.let(::URI)
 val onlinePackage = providers.gradleProperty("hakuxApplicationId").orNull
 require(!onlineM0 || providers.gradleProperty("hakuxApplicationId").orNull ==
@@ -81,6 +83,7 @@ android {
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
     buildConfigField("boolean", "ONLINE_M0", onlineM0.toString())
+    buildConfigField("boolean", "ONLINE_VOICE", onlineVoice.toString())
     buildConfigField("String", "ONLINE_ORIGIN", "\"$onlineOrigin\"")
     manifestPlaceholders["boxForeverOnlineHost"] = onlineEndpoint?.host ?: "online.disabled.invalid"
     manifestPlaceholders["boxForeverOnlineScheme"] = if (onlineLoopback) "boxforever-online-qa" else "boxforever-online-disabled"
@@ -169,6 +172,11 @@ android {
   // The repository's mods/ folder as assets/mods (syncModAssets below).
   sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/modAssets").get().asFile)
   slangJniDirectory?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
+  sourceSets.getByName("main").java.srcDir(if (onlineVoice) "src/voiceEnabled/java" else "src/voiceDisabled/java")
+  if (onlineVoice) {
+    sourceSets.getByName("debug").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
+    sourceSets.getByName("release").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
+  }
 }
 
 // The repository's mods/ folder (mods and cheats per game: mods/README.md),
@@ -181,6 +189,7 @@ val syncModAssets = tasks.register<Sync>("syncModAssets") {
 tasks.named("preBuild") { dependsOn(syncModAssets) }
 
 dependencies {
+  if (onlineVoice) implementation("io.livekit:livekit-android:2.30.0")
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("androidx.documentfile:documentfile:1.0.1")
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
