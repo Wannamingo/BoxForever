@@ -66,7 +66,6 @@ import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.input.InputCapture
 import com.rfandango.haku_x.online.RoomClient
-import com.rfandango.haku_x.online.RoomInviteActivity
 import com.rfandango.haku_x.online.RoomInviteLinks
 import com.rfandango.haku_x.online.RoomPanelRequest
 import com.rfandango.haku_x.online.RoomRun
@@ -465,13 +464,16 @@ class LauncherActivity : ComponentActivity() {
   }
 
   private fun openOnlineInvite(): Boolean {
-    if (!intent.hasExtra(RoomInviteActivity.INVITE)) return false
-    if (RoomClient.origin.isNotEmpty()) {
-      intent.getStringExtra(RoomInviteActivity.INVITE)?.takeIf(RoomInviteLinks::validToken)?.let { token ->
-        incomingRoom = RoomPanelRequest(token = token)
-      }
+    val data = intent.data ?: return false
+    if (RoomClient.origin.isEmpty() || intent.action != Intent.ACTION_VIEW) return false
+    val token = RoomInviteLinks.token(data.toString(), RoomClient.origin)
+    if (token != null) {
+      incomingRoom = RoomPanelRequest(token = token)
+    } else if (data.scheme != "boxforever-online-qa" &&
+      !(data.scheme.equals("https", ignoreCase = true) && data.encodedPath?.startsWith("/online/invite/") == true)) {
+      return false
     }
-    intent.removeExtra(RoomInviteActivity.INVITE)
+    intent.data = null
     return true
   }
 

@@ -81,9 +81,9 @@
       </intent-filter>
     </activity>
 
-    <activity
+    <activity-alias
       android:name=".online.RoomInviteActivity"
-      android:theme="@android:style/Theme.NoDisplay"
+      android:targetActivity=".LauncherActivity"
       android:enabled="${boxForeverOnlineEnabled}"
       android:exported="true">
       <intent-filter android:autoVerify="true">
@@ -98,7 +98,7 @@
         <category android:name="android.intent.category.BROWSABLE" />
         <data android:scheme="${boxForeverOnlineScheme}" android:host="invite" />
       </intent-filter>
-    </activity>
+    </activity-alias>
     <service android:name=".online.RoomControlService" android:exported="false" />
 
     <!-- A title's quick reboot into another of its XBEs: the core starts
