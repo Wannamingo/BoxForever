@@ -96,9 +96,14 @@ internal class RoomControlService : Service() {
           if (File(run.directory, "retry.request").exists()) {
             if (retrySince == 0L) retrySince = now
           } else retrySince = 0L
-          if (room.generation != generation) {
+          if (room.generation < generation) {
+            // The prepare response can be ahead of the next room status poll.
+            delay(250)
+            continue
+          }
+          if (room.generation > generation) {
             if (retry) throw RoomFailure("retry_limit")
-            run.configure(client.prepare(room, run.build))
+            run.configure(client.prepare(room, run.build, run.id))
             retry = true
             generation = room.generation
             posted = false
@@ -124,7 +129,7 @@ internal class RoomControlService : Service() {
           throw e
         } catch (e: RoomFailure) {
           if (e.code in setOf("membership_inactive", "session_expired", "waiting_for_peer", "retry_limit",
-              "description_already_set", "invalid_sdp", "invalid_transport")) {
+              "description_already_set", "transport_replaced", "invalid_sdp", "invalid_transport")) {
             Log.i(TAG, "Signaling ended (${e.code})")
             return
           }

@@ -246,6 +246,38 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual(self.call("POST", f"{prefix}/prepare", guest["token"], {**GAME, "generation": next_epoch}, 403)["error"],
                          "membership_inactive")
 
+    def test_fresh_launch_after_in_place_retry_replaces_old_description(self):
+        owner, guest, room = self.pair()
+        prefix = f"/v1/rooms/{room['id']}/transport"
+        host_run, old_run, new_run = "a" * 32, "b" * 32, "c" * 32
+
+        def prepare(player, run, generation, *, fresh=False, status=200):
+            return self.call("POST", f"{prefix}/prepare", player["token"],
+                             {**GAME, "generation": generation, "runId": run, "newLaunch": fresh}, status)
+
+        original = room["generation"]
+        prepare(owner, host_run, original, fresh=True)
+        prepare(guest, old_run, original, fresh=True)
+        retry = self.call("POST", f"{prefix}/restart", owner["token"], {"generation": original})["generation"]
+        prepare(owner, host_run, retry)
+        prepare(guest, old_run, retry)
+        self.call("POST", f"{prefix}/sdp", owner["token"], {"generation": retry, "sdp": OFFER})
+        self.call("POST", f"{prefix}/sdp", guest["token"], {"generation": retry, "sdp": ANSWER})
+
+        fresh = prepare(guest, new_run, retry, fresh=True)["generation"]
+        self.assertEqual(fresh, retry + 1)
+        self.assertEqual(prepare(guest, old_run, fresh, status=409)["error"], "transport_replaced")
+        self.assertEqual(prepare(guest, new_run, fresh, fresh=True)["generation"], fresh)
+        self.assertIsNone(self.call("GET", f"{prefix}/sdp?generation={fresh}", guest["token"])["sdp"])
+        self.assertEqual(self.call("POST", f"{prefix}/sdp", guest["token"],
+                                   {"generation": retry, "sdp": ANSWER}, 409)["error"], "stale_generation")
+        prepare(owner, host_run, fresh)
+        self.call("POST", f"{prefix}/sdp", owner["token"], {"generation": fresh, "sdp": OFFER})
+        self.call("POST", f"{prefix}/sdp", guest["token"], {"generation": fresh, "sdp": ANSWER})
+        restored = self.call("GET", "/v1/rooms/current", guest["token"])["room"]
+        self.assertEqual(restored["id"], room["id"])
+        self.assertEqual(len(restored["members"]), 2)
+
     def test_restart_preserves_invitation_and_membership_but_discards_signaling(self):
         owner, guest, room = self.pair()
         invite = self.create(owner)["invite"]

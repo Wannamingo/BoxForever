@@ -101,32 +101,27 @@ internal class RoomRun private constructor(val directory: File) {
     suspend fun stage(context: Context, build: JSONObject, membership: RoomMembership, roomId: String): RoomRun {
       if (hasRunningGame(context)) throw RoomFailure("game_running")
       val client = RoomClient(context)
+      val runId = UUID.randomUUID().toString().replace("-", "")
       var status = membership.requireRoom(roomId, renew = true)
-      var room = checkNotNull(status.room)
-      val prefs = context.getSharedPreferences("online_private_rooms", Context.MODE_PRIVATE)
-      if (prefs.getLong("generation:${room.id}", -1) == room.generation) {
-        try {
-          client.restart(room.id, room.generation)
-        } catch (error: RoomFailure) {
-          if (error.code != "stale_generation") throw error
-        }
+      val transport = try {
+        client.prepare(checkNotNull(status.room), build, runId, newLaunch = true)
+      } catch (error: RoomFailure) {
+        if (error.code != "stale_generation") throw error
         status = membership.requireRoom(roomId)
-        room = checkNotNull(status.room)
+        client.prepare(checkNotNull(status.room), build, runId, newLaunch = true)
       }
-      val transport = client.prepare(room, build)
       val root = root(context)
       val cutoff = System.currentTimeMillis() - 86_400_000
       root.listFiles()?.filter { RoomClient.idPattern.matches(it.name) && it.lastModified() < cutoff }
         ?.forEach(File::deleteRecursively)
-      val dir = File(root, UUID.randomUUID().toString().replace("-", ""))
+      val dir = File(root, runId)
       if (!dir.mkdirs()) throw IOException("room run storage")
       val run = RoomRun(dir)
       try {
         run.configure(transport)
         run.lease(status.leaseDeadline)
-        run.write("control.json", JSONObject().put("room", room.id).put("generation", room.generation)
+        run.write("control.json", JSONObject().put("room", roomId).put("generation", transport.getLong("generation"))
           .put("build", build.toString()).toString())
-        if (!prefs.edit().putLong("generation:${room.id}", room.generation).commit()) throw IOException("room run storage")
         return run
       } catch (e: Exception) {
         run.done()

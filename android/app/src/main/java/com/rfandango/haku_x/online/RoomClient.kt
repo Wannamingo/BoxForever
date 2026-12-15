@@ -45,8 +45,9 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   override fun heartbeat(id: String): PrivateRoom = roomAction(id, "heartbeat").room()!!
   fun leave(id: String) { roomAction(id, "leave") }
   fun rotate(id: String): PrivateRoom = roomAction(id, "invite").room()!!
-  fun prepare(room: PrivateRoom, build: JSONObject): JSONObject =
-    roomAction(room.id, "transport/prepare", build.put("generation", room.generation))
+  fun prepare(room: PrivateRoom, build: JSONObject, runId: String, newLaunch: Boolean = false): JSONObject =
+    roomAction(room.id, "transport/prepare", JSONObject(build.toString())
+      .put("generation", room.generation).put("runId", runId).put("newLaunch", newLaunch))
   fun restart(id: String, generation: Long): Long =
     roomAction(id, "transport/restart", JSONObject().put("generation", generation)).getLong("generation")
   fun send(id: String, generation: Long, sdp: String) {

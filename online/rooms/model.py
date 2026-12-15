@@ -31,6 +31,7 @@ BUILD = {
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 CODE = re.compile(rf"[{ALPHABET}]{{4}}-?[{ALPHABET}]{{4}}")
+RUN_ID = re.compile(r"[a-f0-9]{32}")
 LEASE_SECONDS = 600
 INVITE_SECONDS = 86400
 SESSION_SECONDS = 30 * 86400
@@ -127,6 +128,7 @@ class Rooms:
             self.db.execute("""CREATE TEMP TABLE transport (
                 room_id TEXT NOT NULL,
                 player_id TEXT NOT NULL,
+                run_id TEXT,
                 sdp TEXT,
                 PRIMARY KEY(room_id, player_id)
             )""")
@@ -383,16 +385,31 @@ class Rooms:
         return room, members
 
     def prepare(self, token, room_id, body):
-        shape(body, ("profileId", "profileRevision", "build", "generation"))
+        shape(body, ("profileId", "profileRevision", "build", "generation"), ("runId", "newLaunch"))
         validate_build(body)
+        run_id = body.get("runId")
+        new_launch = body.get("newLaunch", False)
+        if ("runId" in body and (not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id))
+                or type(new_launch) is not bool or new_launch and run_id is None):
+            raise Rejected(400, "invalid_run")
         with self.session(token) as (db, player, now):
             room, members = self._pair(db, player["id"], room_id, body["generation"])
-            db.execute("INSERT OR IGNORE INTO transport(room_id, player_id) VALUES (?, ?)", (room_id, player["id"]))
+            generation = room["generation"]
+            previous = db.execute("SELECT run_id FROM transport WHERE room_id=? AND player_id=?",
+                                  (room_id, player["id"])).fetchone()
+            if previous is not None and previous["run_id"] != run_id:
+                # Only a new launch can replace the prior run and invalidate both descriptions.
+                if not new_launch:
+                    raise Rejected(409, "transport_replaced")
+                self._reset_transport(db, room_id)
+                generation += 1
+            db.execute("INSERT OR IGNORE INTO transport(room_id, player_id, run_id) VALUES (?, ?, ?)",
+                       (room_id, player["id"], run_id))
             expires = min(now + TURN_SECONDS, *(member["expires_at"] for member in members))
-            suffix = self._invite_value("turn", f"{room_id}:{room['generation']}:{player['id']}")[:16].hex()
+            suffix = self._invite_value("turn", f"{room_id}:{generation}:{player['id']}")[:16].hex()
             username = f"{expires}:{suffix}"
             credential = base64.b64encode(hmac.digest(self.turn_secret, username.encode(), "sha1")).decode()
-            return {"generation": room["generation"], "backend": "libdatachannel", "icePolicy": "auto",
+            return {"generation": generation, "backend": "libdatachannel", "icePolicy": "auto",
                     "role": "offer" if room["owner_id"] == player["id"] else "answer", "expiresAt": expires,
                     "iceServers": [{"urls": [self.stun_url]},
                                    {"urls": [self.turn_url], "username": username, "credential": credential}]}
