@@ -28,14 +28,20 @@ val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == 
 val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
 val onlineOrigin = providers.gradleProperty("boxForeverOnlineOrigin").getOrElse("")
 val onlineVoice = providers.gradleProperty("boxForeverOnlineVoice").orNull == "true"
+val onlineProduction = providers.gradleProperty("boxForeverOnlineProduction").orNull == "true"
+val publicApplicationId = "io.github.wannamingo.boxforever"
 require(!onlineVoice || onlineOrigin.isNotEmpty()) { "Room voice needs a configured room service" }
 val onlineEndpoint = onlineOrigin.takeIf(String::isNotEmpty)?.let(::URI)
 val onlinePackage = providers.gradleProperty("hakuxApplicationId").orNull
+require(!onlineProduction || (onlineEndpoint?.scheme == "https" && onlineVoice &&
+  (onlinePackage == null || onlinePackage == publicApplicationId) && !boxForeverBridge && !httpXisoPrototype)) {
+  "Production Online requires the BoxForever package, an HTTPS origin and room voice"
+}
 require(!onlineM0 || providers.gradleProperty("hakuxApplicationId").orNull ==
   "io.github.wannamingo.boxforever.onlinem0") { "Online M0 requires the isolated QA package" }
 val onlineLoopbackPackages = setOf("io.github.wannamingo.boxforever.onlinem1", "io.github.wannamingo.boxforever.onlinem2")
 require(onlineEndpoint == null || (!onlineM0 &&
-  (onlinePackage in onlineLoopbackPackages || onlinePackage == "io.github.wannamingo.boxforever.onlinem1https"))) {
+  (onlineProduction || onlinePackage in onlineLoopbackPackages || onlinePackage == "io.github.wannamingo.boxforever.onlinem1https"))) {
   "Online rooms require an isolated QA package"
 }
 val onlineLoopback = onlineEndpoint?.let { it.scheme == "http" && it.host == "127.0.0.1" } == true
@@ -74,7 +80,7 @@ android {
 
   defaultConfig {
     applicationId = providers.gradleProperty("hakuxApplicationId")
-      .getOrElse(if (boxForeverBridge) "com.rfandango.haku_x" else "io.github.wannamingo.boxforever")
+      .getOrElse(if (boxForeverBridge) "com.rfandango.haku_x" else publicApplicationId)
     minSdk = 28
     targetSdk = 36
 
@@ -84,11 +90,12 @@ android {
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
     buildConfigField("boolean", "ONLINE_M0", onlineM0.toString())
-    buildConfigField("boolean", "ONLINE_VOICE", onlineVoice.toString())
-    buildConfigField("String", "ONLINE_ORIGIN", "\"$onlineOrigin\"")
-    manifestPlaceholders["boxForeverOnlineHost"] = onlineEndpoint?.host ?: "online.disabled.invalid"
+    buildConfigField("boolean", "ONLINE_VOICE", (onlineVoice && !onlineProduction).toString())
+    buildConfigField("String", "ONLINE_ORIGIN", "\"${if (onlineProduction) "" else onlineOrigin}\"")
+    manifestPlaceholders["boxForeverOnlineHost"] =
+      if (onlineProduction) "online.disabled.invalid" else onlineEndpoint?.host ?: "online.disabled.invalid"
     manifestPlaceholders["boxForeverOnlineScheme"] = if (onlineLoopback) "boxforever-online-qa" else "boxforever-online-disabled"
-    manifestPlaceholders["boxForeverOnlineEnabled"] = (onlineEndpoint != null).toString()
+    manifestPlaceholders["boxForeverOnlineEnabled"] = (onlineEndpoint != null && !onlineProduction).toString()
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     buildConfigField("String", "COMPATIBILITY_CATALOG_URL", "\"$compatibilityUrl\"")
     buildConfigField("String", "COMPATIBILITY_REPORT_URL", "\"$compatibilityReportUrl\"")
@@ -139,6 +146,12 @@ android {
       resValue("string", "app_name", providers.gradleProperty("hakuxAppName").getOrElse("BoxForever"))
       isDebuggable = false
       isMinifyEnabled = true
+      if (onlineProduction) {
+        buildConfigField("boolean", "ONLINE_VOICE", "true")
+        buildConfigField("String", "ONLINE_ORIGIN", "\"$onlineOrigin\"")
+        manifestPlaceholders["boxForeverOnlineEnabled"] = "true"
+        manifestPlaceholders["boxForeverOnlineHost"] = checkNotNull(onlineEndpoint?.host)
+      }
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro"
@@ -175,7 +188,7 @@ android {
   slangJniDirectory?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
   sourceSets.getByName("main").java.srcDir(if (onlineVoice) "src/voiceEnabled/java" else "src/voiceDisabled/java")
   if (onlineVoice) {
-    sourceSets.getByName("debug").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
+    if (!onlineProduction) sourceSets.getByName("debug").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
     sourceSets.getByName("release").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
   }
 }
