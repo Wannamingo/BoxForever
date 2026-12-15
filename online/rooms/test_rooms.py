@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from wsgiref.simple_server import make_server
 
 from .model import BUILD, LEASE_SECONDS, PROFILE, Rooms, TURN_SECONDS
-from .server import LocalHTTPServer, QuietHandler, Service
+from .server import ASSET_LINKS_PATH, LocalHTTPServer, QuietHandler, Service, association
 
 
 GAME = {"profileId": PROFILE["id"], "profileRevision": PROFILE["revision"], "build": BUILD}
@@ -120,6 +120,32 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual(len(joined["members"]), 2)
         self.assertEqual(self.join(guest, {"token": token})["room"], joined)
         self.assertEqual(self.call("GET", "/v1/rooms/current", status=401)["error"], "authentication_required")
+
+    def test_asset_links_serves_only_the_configured_https_app_and_signing_certificate(self):
+        package = "io.github.wannamingo.boxforever.onlinem1.debug"
+        fingerprint = "8a" * 32
+        canonical = ":".join(["8A"] * 32)
+        self.call("GET", ASSET_LINKS_PATH, status=404)
+        self.service.asset_links = association("https://qa.example", package, [fingerprint, canonical])
+        payload = [{"relation": ["delegate_permission/common.handle_all_urls"], "target": {
+            "namespace": "android_app", "package_name": package, "sha256_cert_fingerprints": [canonical]}}]
+        status, response, headers = self.http("GET", ASSET_LINKS_PATH)
+        self.assertEqual((status, response), (200, payload))
+        self.assertTrue(headers["Content-Type"].startswith("application/json"))
+        self.assertNotIn("Location", headers)
+        self.assertEqual(self.http("HEAD", ASSET_LINKS_PATH)[:2], (200, ""))
+        self.call("POST", ASSET_LINKS_PATH, status=405)
+        self.call("GET", ASSET_LINKS_PATH + "/", status=404)
+        for origin, target, certs in (
+            ("http://127.0.0.1:8787", package, [fingerprint]),
+            ("https://qa.example:8443", package, [fingerprint]),
+            ("https://qa.example", package, []),
+            ("https://qa.example", None, [fingerprint]),
+            ("https://qa.example", "bad package", [fingerprint]),
+            ("https://qa.example", package, ["8A8A"]),
+        ):
+            with self.subTest(origin=origin, package=target, fingerprints=certs), self.assertRaises(ValueError):
+                association(origin, target, certs)
 
     def test_invite_admission_is_atomic_and_id_alone_is_insufficient(self):
         owner, a, b = [self.player() for _ in range(3)]

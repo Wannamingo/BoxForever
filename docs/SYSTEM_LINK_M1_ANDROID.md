@@ -11,6 +11,17 @@ The app validates the selected local image by reading its default XBE. It checks
 - Build the native M0 backend as described in [the native build instructions](SYSTEM_LINK_M0.md), using this worktree. Stage the resulting `libhakuxcore.so` and `libdatachannel.so` in the same JNI directory as the other app libraries.
 - Use `-PhakuxApplicationId=io.github.wannamingo.boxforever.onlinem1 -PboxForeverOnlineOrigin=http://127.0.0.1:8787` with `:app:assembleDebug` for the isolated loopback QA build. The M0 ADB stage flag is not needed. An unspecified origin disables the M1 entry points.
 - Start the [room API](../online/rooms/README.md) with a real coturn endpoint. Forward each device's loopback port using `adb -s SERIAL reverse tcp:8787 tcp:8787`. The QA invite page has a button to open the invite in Android. USB carries HTTP control traffic only. Compare the selected routes and play a real game with the consoles on different networks.
-- For a configured HTTPS origin Android uses the `/online/invite/` App Link filter. A host dedicated to the approved package and signing certificate must publish its Digital Asset Links association before the operating system can verify that path. [Android App Links verification](https://developer.android.com/training/app-links/verify-applinks)
+## HTTPS App Links gate
 
-The signed QA APK uses a loopback control origin. An externally verified HTTPS App Link needs its own host configuration and hardware test.
+Use the isolated package `io.github.wannamingo.boxforever.onlinem1https` and set `-PboxForeverOnlineOrigin=https://<qa-host>` for `:app:assembleDebug`. Verify the signed APK with `apksigner verify --print-certs`. Pass its actual Android package (including `.debug`) and signing certificate SHA-256 to the room service using `--android-package` and `--android-cert-sha256`. Use the same HTTPS origin on the service and the APK. The association must be available as `https://<qa-host>/.well-known/assetlinks.json` with a successful JSON response and no redirect. Route that path, `/online/invite/*` and `/v1/*` through the HTTPS reverse proxy. [Android App Links association](https://developer.android.com/training/app-links/configure-assetlinks)
+
+With the guest's fresh QA package absent, open the invitation normally from another app and verify the browser fallback can install BoxForever or show the manual code. Install the matching signed QA APK. Add the supported Halo 2 image through the library. Then force Android domain verification and check the state of the intended hostname.
+
+```sh
+adb shell pm verify-app-links --re-verify io.github.wannamingo.boxforever.onlinem1https.debug
+adb shell pm get-app-links io.github.wannamingo.boxforever.onlinem1https.debug
+```
+
+Allow time for the platform verifier to finish. Confirm the test host is `verified`, then open the original invite from another app or through a plain `ACTION_VIEW` with no package or component override. The system should open the invitation dialog directly and one confirmation should put the guest in the same room. Repeat after rotating the guest display while the invite is pending. The off-host and non-invitation URLs should remain with the browser. Do not copy tokens or invitation URLs into reports. [Android device verification procedure](https://developer.android.com/training/app-links/verify-applinks)
+
+The earlier loopback APK remains available for transport tests. The HTTPS build can exercise invitation routing and room admission independently of a TURN allocation or match.

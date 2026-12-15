@@ -9,7 +9,7 @@ internal class RoomInviteActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     if (intent.action == Intent.ACTION_VIEW) {
-      intent.dataString?.let(RoomClient::inviteToken)?.let { token ->
+      intent.dataString?.let { RoomInviteLinks.token(it, RoomClient.origin) }?.let { token ->
         startActivity(Intent(this, LauncherActivity::class.java).putExtra(INVITE, token))
       }
     }

@@ -7,7 +7,6 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URL
 
 internal class RoomFailure(val code: String) : IOException(code)
@@ -69,7 +68,7 @@ internal class RoomClient(context: Context) {
 
   private fun register(): String {
     val token = request("POST", "/v1/players", JSONObject(), null).getString("token")
-    if (!tokenPattern.matches(token) || !prefs.edit().putString("token", token).commit()) throw IOException("session storage")
+    if (!RoomInviteLinks.validToken(token) || !prefs.edit().putString("token", token).commit()) throw IOException("session storage")
     return token
   }
 
@@ -128,30 +127,14 @@ internal class RoomClient(context: Context) {
     const val PROFILE = "halo2-usa-europe-base"
     val origin = BuildConfig.ONLINE_ORIGIN
     internal val idPattern = Regex("[a-f0-9]{32}")
-    private val tokenPattern = Regex("[A-Za-z0-9_-]{43}")
     private val codePattern = Regex("[0-9A-HJKMNP-TV-Z]{4}-?[0-9A-HJKMNP-TV-Z]{4}", RegexOption.IGNORE_CASE)
     private val registration = Any()
 
     fun code(value: String): JSONObject = value.trim().takeIf(codePattern::matches)?.let { JSONObject().put("code", it) }
       ?: throw RoomFailure("invalid_invite")
 
-    fun token(value: String): JSONObject = value.takeIf(tokenPattern::matches)?.let { JSONObject().put("token", it) }
+    fun token(value: String): JSONObject = value.takeIf(RoomInviteLinks::validToken)?.let { JSONObject().put("token", it) }
       ?: throw RoomFailure("invalid_invite")
-
-    fun inviteToken(link: String): String? {
-      if (origin.isEmpty()) return null
-      val uri = runCatching { URI(link) }.getOrNull() ?: return null
-      val expected = URI(origin)
-      if (uri.rawQuery != null || uri.rawFragment != null || uri.rawUserInfo != null) return null
-      val candidate = when {
-        uri.scheme == expected.scheme && uri.host == expected.host && uri.port == expected.port &&
-          uri.rawPath?.startsWith("/online/invite/") == true -> uri.rawPath.removePrefix("/online/invite/")
-        expected.scheme == "http" && expected.host == "127.0.0.1" &&
-          uri.scheme == "boxforever-online-qa" && uri.host == "invite" && uri.port == -1 -> uri.rawPath?.removePrefix("/")
-        else -> null
-      }
-      return candidate?.takeIf(tokenPattern::matches)
-    }
 
     fun build(id: String, revision: Long, digest: String, mods: List<String>) = JSONObject()
       .put("profileId", PROFILE).put("profileRevision", 1)

@@ -67,6 +67,7 @@ import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.input.InputCapture
 import com.rfandango.haku_x.online.RoomClient
 import com.rfandango.haku_x.online.RoomInviteActivity
+import com.rfandango.haku_x.online.RoomInviteLinks
 import com.rfandango.haku_x.online.RoomPanelRequest
 import com.rfandango.haku_x.online.RoomRun
 import com.rfandango.haku_x.ui.HakuXApp
@@ -183,6 +184,12 @@ class LauncherActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (RoomClient.origin.isNotEmpty()) {
+      savedInstanceState?.getString(STATE_ROOM_INVITE)?.takeIf(RoomInviteLinks::validToken)?.let {
+        incomingRoom = RoomPanelRequest(token = it)
+      }
+    }
+    val roomOpened = openOnlineInvite() || incomingRoom != null
     runCatching { com.rfandango.haku_x.data.CompatibilityReportJob.schedule(this) }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -272,7 +279,7 @@ class LauncherActivity : ComponentActivity() {
                 Storage.persistPermission(this@LauncherActivity, game.uri)
                 prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, online = run))
               },
-              announceRelease = !openInsignia && intent.action != GameShortcuts.ACTION &&
+              announceRelease = !roomOpened && !openInsignia && intent.action != GameShortcuts.ACTION &&
                 intent.data == null && !intent.hasExtra("rom_path") &&
                 intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank(),
             )
@@ -333,7 +340,12 @@ class LauncherActivity : ComponentActivity() {
         }
       }
     }
-    if (!openOnlineInvite() && !launchPinned() && folderReady) launchExternal()
+    if (!roomOpened && !launchPinned() && folderReady) launchExternal()
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    incomingRoom?.token?.let { outState.putString(STATE_ROOM_INVITE, it) }
   }
 
   override fun onStart() {
@@ -455,8 +467,8 @@ class LauncherActivity : ComponentActivity() {
   private fun openOnlineInvite(): Boolean {
     if (!intent.hasExtra(RoomInviteActivity.INVITE)) return false
     if (RoomClient.origin.isNotEmpty()) {
-      intent.getStringExtra(RoomInviteActivity.INVITE)?.let { token ->
-        if (runCatching { RoomClient.token(token) }.isSuccess) incomingRoom = RoomPanelRequest(token = token)
+      intent.getStringExtra(RoomInviteActivity.INVITE)?.takeIf(RoomInviteLinks::validToken)?.let { token ->
+        incomingRoom = RoomPanelRequest(token = token)
       }
     }
     intent.removeExtra(RoomInviteActivity.INVITE)
@@ -520,6 +532,7 @@ class LauncherActivity : ComponentActivity() {
     const val EXTRA_SETTINGS_GAME_SECTION = "settings_game_section"
     internal const val EXTRA_RETURN_GAME = "return_game"
     private const val TAG = "hakuX-library"
+    private const val STATE_ROOM_INVITE = "state_room_invite"
     /** The dark theme's background (ui/theme Theme.kt), behind Compose. */
     private const val DARK_WINDOW = 0xFF121212.toInt()
     /** Set when a frontend launched the game (no library to go back to). */

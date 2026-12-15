@@ -19,6 +19,9 @@ from .model import PROFILE, Rejected, Rooms, TOKEN, shape
 
 MAX_BODY = 65536
 ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/(heartbeat|leave|invite|transport/(?:prepare|restart|sdp))")
+ASSET_LINKS_PATH = "/.well-known/assetlinks.json"
+ANDROID_PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
+CERT_SHA256 = re.compile(r"(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{64}")
 HEADERS = [
     ("Cache-Control", "no-store"),
     ("Referrer-Policy", "no-referrer"),
@@ -111,11 +114,31 @@ def query_generation(environ):
     return int(values[0])
 
 
+def association(origin, package, fingerprints):
+    if not package and not fingerprints:
+        return None
+    address = urlsplit(origin)
+    if (address.scheme != "https" or address.port not in (None, 443) or
+            not package or not ANDROID_PACKAGE.fullmatch(package) or not fingerprints or
+            len(fingerprints) > 8 or any(not CERT_SHA256.fullmatch(item) for item in fingerprints)):
+        raise ValueError("App Links require an HTTPS origin on port 443, an Android package, and SHA-256 fingerprints")
+    values = {item.replace(":", "").upper() for item in fingerprints}
+    return [{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {
+            "namespace": "android_app",
+            "package_name": package,
+            "sha256_cert_fingerprints": [":".join(value[i:i + 2] for i in range(0, 64, 2)) for value in sorted(values)],
+        },
+    }]
+
+
 class Service:
-    def __init__(self, rooms, install_url, *, trust_local_proxy=False):
+    def __init__(self, rooms, install_url, *, trust_local_proxy=False, asset_links=None):
         self.rooms = rooms
         self.install_url = install_url
         self.trust_local_proxy = trust_local_proxy
+        self.asset_links = asset_links
         self.limits = RateLimits()
 
     def source(self, environ):
@@ -158,6 +181,10 @@ class Service:
         path = environ.get("PATH_INFO", "")
         method = environ["REQUEST_METHOD"]
         token = auth(environ)
+        if path == ASSET_LINKS_PATH and self.asset_links is not None:
+            if method in {"GET", "HEAD"}:
+                return self.json(200, self.asset_links)
+            raise Rejected(405, "method_not_allowed")
         if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
             return self.invitation_page(environ, path.removeprefix("/online/invite/"))
         if method == "GET" and path == "/v1/profiles":
@@ -282,17 +309,21 @@ def main():
     parser.add_argument("--turn-url", type=turn_uri, required=True)
     parser.add_argument("--trust-local-proxy", action="store_true",
                         help="Use X-Real-IP overwritten by an exclusive local HTTPS reverse proxy")
+    parser.add_argument("--android-package", help="Package name from the signed APK or installed app")
+    parser.add_argument("--android-cert-sha256", action="append", default=[],
+                        help="SHA-256 of the APK signing certificate; repeat to specify multiple signing certificates")
     args = parser.parse_args()
     try:
         invite_key = secret_file(args.invite_key_file)
         turn_secret = secret_file(args.turn_secret_file)
-    except argparse.ArgumentTypeError as error:
+        asset_links = association(args.origin, args.android_package, args.android_cert_sha256)
+    except (argparse.ArgumentTypeError, ValueError) as error:
         parser.error(str(error))
     if invite_key == turn_secret:
         parser.error("The invite and TURN secrets must differ")
     rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret)
     try:
-        service = Service(rooms, args.install_url, trust_local_proxy=args.trust_local_proxy)
+        service = Service(rooms, args.install_url, trust_local_proxy=args.trust_local_proxy, asset_links=asset_links)
         with make_server("127.0.0.1", args.port, service,
                          server_class=LocalHTTPServer, handler_class=QuietHandler) as server:
             print(f"BoxForever rooms available on 127.0.0.1:{server.server_port}", flush=True)
