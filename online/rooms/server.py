@@ -319,6 +319,7 @@ def main():
     parser.add_argument("--trust-local-proxy", action="store_true",
                         help="Use X-Real-IP overwritten by an exclusive local HTTPS reverse proxy")
     parser.add_argument("--livekit-url", help="WSS origin for optional room voice")
+    parser.add_argument("--livekit-admin-url", help="Optional private HTTP(S) origin for LiveKit administration")
     parser.add_argument("--livekit-key", help="Server-side LiveKit API key")
     parser.add_argument("--livekit-secret-file", type=Path, help="Server-side LiveKit API secret file")
     parser.add_argument("--android-package", help="Package name from the signed APK or installed app")
@@ -330,9 +331,10 @@ def main():
         turn_secret = secret_file(args.turn_secret_file)
         asset_links = association(args.origin, args.android_package, args.android_cert_sha256)
         voice_args = (args.livekit_url, args.livekit_key, args.livekit_secret_file)
-        if any(voice_args) and not all(voice_args):
+        if (any(voice_args) or args.livekit_admin_url is not None) and not all(voice_args):
             raise ValueError("Provide the URL, API key and API secret file together for LiveKit voice")
-        voice = LiveKitVoice(args.livekit_url, args.livekit_key, secret_file(args.livekit_secret_file)) if all(voice_args) else None
+        voice = (LiveKitVoice(args.livekit_url, args.livekit_key, secret_file(args.livekit_secret_file),
+                              admin_url=args.livekit_admin_url) if all(voice_args) else None)
     except (argparse.ArgumentTypeError, ValueError) as error:
         parser.error(str(error))
     if invite_key == turn_secret:

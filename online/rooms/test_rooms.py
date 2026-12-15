@@ -260,6 +260,25 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual(len(self.rooms.voice_removals()), 2)
         self.assertIsNone(self.call("GET", "/v1/rooms/current", guest["token"])["room"])
 
+    def test_voice_administration_uses_the_private_origin_only(self):
+        for origin in ("http://voice.example", "http://127.0.0.1/path", "https://user@voice.example"):
+            with self.subTest(origin=origin), self.assertRaises(ValueError):
+                LiveKitVoice("wss://voice.example", "voice-test", b"x" * 48, admin_url=origin)
+        self.rooms.voice = LiveKitVoice("wss://voice.example", "voice-test", b"x" * 48,
+                                       admin_url="http://127.0.0.1:7880")
+        _, guest, room = self.pair()
+        credential = self.call("POST", f"/v1/rooms/{room['id']}/voice/token", guest["token"], {})
+        self.assertEqual(credential["url"], "wss://voice.example")
+        self.call("POST", f"/v1/rooms/{room['id']}/leave", guest["token"], status=204)
+        [removal] = self.rooms.voice_removals()
+        with patch("online.rooms.voice.build_opener") as open_factory:
+            opener = open_factory.return_value.open
+            opener.return_value.__enter__.return_value.status = 200
+            self.assertTrue(self.rooms.voice.remove(*removal))
+            request = opener.call_args.args[0]
+            self.assertEqual(request.full_url, "http://127.0.0.1:7880/twirp/livekit.RoomService/RemoveParticipant")
+            self.assertEqual(json.loads(request.data), {"room": "boxforever-" + room["id"], "identity": removal[1]})
+
     def test_transport_credentials_and_exact_sdp_exchange(self):
         owner, guest, room = self.pair()
         outsider = self.player()

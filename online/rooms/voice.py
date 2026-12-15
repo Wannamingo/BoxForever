@@ -24,19 +24,26 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def is_origin(url, secure, local):
+    parsed = urlsplit(url)
+    scheme_ok = parsed.scheme == secure or (parsed.scheme == local and parsed.hostname in {"localhost", "127.0.0.1"})
+    return (scheme_ok and parsed.hostname and parsed.username is None and parsed.password is None
+            and parsed.port != 0 and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+            and not any(c.isspace() or ord(c) < 32 or c == "\\" for c in url))
+
+
 @dataclass(frozen=True)
 class LiveKitVoice:
     url: str
     api_key: str
     secret: bytes
+    admin_url: str | None = None
 
     def __post_init__(self):
-        parsed = urlsplit(self.url)
-        secure = parsed.scheme == "wss" or (parsed.scheme == "ws" and parsed.hostname in {"localhost", "127.0.0.1"})
-        if (not secure or not parsed.hostname or parsed.username is not None or parsed.password is not None
-                or parsed.port == 0 or parsed.path not in ("", "/") or parsed.query or parsed.fragment
-                or any(c.isspace() or ord(c) < 32 or c == "\\" for c in self.url)):
+        if not is_origin(self.url, "wss", "ws"):
             raise ValueError("Use a LiveKit WSS origin or a loopback WS origin for local testing")
+        if self.admin_url is not None and not is_origin(self.admin_url, "https", "http"):
+            raise ValueError("Use an HTTPS or loopback HTTP origin for LiveKit administration")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", self.api_key) or not re.fullmatch(rb"[!-~]{32,512}", self.secret):
             raise ValueError("Invalid LiveKit API key or secret")
 
@@ -60,8 +67,9 @@ class LiveKitVoice:
     def remove(self, room_id, identity, now):
         room = self.room_name(room_id)
         token = self._jwt("boxforever-room-service", now, now + 20, {"room": room, "roomAdmin": True})
-        origin = ("https" if self.url.startswith("wss:") else "http") + self.url[self.url.index(":"):].rstrip("/")
-        request = Request(origin + "/twirp/livekit.RoomService/RemoveParticipant",
+        signal = urlsplit(self.url)
+        origin = self.admin_url or (("https" if signal.scheme == "wss" else "http") + "://" + signal.netloc)
+        request = Request(origin.rstrip("/") + "/twirp/livekit.RoomService/RemoveParticipant",
                           data=json.dumps({"room": room, "identity": identity}).encode(),
                           headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         try:
