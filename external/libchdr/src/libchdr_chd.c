@@ -1360,11 +1360,15 @@ CHD_EXPORT chd_error chd_read_header_core_file_callbacks(const core_file_callbac
 	chd_file chd;
 
 	/* verify parameters */
-	if (callbacks == NULL || header == NULL)
+	if (callbacks == NULL || callbacks->fsize == NULL || header == NULL)
 		return CHDERR_INVALID_PARAMETER;
 
 	chd.file.callbacks = callbacks;
 	chd.file.argp = (void*)user_data;
+	/* Header validation bounds the hunk count by the actual source size. */
+	chd.file_size = core_fsize(&chd.file);
+	if ((int64_t)chd.file_size <= 0)
+		return CHDERR_INVALID_FILE;
 
 	/* attempt to read the header */
 	err = header_read(&chd);
