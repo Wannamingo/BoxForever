@@ -4,8 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -13,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -43,6 +47,13 @@ private enum class ModerationAction(val label: Int) {
 }
 
 private data class ModerationPrompt(val action: ModerationAction, val room: OnlineRoom, val target: RoomPlayer? = null)
+private data class RoomNamePrompt(val room: OnlineRoom?, val initialName: String)
+
+private sealed interface RoomCompatibility {
+  data object Checking : RoomCompatibility
+  data object Compatible : RoomCompatibility
+  data class Issue(val code: String) : RoomCompatibility
+}
 
 @Composable
 internal fun RoomPanel(
@@ -68,6 +79,9 @@ internal fun RoomPanel(
   var blocked by remember(request) { mutableStateOf<List<RoomPlayer>?>(null) }
   var prompt by remember(request) { mutableStateOf<ModerationPrompt?>(null) }
   var diagnostics by remember(request) { mutableStateOf(false) }
+  var inviteOptions by remember(request) { mutableStateOf(false) }
+  var namePrompt by remember(request) { mutableStateOf<RoomNamePrompt?>(null) }
+  var preflightRevision by remember(request) { mutableStateOf(0) }
   val catalogOptions = options?.catalog
   val game = request.game
   val defaultLanguage = context.resources.configuration.locales[0]?.language
@@ -139,14 +153,34 @@ internal fun RoomPanel(
   }
 
   val room = status.room
+  var preflight by remember(request, room?.id) { mutableStateOf<RoomCompatibility>(RoomCompatibility.Checking) }
+  LaunchedEffect(room?.id, selected?.uri, candidates, preflightRevision) {
+    if (room != null) {
+      preflight = RoomCompatibility.Checking
+      preflight = try {
+        withContext(Dispatchers.IO) { compatibleGame() }
+        RoomCompatibility.Compatible
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: RoomFailure) {
+        RoomCompatibility.Issue(e.code)
+      } catch (_: Exception) {
+        RoomCompatibility.Issue("missing_game")
+      }
+    }
+  }
   val loading = busy || status.connection == RoomConnection.CHECKING
   val invite = review
   val inCatalog = catalogOpen && room == null && invite == null && game != null
   val blockedPage = blocked
   val canModerate = options?.moderation == true || room?.selfId != null
+  val canEdit = options?.roomSettings == true
   val canChangeRoom = !busy && status.connection == RoomConnection.READY
   val link = room?.link
-  val shareText = link?.let { stringResource(R.string.online_room_share_text, it.url, it.code) }
+  val owner = room?.members?.firstOrNull { it.id == room.ownerId }
+  val shareText = if (link != null && owner != null) {
+    stringResource(R.string.online_room_share_text, owner.name, room.gameTitle, link.url, link.code)
+  } else null
   fun back() {
     when {
       blocked != null -> { blocked = null; failure = null }
@@ -161,6 +195,7 @@ internal fun RoomPanel(
         blockedPage != null -> stringResource(R.string.online_room_blocked_players)
         invite != null -> stringResource(R.string.online_room_invitation)
         inCatalog && game != null -> stringResource(R.string.online_catalog_title, game.title)
+        room != null && owner != null -> room.customName ?: stringResource(R.string.online_room_named_after, owner.name)
         room == null && game != null && catalogOptions != null -> stringResource(R.string.online_game_title, game.title)
         else -> stringResource(R.string.online_room_title)
       })
@@ -183,30 +218,67 @@ internal fun RoomPanel(
           invite != null -> Text(stringResource(R.string.online_room_invited, invite.second.owner, invite.second.title))
           room != null -> {
             if (room.listed) Text(stringResource(R.string.online_catalog_listed))
-            Text(stringResource(R.string.online_room_players, room.members.size, room.members.joinToString(", ") { it.name }))
-            if (link != null) {
-              Text(stringResource(R.string.online_room_code_value, link.code))
+            Text(room.gameTitle, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.online_room_players, room.members.size, room.capacity))
+            room.members.forEach { member ->
+              val playerStatus = if (member.id in room.readyPlayers.orEmpty()) R.string.online_room_ready
+                else R.string.online_room_not_ready
+              Text(if (room.readyPlayers == null) member.name
+                else stringResource(R.string.online_room_player_status, member.name, stringResource(playerStatus)))
+            }
+            val compatibility = preflight
+            Text(stringResource(when (compatibility) {
+              RoomCompatibility.Checking -> R.string.online_room_preflight_checking
+              RoomCompatibility.Compatible -> R.string.online_room_preflight_compatible
+              is RoomCompatibility.Issue -> roomError(compatibility.code)
+            }))
+            if (compatibility is RoomCompatibility.Issue) TextButton(enabled = !busy, onClick = {
+              preflightRevision++
+            }) { Text(stringResource(R.string.online_room_preflight_retry)) }
+            if (link != null && shareText != null) {
               TextButton(enabled = !busy, onClick = {
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND)
                   .setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText), null))
               }) { Text(stringResource(R.string.online_room_share)) }
-              TextButton(enabled = !busy, onClick = {
-                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("BoxForever", link.code))
-              }) { Text(stringResource(R.string.online_room_copy)) }
-            }
-            if (room.isOwner) {
-              TextButton(enabled = canChangeRoom, onClick = { act { io { membership.change { client.rotate(room.id) } } } }) {
-                Text(stringResource(if (link == null) R.string.online_room_issue_invite else R.string.online_room_new_invite))
+              TextButton(enabled = !busy, onClick = { inviteOptions = !inviteOptions }) {
+                Text(stringResource(if (inviteOptions) R.string.online_room_hide_invite_options else R.string.online_room_invite_options))
               }
-              if (link != null && canModerate) TextButton(enabled = canChangeRoom, onClick = {
-                prompt = ModerationPrompt(ModerationAction.REVOKE, room)
+              if (inviteOptions) {
+                Text(stringResource(R.string.online_room_code_value, link.code))
+                TextButton(enabled = !busy, onClick = {
+                  context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("BoxForever", link.url))
+                }) { Text(stringResource(R.string.online_room_copy_link)) }
+                TextButton(enabled = !busy, onClick = {
+                  context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("BoxForever", link.code))
+                }) { Text(stringResource(R.string.online_room_copy)) }
+                TextButton(enabled = canChangeRoom, onClick = { act { io { membership.change { client.rotate(room.id) } } } }) {
+                  Text(stringResource(R.string.online_room_new_invite))
+                }
+                if (canModerate) TextButton(enabled = canChangeRoom, onClick = {
+                  prompt = ModerationPrompt(ModerationAction.REVOKE, room)
+                }) { Text(stringResource(R.string.online_room_revoke_invite)) }
+              }
+            } else if (room.isOwner && link == null) {
+              TextButton(enabled = canChangeRoom, onClick = { act { io { membership.change { client.rotate(room.id) } } } }) {
+                Text(stringResource(R.string.online_room_issue_invite))
+              }
+            }
+            if (room.selfId != null && room.readyPlayers != null) {
+              val ready = room.selfId in room.readyPlayers
+              TextButton(enabled = canChangeRoom && (ready || preflight == RoomCompatibility.Compatible), onClick = {
+                act { io { membership.change { client.setReady(room.id, !ready) } } }
               }) {
-                Text(stringResource(R.string.online_room_revoke_invite))
+                Text(stringResource(if (ready) R.string.online_room_clear_ready else R.string.online_room_set_ready))
               }
             }
             Text(stringResource(if (room.members.size < 2) R.string.online_room_waiting else R.string.online_room_match_hint))
             voice?.let { RoomVoiceControls(it) }
-            if (room.listed && room.isOwner) TextButton(enabled = !busy, onClick = {
+            if (room.isOwner && canEdit) TextButton(enabled = canChangeRoom, onClick = {
+              namePrompt = RoomNamePrompt(room, room.customName.orEmpty())
+            }) { Text(stringResource(R.string.online_room_settings)) }
+            if (room.listed && room.isOwner && !canEdit) TextButton(enabled = !busy, onClick = {
               act { io { membership.change { client.unlist(room.id) } } }
             }) { Text(stringResource(R.string.online_catalog_unlist)) }
             if (room.selfId != null) room.members.filterNot { it.id == room.selfId }.forEach { member ->
@@ -284,6 +356,11 @@ internal fun RoomPanel(
             Text(stringResource(R.string.online_room_blocked_players))
           }
         }
+        if (blockedPage == null && invite == null && !inCatalog && canEdit) {
+          TextButton(enabled = !loading, onClick = { act {
+            io { client.nickname() }?.let { namePrompt = RoomNamePrompt(null, it) }
+          } }) { Text(stringResource(R.string.online_room_nickname)) }
+        }
         if (blockedPage == null && (room != null || failure != null ||
             status.connection == RoomConnection.RECOVERING || status.connection == RoomConnection.ENDED)) {
           TextButton(enabled = !busy, onClick = { diagnostics = true }) {
@@ -304,11 +381,11 @@ internal fun RoomPanel(
           }?.let { game -> selected = game; review = null }
         } }) { Text(stringResource(R.string.online_room_join)) }
         room != null -> TextButton(
-          enabled = canChangeRoom && room.members.size == 2, onClick = { act {
+          enabled = canChangeRoom && room.members.size >= 2 && preflight == RoomCompatibility.Compatible, onClick = { act {
           io {
             val (game, build) = compatibleGame()
             game to RoomRun.stage(context, build, membership, room.id)
-          }?.let { (game, run) -> onDismiss(); launch(game, run) }
+          }?.let { (game, run) -> onDismiss(); launch(game, run) } ?: run { preflightRevision++ }
         } }) { Text(stringResource(R.string.online_room_play)) }
       }
     },
@@ -322,6 +399,22 @@ internal fun RoomPanel(
     RoomDiagnosticsDialog(RoomDiagnostics.lobby(status.connection, room?.members?.size ?: 0, failure)) {
       diagnostics = false
     }
+  }
+  namePrompt?.let { edit ->
+    RoomNameDialog(edit, catalogOptions != null, busy, failure, onDismiss = {
+      namePrompt = null
+      failure = null
+    }, onSave = { name, listed ->
+      act {
+        io {
+          membership.change {
+            if (edit.room != null) client.editRoom(edit.room.id, name, listed)
+            else client.renamePlayer(name)
+          }
+          Unit
+        }?.let { namePrompt = null }
+      }
+    })
   }
   prompt?.let { confirmation ->
     ConfirmModeration(confirmation, onDismiss = { prompt = null }, onConfirm = {
@@ -341,6 +434,42 @@ internal fun RoomPanel(
       }
     })
   }
+}
+
+@Composable
+private fun RoomNameDialog(
+  edit: RoomNamePrompt, catalogAvailable: Boolean, busy: Boolean, failure: String?,
+  onDismiss: () -> Unit, onSave: (String, Boolean?) -> Unit,
+) {
+  var name by remember(edit) { mutableStateOf(edit.initialName) }
+  var listed by remember(edit) { mutableStateOf(edit.room?.listed == true) }
+  val room = edit.room
+  AlertDialog(
+    onDismissRequest = { if (!busy) onDismiss() },
+    title = { Text(stringResource(if (room == null) R.string.online_room_nickname else R.string.online_room_settings)) },
+    text = {
+      Column {
+        OutlinedTextField(
+          value = name, onValueChange = { if (it.codePointCount(0, it.length) <= 32) name = it },
+          label = { Text(stringResource(if (room == null) R.string.online_room_nickname else R.string.online_room_name)) },
+          singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+        )
+        if (room != null && catalogAvailable) {
+          Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.online_room_list_public), Modifier.weight(1f))
+            Switch(checked = listed, onCheckedChange = { listed = it }, enabled = !busy)
+          }
+        }
+        failure?.let { Text(stringResource(roomError(it)), color = MaterialTheme.colorScheme.error) }
+      }
+    },
+    confirmButton = {
+      TextButton(enabled = !busy && (room != null || name.isNotBlank()), onClick = {
+        onSave(name.trim(), if (room != null && catalogAvailable) listed else null)
+      }) { Text(stringResource(R.string.online_room_save_changes)) }
+    },
+    dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+  )
 }
 
 @Composable
@@ -380,6 +509,7 @@ private fun roomError(code: String): Int = when (code) {
   "public_room_unavailable" -> R.string.online_catalog_room_unavailable
   "catalog_disabled" -> R.string.online_catalog_disabled
   "rate_limited" -> R.string.online_error_rate_limited
+  "invalid_name" -> R.string.online_error_invalid_name
   "admission_denied" -> R.string.online_error_admission_denied
   "moderation_limit" -> R.string.online_error_moderation_limit
   "missing_game", "local_disc_required" -> R.string.online_error_missing

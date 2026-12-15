@@ -76,6 +76,13 @@ CREATE TABLE IF NOT EXISTS members (
 );
 CREATE INDEX IF NOT EXISTS members_room ON members(room_id);
 CREATE INDEX IF NOT EXISTS members_expiry ON members(expires_at);
+CREATE TABLE IF NOT EXISTS ready_members (
+    player_id TEXT PRIMARY KEY REFERENCES members(player_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS room_names (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    name TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS room_exclusions (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -217,14 +224,18 @@ class Rooms:
             self._expire(db, now)
             yield db, player, now
 
-    def register(self, body):
-        shape(body, (), ("name",))
-        name = body.get("name", f"Player {secrets.randbelow(10000):04d}")
+    @staticmethod
+    def _display_name(name):
         if not isinstance(name, str):
             raise Rejected(400, "invalid_name")
         name = unicodedata.normalize("NFC", name).strip()
         if not 1 <= len(name) <= 32 or any(unicodedata.category(char).startswith("C") for char in name):
             raise Rejected(400, "invalid_name")
+        return name
+
+    def register(self, body):
+        shape(body, (), ("name",))
+        name = self._display_name(body.get("name", f"Player {secrets.randbelow(10000):04d}"))
         player_id = uuid.uuid4().hex
         token = secrets.token_urlsafe(32)
         expires = int(self.clock()) + SESSION_SECONDS
@@ -232,6 +243,20 @@ class Rooms:
             db.execute("INSERT INTO players VALUES (?, ?, ?, ?)",
                        (player_id, name, hashlib.sha256(token.encode()).digest(), expires))
         return {"player": {"id": player_id, "name": name}, "token": token, "expiresAt": expires}
+
+    def player_profile(self, token):
+        with self.session(token) as (_, player, _):
+            return {"player": {"id": player["id"], "name": player["name"]}}
+
+    def rename_player(self, token, body):
+        shape(body, ("name",))
+        name = self._display_name(body["name"])
+        with self.session(token) as (db, player, now):
+            actor = player["id"]
+            db.execute("UPDATE players SET name=? WHERE id=?", (name, actor))
+            room_id = self._room_for(db, actor)
+            return {"player": {"id": actor, "name": name},
+                    "room": self._view(db, room_id, actor, now) if room_id else None}
 
     @staticmethod
     def _reset_transport(db, room_id):
@@ -300,19 +325,24 @@ class Rooms:
 
     def _view(self, db, room_id, player_id, now):
         room = db.execute("SELECT * FROM rooms WHERE id=?", (room_id,)).fetchone()
-        members = db.execute("""SELECT players.id, players.name, members.expires_at FROM members
-            JOIN players ON players.id=members.player_id WHERE room_id=? ORDER BY joined_at, players.id""",
+        members = db.execute("""SELECT players.id, players.name, members.expires_at,
+            ready_members.player_id IS NOT NULL AS ready FROM members
+            JOIN players ON players.id=members.player_id LEFT JOIN ready_members ON ready_members.player_id=members.player_id
+            WHERE room_id=? ORDER BY joined_at, players.id""",
                              (room_id,)).fetchall()
         owner = next(member for member in members if member["id"] == room["owner_id"])
         caller = next(member for member in members if member["id"] == player_id)
         listed = db.execute("SELECT 1 FROM public_rooms WHERE room_id=?", (room_id,)).fetchone() is not None
-        view = {"id": room_id, "name": f"{owner['name']}’s room", "visibility": "public" if listed else "private",
+        name = db.execute("SELECT name FROM room_names WHERE room_id=?", (room_id,)).fetchone()
+        view = {"id": room_id, "name": name["name"] if name else f"{owner['name']}’s room",
+                "customName": name["name"] if name else None, "visibility": "public" if listed else "private",
                 "profile": {**PROFILE, "id": room["profile_id"], "revision": room["profile_revision"]},
                 "ownerId": owner["id"], "selfId": player_id, "isOwner": player_id == owner["id"],
                 "generation": room["generation"],
                 "serverTime": now,
                 "membershipExpiresAt": caller["expires_at"],
                 "voiceAvailable": self.voice is not None,
+                "readyPlayers": [member["id"] for member in members if member["ready"]],
                 "members": [{"id": member["id"], "name": member["name"]} for member in members]}
         if player_id == owner["id"]:
             invite = db.execute("""SELECT id, expires_at FROM invites
@@ -378,10 +408,12 @@ class Rooms:
                 return {"rooms": [], "more": False}
             voice_filter = None if voice is None else voice == "expected"
             rows = db.execute("""SELECT rooms.id, players.name, public_rooms.language, public_rooms.voice_expected,
+                       room_names.name AS room_name,
                        COUNT(members.player_id) AS size
                 FROM public_rooms JOIN rooms ON rooms.id=public_rooms.room_id
                 JOIN players ON players.id=rooms.owner_id
                 JOIN members ON members.room_id=rooms.id
+                LEFT JOIN room_names ON room_names.room_id=rooms.id
                 WHERE rooms.closed_at IS NULL AND rooms.profile_id=? AND rooms.profile_revision=?
                   AND (? IS NULL OR public_rooms.language=?)
                   AND (? IS NULL OR public_rooms.voice_expected=?)
@@ -392,7 +424,7 @@ class Rooms:
                 ORDER BY MIN(members.joined_at), rooms.id LIMIT ?""",
                 (PROFILE["id"], PROFILE["revision"], language, language, voice_filter, voice_filter,
                  self.voice is not None, player["id"], player["id"], PROFILE["capacity"], CATALOG_LIMIT + 1)).fetchall()
-            cards = [{"id": row["id"], "name": f"{row['name']}’s room", "ownerName": row["name"],
+            cards = [{"id": row["id"], "name": row["room_name"] or f"{row['name']}’s room", "ownerName": row["name"],
                       "players": row["size"], "capacity": PROFILE["capacity"], "language": row["language"],
                       "voice": ("unavailable" if self.voice is None else
                                 "expected" if row["voice_expected"] else "optional")}
@@ -497,6 +529,41 @@ class Rooms:
             self._require_member(db, player["id"], room_id)
             db.execute("UPDATE members SET expires_at=? WHERE player_id=?",
                        (min(now + LEASE_SECONDS, player["expires_at"]), player["id"]))
+            return {"room": self._view(db, room_id, player["id"], now)}
+
+    def set_ready(self, token, room_id, body):
+        shape(body, ("ready",))
+        if type(body["ready"]) is not bool:
+            raise Rejected(400, "invalid_ready")
+        with self.session(token) as (db, player, now):
+            actor = player["id"]
+            self._require_member(db, actor, room_id)
+            if body["ready"]:
+                db.execute("INSERT OR IGNORE INTO ready_members VALUES (?)", (actor,))
+            else:
+                db.execute("DELETE FROM ready_members WHERE player_id=?", (actor,))
+            return {"room": self._view(db, room_id, actor, now)}
+
+    def edit_room(self, token, room_id, body):
+        shape(body, ("name",), ("listed",))
+        name = self._display_name(body["name"]) if body["name"] is not None else None
+        if "listed" in body:
+            self.require_catalog()
+            if type(body["listed"]) is not bool:
+                raise Rejected(400, "invalid_room_preferences")
+        with self.session(token) as (db, player, now):
+            room = self._require_member(db, player["id"], room_id)
+            if room["owner_id"] != player["id"]:
+                raise Rejected(403, "owner_required")
+            if name is None:
+                db.execute("DELETE FROM room_names WHERE room_id=?", (room_id,))
+            else:
+                db.execute("""INSERT INTO room_names VALUES (?, ?)
+                    ON CONFLICT(room_id) DO UPDATE SET name=excluded.name""", (room_id, name))
+            if body.get("listed") is True:
+                db.execute("INSERT OR IGNORE INTO public_rooms VALUES (?, 'any', 0)", (room_id,))
+            elif body.get("listed") is False:
+                db.execute("DELETE FROM public_rooms WHERE room_id=?", (room_id,))
             return {"room": self._view(db, room_id, player["id"], now)}
 
     def leave(self, token, room_id):
@@ -653,6 +720,8 @@ class Rooms:
                 generation += 1
             db.execute("INSERT OR IGNORE INTO transport(room_id, player_id, run_id) VALUES (?, ?, ?)",
                        (room_id, player["id"], run_id))
+            if new_launch:
+                db.execute("INSERT OR IGNORE INTO ready_members VALUES (?)", (player["id"],))
             expires = min(now + TURN_SECONDS, *(member["expires_at"] for member in members))
             suffix = self._invite_value("turn", f"{room_id}:{generation}:{player['id']}")[:16].hex()
             username = f"{expires}:{suffix}"

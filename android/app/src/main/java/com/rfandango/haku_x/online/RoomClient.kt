@@ -19,9 +19,11 @@ internal data class OnlineRoom(
   val id: String, val ownerId: String, val members: List<RoomPlayer>, val generation: Long,
   val leaseSeconds: Long, val link: RoomLink?, val voiceAvailable: Boolean = false,
   val listed: Boolean = false, val isOwner: Boolean = false, val selfId: String? = null,
+  val gameTitle: String = "Halo 2", val capacity: Int = 2,
+  val customName: String? = null, val readyPlayers: Set<String>? = null,
 )
 internal data class CatalogOptions(val voiceAvailable: Boolean)
-internal data class RoomOptions(val catalog: CatalogOptions?, val moderation: Boolean)
+internal data class RoomOptions(val catalog: CatalogOptions?, val moderation: Boolean, val roomSettings: Boolean)
 internal data class CatalogRoom(
   val id: String, val name: String, val owner: String, val players: Int,
   val capacity: Int, val language: String, val voice: String,
@@ -46,7 +48,7 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   fun options(): RoomOptions {
     val data = request("GET", "/v1/profiles", null, null)
     return RoomOptions(data.optJSONObject("catalog")?.let { CatalogOptions(it.optBoolean("voiceAvailable")) },
-      data.optBoolean("moderation"))
+      data.optBoolean("moderation"), data.optBoolean("roomSettings"))
   }
 
   fun catalog(build: JSONObject, language: String?, voice: String?): CatalogPage {
@@ -71,6 +73,19 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
 
   fun joinPublic(id: String, build: JSONObject): OnlineRoom = roomAction(id, "join", build).room()!!
   fun unlist(id: String): OnlineRoom = roomAction(id, "unlist").room()!!
+  fun setReady(id: String, ready: Boolean): OnlineRoom =
+    roomAction(id, "ready", JSONObject().put("ready", ready)).room()!!
+
+  fun editRoom(id: String, name: String, listed: Boolean?): OnlineRoom {
+    val data = JSONObject().put("name", name.ifBlank { null } ?: JSONObject.NULL)
+    if (listed != null) data.put("listed", listed)
+    return roomAction(id, "settings", data).room()!!
+  }
+
+  fun nickname(): String = authorized("GET", "/v1/players/self").getJSONObject("player").getString("name")
+
+  fun renamePlayer(name: String): OnlineRoom? =
+    existing("POST", "/v1/players/self", JSONObject().put("name", name)).room()
 
   fun preview(invite: JSONObject): RoomInvite {
     val response = authorized("POST", "/v1/invites/preview", invite)
@@ -192,14 +207,18 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
 
   private fun JSONObject.room(): OnlineRoom? {
     val value = optJSONObject("room") ?: return null
-    if (value.getJSONObject("profile").getString("id") != PROFILE) throw RoomFailure("unsupported_profile")
+    val profile = value.getJSONObject("profile")
+    if (profile.getString("id") != PROFILE) throw RoomFailure("unsupported_profile")
     val id = value.getString("id")
     if (!idPattern.matches(id)) throw RoomFailure("invalid_room")
     val remaining = value.getLong("membershipExpiresAt") - value.getLong("serverTime")
+    val ready = value.optJSONArray("readyPlayers")
     return OnlineRoom(id, value.getString("ownerId"), value.getJSONArray("members").players(), value.getLong("generation"),
       remaining.coerceIn(0, 600), value.optJSONObject("invite")?.let { RoomLink(it.getString("code"), it.getString("url")) },
       value.optBoolean("voiceAvailable"), value.optString("visibility") == "public", value.optBoolean("isOwner"),
-      value.optString("selfId").takeIf(idPattern::matches))
+      value.optString("selfId").takeIf(idPattern::matches), profile.getString("title"), profile.getInt("capacity"),
+      value.optString("customName").takeUnless { value.isNull("customName") || it.isBlank() },
+      ready?.let { entries -> (0 until entries.length()).map(entries::getString).toSet() })
   }
 
   private fun JSONArray.players(): List<RoomPlayer> = (0 until length()).map { index ->

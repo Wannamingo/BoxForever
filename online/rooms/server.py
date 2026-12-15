@@ -20,7 +20,8 @@ from .voice import LiveKitVoice, enforce_voice_revocations
 
 MAX_BODY = 65536
 ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/"
-                       r"(heartbeat|leave|invite|join|unlist|kick|block|transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
+                       r"(heartbeat|leave|invite|join|unlist|ready|settings|kick|block|"
+                       r"transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
 BLOCK_PATH = re.compile(r"/v1/players/blocks/([a-f0-9]{32})")
 ASSET_LINKS_PATH = "/.well-known/assetlinks.json"
 ANDROID_PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
@@ -191,7 +192,7 @@ class Service:
         if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
             return self.invitation_page(environ, path.removeprefix("/online/invite/"))
         if method == "GET" and path == "/v1/profiles":
-            data = {"profiles": [PROFILE], "moderation": True}
+            data = {"profiles": [PROFILE], "moderation": True, "roomSettings": True}
             if self.rooms.public_catalog:
                 data["catalog"] = {"voiceAvailable": self.rooms.voice is not None}
             return self.json(200, data)
@@ -200,6 +201,12 @@ class Service:
         if method == "POST" and path == "/v1/players":
             self.limits.take("register", self.source(environ), 20)
             return self.json(201, self.rooms.register(body(environ)))
+        if path == "/v1/players/self" and method == "GET":
+            self.limit_actor(environ, token, "profile", 120, 25)
+            return self.json(200, self.rooms.player_profile(token))
+        if path == "/v1/players/self" and method == "POST":
+            self.limit_actor(environ, token, "profile_rename", 30, 8)
+            return self.json(200, self.rooms.rename_player(token, body(environ)))
         if method == "GET" and path == "/v1/players/blocks":
             self.limit_actor(environ, token, "block_list", 90, 24)
             return self.json(200, self.rooms.blocked_players(token))
@@ -252,6 +259,10 @@ class Service:
         if action in {"kick", "block"}:
             self.limit_actor(environ, token, "moderation", 60, 16)
             update = self.rooms.kick if action == "kick" else self.rooms.block
+            return self.json(200, update(token, room_id, body(environ)))
+        if action in {"ready", "settings"}:
+            self.limit_actor(environ, token, "room_" + action, 60, 16)
+            update = self.rooms.set_ready if action == "ready" else self.rooms.edit_room
             return self.json(200, update(token, room_id, body(environ)))
         request = body(environ)
         if action == "unlist":

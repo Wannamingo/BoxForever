@@ -291,6 +291,50 @@ class RoomsTest(unittest.TestCase):
                 self.call("DELETE", path + "/invite", owner["token"])
             self.assertEqual(self.call("POST", path + "/invite", owner["token"], status=429)["error"], "rate_limited")
 
+    def test_room_readiness_is_independent_of_signaling_and_resets_after_rejoin(self):
+        owner, guest, joined = self.pair()
+        stranger = self.player("Stranger")
+        path = f"/v1/rooms/{joined['id']}"
+        self.assertEqual(joined["readyPlayers"], [])
+        self.call("POST", path + "/ready", stranger["token"], {"ready": True}, 403)
+        self.call("POST", path + "/ready", guest["token"], {"ready": 1}, 400)
+        ready = self.call("POST", path + "/ready", guest["token"], {"ready": True})["room"]
+        self.assertEqual((ready["readyPlayers"], ready["generation"]),
+                         ([guest["player"]["id"]], joined["generation"]))
+        self.call("POST", path + "/transport/prepare", owner["token"],
+                  {**GAME, "generation": ready["generation"], "newLaunch": True, "runId": "a" * 32})
+        self.assertCountEqual(self.create(owner)["readyPlayers"], (owner["player"]["id"], guest["player"]["id"]))
+        idle = self.call("POST", path + "/ready", guest["token"], {"ready": False})["room"]
+        self.assertEqual(idle["readyPlayers"], [owner["player"]["id"]])
+        self.call("POST", path + "/ready", guest["token"], {"ready": True})
+        self.call("POST", path + "/leave", guest["token"], {}, 204)
+        invite = self.create(owner)["invite"]
+        self.assertEqual(self.join(guest, {"code": invite["code"]})["room"]["readyPlayers"], [owner["player"]["id"]])
+
+    def test_owner_can_explicitly_rename_and_list_room_and_members_can_rename_themselves(self):
+        owner, guest, joined = self.pair()
+        stranger = self.player("Stranger")
+        path = f"/v1/rooms/{joined['id']}"
+        self.assertEqual(self.call("GET", "/v1/players/self", owner["token"])["player"], owner["player"])
+        self.call("POST", "/v1/players/self", guest["token"], {"name": "\u2067Hidden"}, 400)
+        renamed = self.call("POST", "/v1/players/self", guest["token"], {"name": "  Новый ник  "})
+        self.assertEqual(renamed["player"], {"id": guest["player"]["id"], "name": "Новый ник"})
+        self.assertEqual(renamed["room"]["generation"], joined["generation"])
+        self.assertEqual(self.call("POST", path + "/settings", guest["token"], {"name": "Other"}, 403)["error"],
+                         "owner_required")
+        room = self.call("POST", path + "/settings", owner["token"], {"name": "Evening Halo"})["room"]
+        self.assertEqual((room["customName"], room["visibility"], room["generation"]),
+                         ("Evening Halo", "private", joined["generation"]))
+        self.call("POST", path + "/settings", owner["token"], {"name": "Evening Halo", "listed": True}, 404)
+        self.rooms.public_catalog = True
+        self.call("POST", path + "/leave", guest["token"], {}, 204)
+        self.call("POST", path + "/settings", owner["token"], {"name": "Evening Halo", "listed": True})
+        listed = self.call("POST", "/v1/rooms/catalog", stranger["token"], GAME)["rooms"]
+        self.assertEqual([(card["id"], card["name"]) for card in listed], [(room["id"], "Evening Halo")])
+        reset = self.call("POST", path + "/settings", owner["token"], {"name": None, "listed": False})["room"]
+        self.assertEqual((reset["customName"], reset["visibility"]), (None, "private"))
+        self.assertEqual(reset["invite"], room["invite"])
+
     def test_existing_m1_database_adds_catalog_without_listing_private_rooms(self):
         owner, observer = self.player(), self.player()
         original = self.create(owner)

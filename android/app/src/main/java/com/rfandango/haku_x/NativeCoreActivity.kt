@@ -113,6 +113,21 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var gameRoomVoice: GameRoomVoice? = null
   private var roomDiagnostics: AlertDialog? = null
   private var activeRoomRun: RoomRun? = null
+  private var roomGuide: View? = null
+  private var initialRoomGuide = false
+  private val dismissRoomGuide = Runnable { hideRoomGuide() }
+  private val waitForRoomGuide = object : Runnable {
+    override fun run() {
+      val run = activeRoomRun ?: return
+      if (initialRoomGuide || fatalShown || activityPaused) return
+      if (!nativeGetFrameShown()) {
+        fpsHandler.postDelayed(this, 750)
+      } else {
+        initialRoomGuide = true
+        showRoomGuide(run)
+      }
+    }
+  }
   private val roomLaunchAt = android.os.SystemClock.elapsedRealtime()
   private val roomControl = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName, service: IBinder) {
@@ -1057,6 +1072,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onResume() {
     com.rfandango.haku_x.data.UiLanguage.refresh(this)
     super.onResume()
+    if (activeRoomRun != null && !initialRoomGuide) fpsHandler.post(waitForRoomGuide)
     experience.reload(gameKey())
     com.rfandango.haku_x.data.CalibrationStore.active(this,gameKey())
     val key = gameKey()
@@ -1147,6 +1163,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onPause() {
+    fpsHandler.removeCallbacks(waitForRoomGuide)
+    hideRoomGuide()
     gameRoomVoice?.stopTalking()
     fpsHandler.removeCallbacks(calibrationPrompt)
     calibration.pause()
@@ -1171,6 +1189,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onDestroy() {
+    fpsHandler.removeCallbacks(waitForRoomGuide)
+    hideRoomGuide()
     roomDiagnostics?.dismiss()
     gameRoomVoice?.stopTalking()
     if (roomBound) unbindService(roomControl)
@@ -1722,6 +1742,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       item(PauseActionId.ROOM_VOICE, R.string.room_voice_title, voice::expand)
     }
     activeRoomRun?.let { run ->
+      item(PauseActionId.ROOM_GUIDE, R.string.online_room_guide_title) { showRoomGuide(run) }
       item(PauseActionId.ROOM_DIAGNOSTICS, R.string.online_diagnostics_title) {
         roomDiagnostics?.dismiss()
         roomDiagnostics = showGameDiagnostics(this, run.directory, roomLaunchAt)
@@ -1799,6 +1820,42 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }
     }
     panel.attach(dialog)
+  }
+
+  private fun showRoomGuide(run: RoomRun) {
+    val parent = mLayout ?: return
+    hideRoomGuide()
+    val density = resources.displayMetrics.density
+    val padding = (12 * density).toInt()
+    val hint = TextView(this).apply {
+      setText(if (run.recommendHosting) R.string.online_room_host_guide else R.string.online_room_guest_guide)
+      setTextColor(android.graphics.Color.WHITE)
+      textSize = 14f
+      maxWidth = ((resources.configuration.screenWidthDp - 48).coerceAtLeast(160) * density).toInt()
+      setPadding(padding, padding, padding, padding)
+      background = android.graphics.drawable.GradientDrawable().apply {
+        setColor(0xED222826.toInt())
+        cornerRadius = 12 * density
+      }
+      contentDescription = getString(R.string.online_room_guide_a11y, text)
+      setOnClickListener { hideRoomGuide() }
+      isFocusable = false
+      elevation = 8 * density
+    }
+    parent.addView(hint, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+      addRule(RelativeLayout.CENTER_HORIZONTAL)
+      bottomMargin = (48 * density).toInt()
+    })
+    roomGuide = hint
+    fpsHandler.postDelayed(dismissRoomGuide, 12_000)
+  }
+
+  private fun hideRoomGuide() {
+    fpsHandler.removeCallbacks(dismissRoomGuide)
+    roomGuide?.let { guide -> (guide.parent as? ViewGroup)?.removeView(guide) }
+    roomGuide = null
   }
 
   private fun showGameSpeed() {

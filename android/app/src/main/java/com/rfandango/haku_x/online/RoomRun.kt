@@ -24,6 +24,7 @@ internal class RoomRun private constructor(val directory: File) {
   val roomId: String get() = metadata.getString("room")
   val build: JSONObject get() = JSONObject(metadata.getString("build"))
   val generation: Long get() = metadata.getLong("generation")
+  val recommendHosting: Boolean get() = metadata.optBoolean("recommendHosting")
   private val metadata get() = JSONObject(File(directory, "control.json").readText())
 
   fun configure(data: JSONObject) {
@@ -95,7 +96,8 @@ internal class RoomRun private constructor(val directory: File) {
       val choices = ModChoices(context, key).snapshot()
       val active = mods.mods.filter { choices.mod(it.id) }.map { it.id } +
         mods.cheats.filter { choices.cheat(it.name) }.map { "cheat" }
-      return RoomClient.build("4D530064", 3, media, active)
+      if (active.isNotEmpty()) throw RoomFailure("incompatible_mods")
+      return RoomClient.build("4D530064", 3, media, emptyList())
     }
 
     suspend fun stage(context: Context, build: JSONObject, membership: RoomMembership, roomId: String): RoomRun {
@@ -121,7 +123,7 @@ internal class RoomRun private constructor(val directory: File) {
         run.configure(transport)
         run.lease(status.leaseDeadline)
         run.write("control.json", JSONObject().put("room", roomId).put("generation", transport.getLong("generation"))
-          .put("build", build.toString()).toString())
+          .put("build", build.toString()).put("recommendHosting", status.room?.isOwner == true).toString())
         return run
       } catch (e: Exception) {
         run.done()
