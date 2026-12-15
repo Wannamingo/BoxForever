@@ -36,6 +36,14 @@ import org.json.JSONObject
 
 internal class RoomPanelRequest(val game: Game? = null, val token: String? = null)
 
+private enum class ModerationAction(val label: Int) {
+  KICK(R.string.online_room_kick),
+  BLOCK(R.string.online_room_block),
+  REVOKE(R.string.online_room_revoke_invite),
+}
+
+private data class ModerationPrompt(val action: ModerationAction, val room: OnlineRoom, val target: RoomPlayer? = null)
+
 @Composable
 internal fun RoomPanel(
   request: RoomPanelRequest, membership: RoomMembership, voice: RoomVoice?, candidates: List<Game>, onDismiss: () -> Unit,
@@ -50,13 +58,16 @@ internal fun RoomPanel(
   var code by remember(request) { mutableStateOf("") }
   var busy by remember(request) { mutableStateOf(true) }
   var failure by remember(request) { mutableStateOf<String?>(null) }
-  var catalogOptions by remember(request) { mutableStateOf<CatalogOptions?>(null) }
+  var options by remember(request) { mutableStateOf<RoomOptions?>(null) }
   var catalogOpen by remember(request) { mutableStateOf(false) }
   var catalogPage by remember(request) { mutableStateOf<CatalogPage?>(null) }
   var catalogBuild by remember(request) { mutableStateOf<JSONObject?>(null) }
   var language by remember(request) { mutableStateOf<String?>(null) }
   var voiceFilter by remember(request) { mutableStateOf<String?>(null) }
   var expectVoice by remember(request) { mutableStateOf(false) }
+  var blocked by remember(request) { mutableStateOf<List<RoomPlayer>?>(null) }
+  var prompt by remember(request) { mutableStateOf<ModerationPrompt?>(null) }
+  val catalogOptions = options?.catalog
   val game = request.game
   val defaultLanguage = context.resources.configuration.locales[0]?.language
     ?.takeIf { it in catalogLanguages } ?: "any"
@@ -112,24 +123,41 @@ internal fun RoomPanel(
     if (token != null) {
       review = io { val key = RoomClient.token(token); key to client.preview(key) }
     } else if (game != null) {
-      catalogOptions = io { client.catalogOptions() }
+      options = io { client.options() }
     }
     busy = false
+    if (token != null || game == null) {
+      try {
+        options = withContext(Dispatchers.IO) { client.options() }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        options = null
+      }
+    }
   }
 
   val room = status.room
   val loading = busy || status.connection == RoomConnection.CHECKING
   val invite = review
   val inCatalog = catalogOpen && room == null && invite == null && game != null
+  val blockedPage = blocked
+  val canModerate = options?.moderation == true || room?.selfId != null
+  val canChangeRoom = !busy && status.connection == RoomConnection.READY
   val link = room?.link
   val shareText = link?.let { stringResource(R.string.online_room_share_text, it.url, it.code) }
   fun back() {
-    if (inCatalog) catalogOpen = false else onDismiss()
+    when {
+      blocked != null -> { blocked = null; failure = null }
+      inCatalog -> catalogOpen = false
+      else -> onDismiss()
+    }
   }
   AlertDialog(
     onDismissRequest = { if (!busy) back() },
     title = {
       Text(when {
+        blockedPage != null -> stringResource(R.string.online_room_blocked_players)
         invite != null -> stringResource(R.string.online_room_invitation)
         inCatalog && game != null -> stringResource(R.string.online_catalog_title, game.title)
         room == null && game != null && catalogOptions != null -> stringResource(R.string.online_game_title, game.title)
@@ -146,10 +174,15 @@ internal fun RoomPanel(
           else -> Unit
         }
         when {
+          blockedPage != null -> BlockedPlayersContent(blockedPage, !busy) { target ->
+            act {
+              io { client.unblock(target) }?.let { blocked = blockedPage.filterNot { it.id == target.id } }
+            }
+          }
           invite != null -> Text(stringResource(R.string.online_room_invited, invite.second.owner, invite.second.title))
           room != null -> {
             if (room.listed) Text(stringResource(R.string.online_catalog_listed))
-            Text(stringResource(R.string.online_room_players, room.names.size, room.names.joinToString(", ")))
+            Text(stringResource(R.string.online_room_players, room.members.size, room.members.joinToString(", ") { it.name }))
             if (link != null) {
               Text(stringResource(R.string.online_room_code_value, link.code))
               TextButton(enabled = !busy, onClick = {
@@ -159,15 +192,30 @@ internal fun RoomPanel(
               TextButton(enabled = !busy, onClick = {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("BoxForever", link.code))
               }) { Text(stringResource(R.string.online_room_copy)) }
-              TextButton(enabled = !busy, onClick = { act { io { membership.change { client.rotate(room.id) } } } }) {
-                Text(stringResource(R.string.online_room_new_invite))
+            }
+            if (room.isOwner) {
+              TextButton(enabled = canChangeRoom, onClick = { act { io { membership.change { client.rotate(room.id) } } } }) {
+                Text(stringResource(if (link == null) R.string.online_room_issue_invite else R.string.online_room_new_invite))
+              }
+              if (link != null && canModerate) TextButton(enabled = canChangeRoom, onClick = {
+                prompt = ModerationPrompt(ModerationAction.REVOKE, room)
+              }) {
+                Text(stringResource(R.string.online_room_revoke_invite))
               }
             }
-            Text(stringResource(if (room.names.size < 2) R.string.online_room_waiting else R.string.online_room_match_hint))
+            Text(stringResource(if (room.members.size < 2) R.string.online_room_waiting else R.string.online_room_match_hint))
             voice?.let { RoomVoiceControls(it) }
             if (room.listed && room.isOwner) TextButton(enabled = !busy, onClick = {
               act { io { membership.change { client.unlist(room.id) } } }
             }) { Text(stringResource(R.string.online_catalog_unlist)) }
+            if (room.selfId != null) room.members.filterNot { it.id == room.selfId }.forEach { member ->
+              if (room.isOwner) TextButton(enabled = canChangeRoom, onClick = {
+                prompt = ModerationPrompt(ModerationAction.KICK, room, member)
+              }) { Text(stringResource(R.string.online_room_kick_player, member.name)) }
+              TextButton(enabled = canChangeRoom, onClick = {
+                prompt = ModerationPrompt(ModerationAction.BLOCK, room, member)
+              }) { Text(stringResource(R.string.online_room_block_player, member.name)) }
+            }
             TextButton(enabled = !busy, onClick = { act {
               io {
                 membership.change {
@@ -204,7 +252,7 @@ internal fun RoomPanel(
                   membership.change { client.joinPublic(entry.id, build) }
                 }
                 if (joined != null) selected = game
-                else if (failure in setOf("room_full", "public_room_unavailable")) refreshCatalog(game)
+                else if (failure in setOf("room_full", "public_room_unavailable", "admission_denied")) refreshCatalog(game)
               } },
             )
           }
@@ -230,10 +278,16 @@ internal fun RoomPanel(
             } }) { Text(stringResource(R.string.online_room_find_invite)) }
           }
         }
+        if (blockedPage == null && invite == null && !inCatalog && canModerate) {
+          TextButton(enabled = !loading, onClick = { act { blocked = io { client.blockedPlayers() } } }) {
+            Text(stringResource(R.string.online_room_blocked_players))
+          }
+        }
       }
     },
     confirmButton = {
       when {
+        blockedPage != null -> Unit
         invite != null -> TextButton(enabled = !busy, onClick = { act {
           io {
             if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
@@ -243,7 +297,7 @@ internal fun RoomPanel(
           }?.let { game -> selected = game; review = null }
         } }) { Text(stringResource(R.string.online_room_join)) }
         room != null -> TextButton(
-          enabled = !busy && status.connection == RoomConnection.READY && room.names.size == 2, onClick = { act {
+          enabled = canChangeRoom && room.members.size == 2, onClick = { act {
           io {
             val (game, build) = compatibleGame()
             game to RoomRun.stage(context, build, membership, room.id)
@@ -253,9 +307,57 @@ internal fun RoomPanel(
     },
     dismissButton = {
       TextButton(enabled = !busy, onClick = ::back) {
-        Text(stringResource(if (inCatalog) R.string.online_catalog_back else android.R.string.cancel))
+        Text(stringResource(if (inCatalog || blockedPage != null) R.string.online_catalog_back else android.R.string.cancel))
       }
     },
+  )
+  prompt?.let { confirmation ->
+    ConfirmModeration(confirmation, onDismiss = { prompt = null }, onConfirm = {
+      prompt = null
+      act {
+        val result = io {
+          membership.change {
+            val id = confirmation.room.id
+            when (confirmation.action) {
+              ModerationAction.REVOKE -> client.revokeInvite(id)
+              ModerationAction.KICK -> client.kick(id, checkNotNull(confirmation.target))
+              ModerationAction.BLOCK -> client.block(id, checkNotNull(confirmation.target))
+            }
+          }
+        }
+        if (confirmation.action == ModerationAction.BLOCK && result == null && failure == null) catalogOpen = false
+      }
+    })
+  }
+}
+
+@Composable
+private fun BlockedPlayersContent(players: List<RoomPlayer>, enabled: Boolean, onUnblock: (RoomPlayer) -> Unit) {
+  if (players.isEmpty()) Text(stringResource(R.string.online_room_blocked_empty))
+  players.forEach { player ->
+    TextButton(enabled = enabled, onClick = { onUnblock(player) }) {
+      Text(stringResource(R.string.online_room_unblock_player, player.name))
+    }
+  }
+}
+
+@Composable
+private fun ConfirmModeration(prompt: ModerationPrompt, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(prompt.action.label)) },
+    text = {
+      Text(when (prompt.action) {
+        ModerationAction.KICK -> stringResource(R.string.online_room_kick_confirm, checkNotNull(prompt.target).name)
+        ModerationAction.REVOKE -> stringResource(R.string.online_room_revoke_confirm)
+        ModerationAction.BLOCK -> stringResource(
+          if (prompt.room.isOwner) R.string.online_room_block_owner_confirm else R.string.online_room_block_guest_confirm,
+          checkNotNull(prompt.target).name,
+        )
+      })
+    },
+    confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(prompt.action.label)) } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
   )
 }
 
@@ -266,6 +368,8 @@ private fun roomError(code: String): Int = when (code) {
   "public_room_unavailable" -> R.string.online_catalog_room_unavailable
   "catalog_disabled" -> R.string.online_catalog_disabled
   "rate_limited" -> R.string.online_error_rate_limited
+  "admission_denied" -> R.string.online_error_admission_denied
+  "moderation_limit" -> R.string.online_error_moderation_limit
   "missing_game", "local_disc_required" -> R.string.online_error_missing
   "incompatible_edition", "unsupported_profile" -> R.string.online_error_edition
   "incompatible_title_update" -> R.string.online_error_tu

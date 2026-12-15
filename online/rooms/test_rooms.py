@@ -188,6 +188,109 @@ class RoomsTest(unittest.TestCase):
             status, body, headers = self.http("POST", "/v1/rooms/catalog", finder["token"], GAME)
         self.assertEqual((status, body["error"], headers["Retry-After"]), (429, "rate_limited", "60"))
 
+    def test_kick_revokes_membership_transport_and_voice_and_excludes_all_entry_paths(self):
+        self.rooms.public_catalog = True
+        self.rooms.voice = LiveKitVoice("wss://voice.example", "voice-test", b"x" * 48)
+        owner, guest, replacement = (self.player(name) for name in ("Owner", "Guest", "Replacement"))
+        room = self.call("POST", "/v1/rooms/public", owner["token"],
+                         {**GAME, "language": "any", "voiceExpected": False})["room"]
+        prefix = f"/v1/rooms/{room['id']}"
+        old_invite = {"code": room["invite"]["code"]}
+        joined = self.join(guest, old_invite)["room"]
+        self.assertEqual(joined["selfId"], guest["player"]["id"])
+        generation = joined["generation"]
+        for player in (owner, guest):
+            self.call("POST", prefix + "/transport/prepare", player["token"], {**GAME, "generation": generation})
+            self.call("POST", prefix + "/voice/token", player["token"], {})
+        self.call("POST", prefix + "/transport/sdp", owner["token"], {"generation": generation, "sdp": OFFER})
+        self.call("POST", prefix + "/kick", guest["token"], {"playerId": owner["player"]["id"]}, 403)
+        self.call("POST", prefix + "/kick", owner["token"], {"playerId": owner["player"]["id"]}, 400)
+        target = {"playerId": guest["player"]["id"]}
+        kicked = self.call("POST", prefix + "/kick", owner["token"], target)["room"]
+        self.assertEqual(kicked["members"], [owner["player"]])
+        self.assertGreater(kicked["generation"], generation)
+        self.assertEqual(self.call("POST", prefix + "/kick", owner["token"], target)["room"], kicked)
+        self.assertIsNone(self.call("GET", "/v1/rooms/current", guest["token"])["room"])
+        self.call("POST", prefix + "/voice/token", guest["token"], {}, 403)
+        self.assertEqual(len(self.rooms.voice_removals()), 1)
+        self.assertEqual(self.rooms.db.execute("SELECT COUNT(*) FROM transport").fetchone()[0], 0)
+        self.assertEqual(self.call("POST", "/v1/invites/preview", guest["token"], old_invite, 403)["error"], "admission_denied")
+        self.assertEqual(self.join(guest, old_invite, 403)["error"], "admission_denied")
+        self.assertEqual(self.call("POST", prefix + "/join", guest["token"], GAME, 403)["error"], "admission_denied")
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", guest["token"], GAME)["rooms"], [])
+        self.assertEqual(len(self.call("POST", "/v1/rooms/catalog", replacement["token"], GAME)["rooms"]), 1)
+        new_invite = self.call("POST", prefix + "/invite", owner["token"])["room"]["invite"]
+        new_token = {"token": urlsplit(new_invite["url"]).path.rsplit("/", 1)[1]}
+        self.assertEqual(self.join(guest, new_token, 403)["error"], "admission_denied")
+        self.assertEqual(len(self.join(replacement, new_token)["room"]["members"]), 2)
+
+    def test_guest_block_persists_hides_rooms_both_ways_and_only_caller_can_unblock(self):
+        self.rooms.public_catalog = True
+        owner, guest, unrelated = (self.player(name) for name in ("Owner", "Guest", "Other"))
+        prefs = {**GAME, "language": "any", "voiceExpected": False}
+        room = self.call("POST", "/v1/rooms/public", owner["token"], prefs)["room"]
+        prefix = f"/v1/rooms/{room['id']}"
+        target = {"playerId": owner["player"]["id"]}
+        self.call("POST", prefix + "/block", unrelated["token"], target, 403)
+        self.call("POST", prefix + "/join", guest["token"], GAME)
+        self.assertIsNone(self.call("POST", prefix + "/block", guest["token"], target)["room"])
+        self.assertIsNone(self.call("POST", prefix + "/block", guest["token"], target)["room"])
+        self.assertEqual(self.create(owner)["members"], [owner["player"]])
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", guest["token"], GAME)["rooms"], [])
+        self.assertEqual(self.join(guest, {"code": room["invite"]["code"]}, 403)["error"], "admission_denied")
+        self.call("POST", prefix + "/leave", owner["token"], {}, 204)
+        new_room = self.call("POST", "/v1/rooms/public", guest["token"], prefs)["room"]
+        self.shutdown()
+        self.boot()
+        self.rooms.public_catalog = True
+        blocks = "/v1/players/blocks"
+        self.call("GET", blocks, status=401)
+        self.assertEqual(self.call("GET", blocks, guest["token"])["players"], [owner["player"]])
+        self.assertEqual(self.call("GET", blocks, owner["token"])["players"], [])
+        self.call("DELETE", blocks + "/" + guest["player"]["id"], owner["token"], status=204)
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", owner["token"], GAME)["rooms"], [])
+        self.assertEqual(self.join(owner, {"code": new_room["invite"]["code"]}, 403)["error"], "admission_denied")
+        for _ in range(2):
+            self.call("DELETE", blocks + "/" + owner["player"]["id"], guest["token"], status=204)
+        self.assertEqual(self.call("GET", blocks, guest["token"])["players"], [])
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", owner["token"], GAME)["rooms"][0]["id"], new_room["id"])
+        self.join(owner, {"code": new_room["invite"]["code"]})
+
+    def test_owner_block_and_invite_revoke_keep_live_membership_rules_separate(self):
+        owner, guest, joined = self.pair()
+        prefix = f"/v1/rooms/{joined['id']}"
+        active = self.create(owner)
+        token = {"token": urlsplit(active["invite"]["url"]).path.rsplit("/", 1)[1]}
+        self.call("DELETE", prefix + "/invite", guest["token"], status=403)
+        revoked = self.call("DELETE", prefix + "/invite", owner["token"])["room"]
+        self.assertIsNone(revoked["invite"])
+        self.assertEqual((revoked["generation"], revoked["members"]), (active["generation"], active["members"]))
+        self.call("GET", "/online/invite/" + token["token"], status=410)
+        self.assertEqual(self.join(guest, {"code": active["invite"]["code"]}, 410)["error"], "invite_revoked")
+        target = {"playerId": guest["player"]["id"]}
+        with patch("online.rooms.model.MODERATION_LIMIT", 0):
+            self.assertEqual(self.call("POST", prefix + "/block", owner["token"], target, 409)["error"], "moderation_limit")
+        blocked = self.call("POST", prefix + "/block", owner["token"], target)["room"]
+        self.assertEqual(blocked["members"], [owner["player"]])
+        self.assertIsNone(self.call("GET", "/v1/rooms/current", guest["token"])["room"])
+        invite = self.call("POST", prefix + "/invite", owner["token"])["room"]["invite"]
+        self.assertEqual(self.join(guest, {"code": invite["code"]}, 403)["error"], "admission_denied")
+        self.call("DELETE", "/v1/players/blocks/" + target["playerId"], owner["token"], status=204)
+        self.join(guest, {"code": invite["code"]})
+
+    def test_moderation_and_invite_management_have_independent_write_limits(self):
+        owner, guest, joined = self.pair()
+        path = f"/v1/rooms/{joined['id']}"
+        target = {"playerId": guest["player"]["id"]}
+        with patch("online.rooms.server.time.monotonic", return_value=200.0):
+            for _ in range(16):
+                self.call("POST", path + "/kick", owner["token"], target)
+            status, body, headers = self.http("POST", path + "/kick", owner["token"], target)
+            self.assertEqual((status, body["error"], headers["Retry-After"]), (429, "rate_limited", "60"))
+            for _ in range(10):
+                self.call("DELETE", path + "/invite", owner["token"])
+            self.assertEqual(self.call("POST", path + "/invite", owner["token"], status=429)["error"], "rate_limited")
+
     def test_existing_m1_database_adds_catalog_without_listing_private_rooms(self):
         owner, observer = self.player(), self.player()
         original = self.create(owner)

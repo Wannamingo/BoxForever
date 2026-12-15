@@ -41,6 +41,7 @@ TURN_SECONDS = 300
 HISTORY_SECONDS = 7 * 86400
 MAX_SDP_BYTES = 32768
 CATALOG_LIMIT = 30
+MODERATION_LIMIT = 128
 ROOM_LANGUAGES = ("any", "en", "ru", "es", "pt")
 BUILD_FIELDS = ("profileId", "profileRevision", "build")
 
@@ -75,6 +76,25 @@ CREATE TABLE IF NOT EXISTS members (
 );
 CREATE INDEX IF NOT EXISTS members_room ON members(room_id);
 CREATE INDEX IF NOT EXISTS members_expiry ON members(expires_at);
+CREATE TABLE IF NOT EXISTS room_exclusions (
+    room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    PRIMARY KEY (room_id, player_id)
+);
+CREATE TABLE IF NOT EXISTS player_blocks (
+    blocker_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    blocked_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE INDEX IF NOT EXISTS player_blocks_blocked ON player_blocks(blocked_id, blocker_id);
+CREATE VIEW IF NOT EXISTS room_denials AS
+    SELECT room_id, player_id FROM room_exclusions
+    UNION ALL
+    SELECT members.room_id, player_blocks.blocked_id FROM members
+        JOIN player_blocks ON player_blocks.blocker_id=members.player_id
+    UNION ALL
+    SELECT members.room_id, player_blocks.blocker_id FROM members
+        JOIN player_blocks ON player_blocks.blocked_id=members.player_id;
 CREATE TABLE IF NOT EXISTS room_voice (
     identity TEXT PRIMARY KEY,
     room_id TEXT NOT NULL,
@@ -288,7 +308,8 @@ class Rooms:
         listed = db.execute("SELECT 1 FROM public_rooms WHERE room_id=?", (room_id,)).fetchone() is not None
         view = {"id": room_id, "name": f"{owner['name']}’s room", "visibility": "public" if listed else "private",
                 "profile": {**PROFILE, "id": room["profile_id"], "revision": room["profile_revision"]},
-                "ownerId": owner["id"], "isOwner": player_id == owner["id"], "generation": room["generation"],
+                "ownerId": owner["id"], "selfId": player_id, "isOwner": player_id == owner["id"],
+                "generation": room["generation"],
                 "serverTime": now,
                 "membershipExpiresAt": caller["expires_at"],
                 "voiceAvailable": self.voice is not None,
@@ -366,10 +387,11 @@ class Rooms:
                   AND (? IS NULL OR public_rooms.voice_expected=?)
                   AND (? OR public_rooms.voice_expected=0)
                   AND NOT EXISTS (SELECT 1 FROM members own WHERE own.room_id=rooms.id AND own.player_id=?)
+                  AND NOT EXISTS (SELECT 1 FROM room_denials WHERE room_id=rooms.id AND player_id=?)
                 GROUP BY rooms.id HAVING COUNT(members.player_id) < ?
                 ORDER BY MIN(members.joined_at), rooms.id LIMIT ?""",
                 (PROFILE["id"], PROFILE["revision"], language, language, voice_filter, voice_filter,
-                 self.voice is not None, player["id"], PROFILE["capacity"], CATALOG_LIMIT + 1)).fetchall()
+                 self.voice is not None, player["id"], player["id"], PROFILE["capacity"], CATALOG_LIMIT + 1)).fetchall()
             cards = [{"id": row["id"], "name": f"{row['name']}’s room", "ownerName": row["name"],
                       "players": row["size"], "capacity": PROFILE["capacity"], "language": row["language"],
                       "voice": ("unavailable" if self.voice is None else
@@ -410,12 +432,17 @@ class Rooms:
             raise Rejected(409, "unsupported_profile")
         return invite
 
-    def preview(self, body):
+    def preview(self, body, *, token=None):
         shape(body, (), ("token", "code"))
-        with self.lock:
-            invite = self._resolve(self.db, body, int(self.clock()))
-            return {"profile": dict(PROFILE), "ownerName": invite["owner_name"],
-                    "expiresAt": invite["expires_at"], "code": self._invitation(invite)["code"]}
+        if token is not None:
+            with self.session(token) as (db, player, now):
+                invite = self._resolve(db, body, now)
+                self._check_admission(db, invite["room_id"], player["id"])
+        else:
+            with self.lock:
+                invite = self._resolve(self.db, body, int(self.clock()))
+        return {"profile": dict(PROFILE), "ownerName": invite["owner_name"],
+                "expiresAt": invite["expires_at"], "code": self._invitation(invite)["code"]}
 
     def join(self, token, body):
         shape(body, BUILD_FIELDS, ("token", "code"))
@@ -438,6 +465,7 @@ class Rooms:
             return self._join_room(db, player, room_id, now)
 
     def _join_room(self, db, player, room_id, now):
+        self._check_admission(db, room_id, player["id"])
         current = self._room_for(db, player["id"])
         if current is not None and current != room_id:
             raise Rejected(409, "already_in_other_room")
@@ -449,6 +477,12 @@ class Rooms:
                        (player["id"], room_id, now, min(now + LEASE_SECONDS, player["expires_at"])))
             self._reset_transport(db, room_id)
         return {"room": self._view(db, room_id, player["id"], now)}
+
+    @staticmethod
+    def _check_admission(db, room_id, player_id):
+        if db.execute("SELECT 1 FROM room_denials WHERE room_id=? AND player_id=? LIMIT 1",
+                      (room_id, player_id)).fetchone():
+            raise Rejected(403, "admission_denied")
 
     def unlist(self, token, room_id):
         with self.session(token) as (db, player, now):
@@ -468,8 +502,73 @@ class Rooms:
     def leave(self, token, room_id):
         with self.session(token) as (db, player, now):
             if self._room_for(db, player["id"]) == room_id:
-                db.execute("DELETE FROM members WHERE player_id=?", (player["id"],))
-                self._membership_changed(db, room_id, now)
+                self._remove_member(db, room_id, player["id"], now)
+
+    def _remove_member(self, db, room_id, player_id, now):
+        db.execute("DELETE FROM members WHERE room_id=? AND player_id=?", (room_id, player_id))
+        self._membership_changed(db, room_id, now)
+
+    @staticmethod
+    def _target(player_id):
+        if not isinstance(player_id, str) or not RUN_ID.fullmatch(player_id):
+            raise Rejected(400, "invalid_player")
+        return player_id
+
+    def kick(self, token, room_id, body):
+        shape(body, ("playerId",))
+        target = self._target(body["playerId"])
+        with self.session(token) as (db, player, now):
+            actor = player["id"]
+            room = self._require_member(db, actor, room_id)
+            if room["owner_id"] != actor:
+                raise Rejected(403, "owner_required")
+            if target == actor:
+                raise Rejected(400, "invalid_player")
+            if not db.execute("SELECT 1 FROM room_exclusions WHERE room_id=? AND player_id=?",
+                              (room_id, target)).fetchone():
+                self._require_member(db, target, room_id)
+                if db.execute("SELECT COUNT(*) FROM room_exclusions WHERE room_id=?",
+                              (room_id,)).fetchone()[0] >= MODERATION_LIMIT:
+                    raise Rejected(409, "moderation_limit")
+                db.execute("INSERT INTO room_exclusions VALUES (?, ?)", (room_id, target))
+                self._remove_member(db, room_id, target, now)
+            return {"room": self._view(db, room_id, actor, now)}
+
+    def block(self, token, room_id, body):
+        shape(body, ("playerId",))
+        target = self._target(body["playerId"])
+        with self.session(token) as (db, player, now):
+            actor = player["id"]
+            if target == actor:
+                raise Rejected(400, "invalid_player")
+            current = self._room_for(db, actor)
+            if db.execute("SELECT 1 FROM player_blocks WHERE blocker_id=? AND blocked_id=?",
+                          (actor, target)).fetchone():
+                if current is not None and current != room_id:
+                    raise Rejected(403, "membership_inactive")
+                return {"room": self._view(db, room_id, actor, now) if current else None}
+            room = self._require_member(db, actor, room_id)
+            self._require_member(db, target, room_id)
+            if db.execute("SELECT COUNT(*) FROM player_blocks WHERE blocker_id=?",
+                          (actor,)).fetchone()[0] >= MODERATION_LIMIT:
+                raise Rejected(409, "moderation_limit")
+            db.execute("INSERT INTO player_blocks VALUES (?, ?)", (actor, target))
+            removed = target if room["owner_id"] == actor else actor
+            self._remove_member(db, room_id, removed, now)
+            return {"room": self._view(db, room_id, actor, now) if removed == target else None}
+
+    def blocked_players(self, token):
+        with self.session(token) as (db, player, _):
+            rows = db.execute("""SELECT players.id, players.name FROM player_blocks
+                JOIN players ON players.id=player_blocks.blocked_id WHERE blocker_id=?
+                ORDER BY players.name, players.id""", (player["id"],)).fetchall()
+            return {"players": [dict(row) for row in rows]}
+
+    def unblock(self, token, target):
+        target = self._target(target)
+        with self.session(token) as (db, player, _):
+            db.execute("DELETE FROM player_blocks WHERE blocker_id=? AND blocked_id=?", (player["id"], target))
+
 
     def invite(self, token, room_id, *, replace):
         with self.session(token) as (db, player, now):

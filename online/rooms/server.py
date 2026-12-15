@@ -20,7 +20,8 @@ from .voice import LiveKitVoice, enforce_voice_revocations
 
 MAX_BODY = 65536
 ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/"
-                       r"(heartbeat|leave|invite|join|unlist|transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
+                       r"(heartbeat|leave|invite|join|unlist|kick|block|transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
+BLOCK_PATH = re.compile(r"/v1/players/blocks/([a-f0-9]{32})")
 ASSET_LINKS_PATH = "/.well-known/assetlinks.json"
 ANDROID_PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 CERT_SHA256 = re.compile(r"(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{64}")
@@ -190,7 +191,7 @@ class Service:
         if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
             return self.invitation_page(environ, path.removeprefix("/online/invite/"))
         if method == "GET" and path == "/v1/profiles":
-            data = {"profiles": [PROFILE]}
+            data = {"profiles": [PROFILE], "moderation": True}
             if self.rooms.public_catalog:
                 data["catalog"] = {"voiceAvailable": self.rooms.voice is not None}
             return self.json(200, data)
@@ -199,7 +200,16 @@ class Service:
         if method == "POST" and path == "/v1/players":
             self.limits.take("register", self.source(environ), 20)
             return self.json(201, self.rooms.register(body(environ)))
+        if method == "GET" and path == "/v1/players/blocks":
+            self.limit_actor(environ, token, "block_list", 90, 24)
+            return self.json(200, self.rooms.blocked_players(token))
+        if method == "DELETE" and (match := BLOCK_PATH.fullmatch(path)):
+            self.limit_actor(environ, token, "moderation", 60, 16)
+            shape(body(environ), ())
+            self.rooms.unblock(token, match[1])
+            return 204, "application/json", b""
         if method == "POST" and path == "/v1/rooms":
+            self.limit_actor(environ, token, "private_create", 30, 8)
             return self.json(200, self.rooms.create(token, body(environ)))
         if method == "POST" and path == "/v1/rooms/catalog":
             self.limit_public(environ, token, "catalog", 120, 24)
@@ -208,11 +218,9 @@ class Service:
             self.limit_public(environ, token, "public_create", 30, 8)
             return self.json(200, self.rooms.create_public(token, body(environ)))
         if method == "POST" and path in {"/v1/invites/preview", "/v1/invites/join"}:
-            player_id = self.rooms.authenticate(token)
-            self.limits.take("invite_ip", self.source(environ), 60)
-            self.limits.take("invite_player", player_id, 12)
+            self.limit_actor(environ, token, "invite", 60, 12)
             request = body(environ)
-            result = self.rooms.join(token, request) if path.endswith("/join") else self.rooms.preview(request)
+            result = self.rooms.join(token, request) if path.endswith("/join") else self.rooms.preview(request, token=token)
             return self.json(200, result)
         match = ROOM_PATH.fullmatch(path)
         if match:
@@ -221,6 +229,9 @@ class Service:
 
     def limit_public(self, environ, token, action, ip_limit, player_limit):
         self.rooms.require_catalog()
+        self.limit_actor(environ, token, action, ip_limit, player_limit)
+
+    def limit_actor(self, environ, token, action, ip_limit, player_limit):
         player = self.rooms.authenticate(token)
         self.limits.take(action + "_ip", self.source(environ), ip_limit)
         self.limits.take(action + "_player", player, player_limit)
@@ -228,6 +239,7 @@ class Service:
     def room_request(self, environ, token, room_id, action):
         method = environ["REQUEST_METHOD"]
         if action == "invite" and method in {"POST", "DELETE"}:
+            self.limit_actor(environ, token, "invite_manage", 40, 10)
             shape(body(environ), ())
             return self.json(200, self.rooms.invite(token, room_id, replace=method == "POST"))
         if action == "transport/sdp" and method == "GET":
@@ -237,6 +249,10 @@ class Service:
         if action == "join":
             self.limit_public(environ, token, "public_join", 60, 12)
             return self.json(200, self.rooms.join_public(token, room_id, body(environ)))
+        if action in {"kick", "block"}:
+            self.limit_actor(environ, token, "moderation", 60, 16)
+            update = self.rooms.kick if action == "kick" else self.rooms.block
+            return self.json(200, update(token, room_id, body(environ)))
         request = body(environ)
         if action == "unlist":
             shape(request, ())

@@ -31,7 +31,7 @@
   <string name="online_error_network">Could not reach the room service. Check the connection and try again.</string>
   <string name="online_room_active">Active System Link room</string>
   <string name="online_room_recovering">Reconnecting to the room service…</string>
-  <string name="online_room_membership_ended">Room access ended. Open an invitation or enter a code to join again.</string>
+  <string name="online_room_membership_ended">Your access to this room ended.</string>
   <string name="room_voice_title">Room voice</string>
   <string name="room_voice_off">Voice is off</string>
   <string name="room_voice_connecting">Connecting voice…</string>
@@ -74,4 +74,19 @@
   <string name="online_catalog_room_unavailable">This room is no longer listed. Choose another room.</string>
   <string name="online_catalog_disabled">Public room search is currently unavailable.</string>
   <string name="online_error_rate_limited">Too many requests. Wait a minute and try again.</string>
+  <string name="online_room_issue_invite">Create invitation</string>
+  <string name="online_room_revoke_invite">Revoke invitation</string>
+  <string name="online_room_revoke_confirm">The current link and code will stop working. Players already in the room can stay.</string>
+  <string name="online_room_kick">Remove player</string>
+  <string name="online_room_kick_player">Remove %1$s from room</string>
+  <string name="online_room_kick_confirm">%1$s will leave and cannot rejoin this room.</string>
+  <string name="online_room_block">Block player</string>
+  <string name="online_room_block_player">Block %1$s</string>
+  <string name="online_room_block_owner_confirm">%1$s will leave the room. You will no longer be able to join rooms together.</string>
+  <string name="online_room_block_guest_confirm">You will leave this room. You and %1$s will no longer be able to join rooms together.</string>
+  <string name="online_room_blocked_players">Blocked players</string>
+  <string name="online_room_blocked_empty">You have no blocked players.</string>
+  <string name="online_room_unblock_player">Unblock %1$s</string>
+  <string name="online_error_admission_denied">Your profile cannot join this room. Choose another room.</string>
+  <string name="online_error_moderation_limit">This list is full. Unblock a player or start a new room.</string>
 </resources>

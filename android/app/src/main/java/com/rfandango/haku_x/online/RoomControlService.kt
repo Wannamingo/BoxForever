@@ -93,7 +93,7 @@ internal class RoomControlService : Service() {
             continue
           }
           val room = state.room
-          if (room?.id != roomId || room.names.size != 2) throw RoomFailure("membership_inactive")
+          if (room?.id != roomId || room.members.size != 2) throw RoomFailure("membership_inactive")
           if (state.leaseDeadline != lease) {
             run.lease(state.leaseDeadline)
             lease = state.leaseDeadline

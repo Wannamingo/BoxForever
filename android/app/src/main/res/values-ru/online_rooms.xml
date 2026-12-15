@@ -31,7 +31,7 @@
   <string name="online_error_network">Нет связи с сервисом комнат. Проверь подключение и повтори.</string>
   <string name="online_room_active">Активная комната System Link</string>
   <string name="online_room_recovering">Восстанавливаем связь с комнатой…</string>
-  <string name="online_room_membership_ended">Доступ к комнате закончился. Чтобы войти снова, откройте приглашение или введите код.</string>
+  <string name="online_room_membership_ended">Твоё участие в комнате завершено.</string>
   <string name="room_voice_title">Голос комнаты</string>
   <string name="room_voice_off">Голос выключен</string>
   <string name="room_voice_connecting">Подключаем голос…</string>
@@ -74,4 +74,19 @@
   <string name="online_catalog_room_unavailable">Комната исчезла из каталога. Выбери другую.</string>
   <string name="online_catalog_disabled">Поиск открытых комнат сейчас недоступен.</string>
   <string name="online_error_rate_limited">Слишком много запросов. Повтори через минуту.</string>
+  <string name="online_room_issue_invite">Создать приглашение</string>
+  <string name="online_room_revoke_invite">Отозвать приглашение</string>
+  <string name="online_room_revoke_confirm">Текущая ссылка и код перестанут действовать. Игроки, которые уже вошли, останутся в комнате.</string>
+  <string name="online_room_kick">Исключить игрока</string>
+  <string name="online_room_kick_player">Исключить %1$s из комнаты</string>
+  <string name="online_room_kick_confirm">%1$s покинет комнату и не сможет войти в неё снова.</string>
+  <string name="online_room_block">Заблокировать игрока</string>
+  <string name="online_room_block_player">Заблокировать %1$s</string>
+  <string name="online_room_block_owner_confirm">%1$s покинет комнату. Вы больше не сможете входить в комнаты друг друга.</string>
+  <string name="online_room_block_guest_confirm">Ты выйдешь из комнаты. Ты и %1$s больше не сможете входить в комнаты друг друга.</string>
+  <string name="online_room_blocked_players">Заблокированные игроки</string>
+  <string name="online_room_blocked_empty">Заблокированных игроков пока нет.</string>
+  <string name="online_room_unblock_player">Разблокировать %1$s</string>
+  <string name="online_error_admission_denied">Вход в эту комнату недоступен для текущего профиля. Выбери другую комнату.</string>
+  <string name="online_error_moderation_limit">Список заполнен. Разблокируй игрока или создай новую комнату.</string>
 </resources>

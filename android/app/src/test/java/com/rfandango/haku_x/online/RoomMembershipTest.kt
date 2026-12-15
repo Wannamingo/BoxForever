@@ -105,6 +105,6 @@ class RoomMembershipTest {
   }
 
   private companion object {
-    val ROOM = OnlineRoom("one", "host", listOf("Host", "Guest"), 2, 60, null)
+    val ROOM = OnlineRoom("one", "host", listOf(RoomPlayer("host", "Host"), RoomPlayer("guest", "Guest")), 2, 60, null)
   }
 }
