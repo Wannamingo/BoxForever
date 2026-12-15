@@ -92,6 +92,7 @@ typedef struct NcNetBackend {
 extern const NcNetBackend nc_net_nat, nc_net_lan, nc_net_kai;
 #ifdef NC_ONLINE_M0
 extern const NcNetBackend nc_net_online_m0;
+void nc_net_online_close(void);
 #endif
 
 /* A backend, on the network thread: a frame for the guest. */

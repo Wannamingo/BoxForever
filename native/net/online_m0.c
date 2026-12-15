@@ -354,9 +354,23 @@ static bool m0_init(void)
         nc_log(M0_LOG, "waiting for trusted peer SDP");
         return true;
     }
+    if (m0.dir >= 0) {
+        publish_diagnostics(M0_FAILED);
+    }
+    nc_net_online_close();
+    nc_log(M0_LOG, "could not start; check role, policy, ICE configuration and unused session directory");
+    return false;
+}
+
+void nc_net_online_close(void)
+{
+    for (unsigned i = 0; i < m0.count; i++) {
+        close_channel(&m0.links[i]);
+    }
+    /* Shutdown drains the RTC callbacks before their socket queues are released. */
+    rtcCleanup();
     for (unsigned i = 0; i < m0.count; i++) {
         M0Link *link = &m0.links[i];
-        close_channel(link);
         for (unsigned fd = 0; fd < 2; fd++) {
             if (link->queue[fd] >= 0) {
                 close(link->queue[fd]);
@@ -367,11 +381,10 @@ static bool m0_init(void)
         }
     }
     if (m0.dir >= 0) {
-        publish_diagnostics(M0_FAILED);
         close(m0.dir);
+        m0.dir = -1;
     }
-    nc_log(M0_LOG, "could not start; check role, policy, ICE configuration and unused session directory");
-    return false;
+    m0.count = 0;
 }
 
 static void exchange_sdp(M0Link *link)

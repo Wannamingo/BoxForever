@@ -5,6 +5,7 @@
 
 #include <juice/juice.h>
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -171,15 +172,25 @@ static int isolation_run(unsigned duration_ms)
 static int mesh_run(void)
 {
     const unsigned start = time_ms();
-    unsigned complete_at = 0;
+    bool ready = false;
+    char marker[sizeof(config.online_m0_dir) + 32], finish[sizeof(marker)];
+    snprintf(marker, sizeof(marker), "%s/frames-verified", config.online_m0_dir);
+    snprintf(finish, sizeof(finish), "%s/finish", config.online_m0_dir);
     while (time_ms() - start < 30000 && !foreign_frames) {
         pump();
-        if (complete_peers == expected_peers) {
-            if (!complete_at) complete_at = time_ms();
-            if (time_ms() - complete_at >= 2000) {
-                printf("PASS: verified all three peers, both Ethernet frame sizes, %u frames\n", verified_frames);
-                return 0;
+        if (!ready && complete_peers == expected_peers) {
+            const int fd = open(marker, O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
+            if (fd < 0) {
+                fputs("FAIL: could not record mesh frame completion\n", stderr);
+                return 1;
             }
+            close(fd);
+            ready = true;
+        }
+        if (ready && !access(finish, F_OK)) {
+            printf("PASS: verified all three peers, both Ethernet frame sizes, %u frames\n", verified_frames);
+            fflush(stdout);
+            return 0;
         }
         usleep(30000);
     }
@@ -254,7 +265,9 @@ int main(int argc, char **argv)
         return isolation_run(recovery ? 65000 : 18000);
     }
     if (mesh) {
-        return mesh_run();
+        const int result = mesh_run();
+        nc_net_online_close();
+        return result;
     }
     unsigned complete = 0;
     for (unsigned i = 0; i < 240; i++) {
