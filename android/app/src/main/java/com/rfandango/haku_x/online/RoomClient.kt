@@ -18,11 +18,20 @@ internal data class PrivateRoom(
   val leaseSeconds: Long, val link: RoomLink?,
 )
 
-internal class RoomClient(context: Context) {
+internal class RoomClient(context: Context) : RoomMembership.Directory {
   private val prefs = context.getSharedPreferences("online_private_rooms", Context.MODE_PRIVATE)
   val isEnabled get() = origin.isNotEmpty()
 
-  fun current(): PrivateRoom? = authorized("GET", "/v1/rooms/current").room()
+  override var rememberedRoomId: String?
+    get() = prefs.getString("room", null)
+    set(value) {
+      if (value != rememberedRoomId) prefs.edit().putString("room", value).apply()
+    }
+
+  // Observing or renewing a room must never implicitly mint another identity.
+  override fun current(): PrivateRoom? = prefs.getString("token", null)?.let {
+    request("GET", "/v1/rooms/current", null, it).room()
+  }
   fun create(build: JSONObject): PrivateRoom = authorized("POST", "/v1/rooms", build).room()!!
   fun preview(invite: JSONObject): RoomInvite {
     val response = authorized("POST", "/v1/invites/preview", invite)
@@ -33,7 +42,7 @@ internal class RoomClient(context: Context) {
     invite.keys().forEach { build.put(it, invite.getString(it)) }
     return authorized("POST", "/v1/invites/join", build).room()!!
   }
-  fun heartbeat(id: String): PrivateRoom = roomAction(id, "heartbeat").room()!!
+  override fun heartbeat(id: String): PrivateRoom = roomAction(id, "heartbeat").room()!!
   fun leave(id: String) { roomAction(id, "leave") }
   fun rotate(id: String): PrivateRoom = roomAction(id, "invite").room()!!
   fun prepare(room: PrivateRoom, build: JSONObject): JSONObject =
@@ -44,12 +53,15 @@ internal class RoomClient(context: Context) {
     roomAction(id, "transport/sdp", JSONObject().put("generation", generation).put("sdp", sdp))
   }
   fun receive(id: String, generation: Long): String? =
-    authorized("GET", "/v1/rooms/$id/transport/sdp?generation=$generation").let { response ->
+    existing("GET", "/v1/rooms/$id/transport/sdp?generation=$generation").let { response ->
       if (response.isNull("sdp")) null else response.getString("sdp")
     }
 
   private fun roomAction(room: String, action: String, data: JSONObject = JSONObject()) =
-    authorized("POST", "/v1/rooms/$room/$action", data)
+    existing("POST", "/v1/rooms/$room/$action", data)
+
+  private fun existing(method: String, path: String, data: JSONObject? = null): JSONObject =
+    request(method, path, data, prefs.getString("token", null) ?: throw RoomFailure("session_expired"))
 
   private fun authorized(method: String, path: String, data: JSONObject? = null): JSONObject {
     val session = synchronized(registration) {

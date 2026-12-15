@@ -1,12 +1,15 @@
 package com.rfandango.haku_x
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.SharedPreferences
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.IBinder
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -66,6 +69,8 @@ import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.input.InputCapture
 import com.rfandango.haku_x.online.RoomClient
+import com.rfandango.haku_x.online.RoomControlService
+import com.rfandango.haku_x.online.RoomMembership
 import com.rfandango.haku_x.online.RoomInviteLinks
 import com.rfandango.haku_x.online.RoomPanelRequest
 import com.rfandango.haku_x.online.RoomRun
@@ -105,6 +110,17 @@ class LauncherActivity : ComponentActivity() {
   private var shortcutLaunch by mutableStateOf<ShortcutLaunch?>(null)
   private var shortcutJob: Job? = null
   private var incomingRoom by mutableStateOf<RoomPanelRequest?>(null)
+  private var roomMembership by mutableStateOf<RoomMembership?>(null)
+  private var roomBound = false
+  private val roomConnection = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+      roomMembership = (binder as RoomControlService.LibraryBinding).rooms
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+      roomMembership = null
+    }
+  }
   private var preparing by mutableStateOf<GameSources.Progress?>(null)
   private var choices by mutableStateOf<List<GameSources.Choice>?>(null)
   private var preparationError by mutableStateOf<String?>(null)
@@ -184,6 +200,8 @@ class LauncherActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     if (RoomClient.origin.isNotEmpty()) {
+      roomBound = bindService(Intent(this, RoomControlService::class.java).setAction(RoomControlService.LIBRARY),
+        roomConnection, BIND_AUTO_CREATE)
       savedInstanceState?.getString(STATE_ROOM_INVITE)?.takeIf(RoomInviteLinks::validToken)?.let {
         incomingRoom = RoomPanelRequest(token = it)
       }
@@ -273,6 +291,7 @@ class LauncherActivity : ComponentActivity() {
               },
               openInsignia = openInsignia,
               incomingRoom = incomingRoom,
+              roomMembership = roomMembership,
               onRoomDismiss = { incomingRoom = null },
               onLaunchOnline = { game, run ->
                 Storage.persistPermission(this@LauncherActivity, game.uri)
@@ -356,6 +375,11 @@ class LauncherActivity : ComponentActivity() {
   override fun onStop() {
     getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(fullscreenListener)
     super.onStop()
+  }
+
+  override fun onDestroy() {
+    if (roomBound) unbindService(roomConnection)
+    super.onDestroy()
   }
 
   private fun applyFullscreen() {

@@ -29,4 +29,7 @@
   <string name="online_error_peer">Второй игрок или комната недоступны. Открой комнату ещё раз.</string>
   <string name="online_error_running">Игра запущена. Вернись в игру, затем выйди в библиотеку и открой приглашение снова.</string>
   <string name="online_error_network">Нет связи с сервисом комнат. Проверь подключение и повтори.</string>
+  <string name="online_room_active">Активная комната System Link</string>
+  <string name="online_room_recovering">Восстанавливаем связь с комнатой…</string>
+  <string name="online_room_membership_ended">Доступ к комнате закончился. Чтобы войти снова, откройте приглашение или введите код.</string>
 </resources>

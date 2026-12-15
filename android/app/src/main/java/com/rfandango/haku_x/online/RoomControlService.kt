@@ -12,22 +12,49 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.random.Random
 
-/** Owns HTTP signaling in the app process, for as long as NativeCoreActivity is bound. */
+/** Owns membership for the launcher and signaling for each bound native run. */
 internal class RoomControlService : Service() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val binding = Binder()
-  private var jobs = mutableMapOf<String, Job>()
+  private val client by lazy { RoomClient(this) }
+  private val membership by lazy { RoomMembership(client, SystemClock::elapsedRealtime) }
+  private val jobs = mutableMapOf<String, Job>()
+
+  inner class LibraryBinding : Binder() {
+    val rooms get() = membership
+  }
+
+  override fun onCreate() {
+    super.onCreate()
+    scope.launch {
+      var backoff = 1_000L
+      while (isActive) {
+        val state = membership.state.value.connection
+        val next = if (state == RoomConnection.IDLE || state == RoomConnection.ENDED) state
+          else membership.refresh().connection
+        if (next == RoomConnection.RECOVERING) {
+          delay(backoff + Random.nextLong(0, backoff / 4))
+          backoff = (backoff * 2).coerceAtMost(12_000)
+        } else {
+          backoff = 1_000L
+          delay(3_000)
+        }
+      }
+    }
+  }
 
   override fun onBind(intent: Intent): IBinder {
-    val run = RoomRun.open(this, intent.data?.lastPathSegment) ?: return binding
+    if (intent.action == LIBRARY) return LibraryBinding()
+    val run = RoomRun.open(this, intent.data?.lastPathSegment) ?: return Binder()
     jobs[run.id]?.cancel()
     jobs[run.id] = scope.launch { signal(run) }
-    return binding
+    return Binder()
   }
 
   override fun onUnbind(intent: Intent): Boolean {
@@ -41,45 +68,47 @@ internal class RoomControlService : Service() {
   }
 
   private suspend fun signal(run: RoomRun) {
-    val client = RoomClient(this)
     var generation = run.generation
     val roomId = run.roomId
     var retry = false
     var posted = false
     var received = false
-    var nextCheck = 0L
-    var nextHeartbeat = 0L
     var retrySince = 0L
+    var lease = 0L
     var wait = 500L
     try {
       Log.i(TAG, "Signaling active")
-      while (scope.isActive) {
+      while (currentCoroutineContext().isActive) {
         try {
+          val state = membership.state.value
+          if (state.connection == RoomConnection.CHECKING || state.connection == RoomConnection.RECOVERING) {
+            // The native channel enforces the last confirmed monotonic deadline by itself.
+            delay(500)
+            continue
+          }
+          val room = state.room
+          if (room?.id != roomId || room.names.size != 2) throw RoomFailure("membership_inactive")
+          if (state.leaseDeadline != lease) {
+            run.lease(state.leaseDeadline)
+            lease = state.leaseDeadline
+          }
           val now = SystemClock.elapsedRealtime()
-          if (now >= nextCheck) {
-            val room = if (now >= nextHeartbeat) {
-              client.heartbeat(roomId).also { run.lease(it); nextHeartbeat = now + 25_000 }
-            } else client.current()
-            if (room?.id != roomId || room.names.size != 2) throw RoomFailure("membership_inactive")
-            nextCheck = now + 3_000
-            if (File(run.directory, "retry.request").exists()) {
-              if (retrySince == 0L) retrySince = now
-            } else retrySince = 0L
-            if (room.generation != generation) {
-              if (retry) throw RoomFailure("retry_limit")
-              val transport = client.prepare(room, run.build)
-              run.configure(transport)
-              retry = true
-              generation = room.generation
-              posted = false
-              received = false
-              run.write("retry.approved", "1")
-              Log.i(TAG, "Signaling resumed with a new generation")
-            } else if (!retry && retrySince > 0 && now - retrySince > 12_000) {
-              client.restart(roomId, generation)
-              nextCheck = 0L
-              continue
-            }
+          if (File(run.directory, "retry.request").exists()) {
+            if (retrySince == 0L) retrySince = now
+          } else retrySince = 0L
+          if (room.generation != generation) {
+            if (retry) throw RoomFailure("retry_limit")
+            run.configure(client.prepare(room, run.build))
+            retry = true
+            generation = room.generation
+            posted = false
+            received = false
+            run.write("retry.approved", "1")
+            Log.i(TAG, "Signaling resumed with a new generation")
+          } else if (!retry && retrySince > 0 && now - retrySince > 12_000) {
+            client.restart(roomId, generation)
+            membership.refresh()
+            continue
           }
           val local = File(run.directory, if (retry) "local.retry.sdp" else "local.sdp")
           if (!posted && local.length() in 1..32767) {
@@ -99,7 +128,7 @@ internal class RoomControlService : Service() {
             Log.i(TAG, "Signaling ended (${e.code})")
             return
           }
-          if (e.code == "stale_generation") nextCheck = 0L
+          if (e.code == "stale_generation") membership.refresh()
           wait = (wait * 2).coerceIn(500, 5_000)
         } catch (_: Exception) {
           wait = (wait * 2).coerceIn(500, 5_000)
@@ -108,7 +137,6 @@ internal class RoomControlService : Service() {
       }
     } finally {
       runCatching { run.revoke() }
-      // The room and its lease survive exit from the game. Only this run's ICE material is removed.
       for (name in listOf("ice-server", "stun-server", "local.sdp", "remote.sdp", "local.retry.sdp", "remote.retry.sdp")) {
         File(run.directory, name).delete()
       }
@@ -116,6 +144,7 @@ internal class RoomControlService : Service() {
   }
 
   companion object {
+    const val LIBRARY = "com.rfandango.haku_x.online.LIBRARY"
     private const val TAG = "BoxForever-Online"
   }
 }

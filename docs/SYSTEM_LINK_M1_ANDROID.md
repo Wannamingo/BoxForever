@@ -4,7 +4,9 @@ The private room action is available on the supported Halo 2 card and in the lib
 
 The app validates the selected local image by reading its default XBE. It checks revision and hash, the title-update path and the enabled game mods or cheats. Repeat validation is done before the native launch. An invitation can be previewed while another game is open. Joining or opening the room's game waits for the current game to be closed by the user.
 
-`RoomControlService` runs in Android's main app process while the native activity is bound. It renews room membership and exchanges complete SDP through the room API. The native process reads its ephemeral launch files and runs libdatachannel with STUN and coturn, both in AUTO. Native closes the data channel if the room lease expires. The bridge supports one in-place transport retry. It cannot guarantee that Halo 2 preserves an existing match after a transport interruption.
+`RoomControlService` is bound by the library and by each online native run. It is the only Android component that renews room membership. Dismissing the room dialog retains membership. A chip in the library reopens the existing room, including after a process restart if the server still recognizes the same player and membership. Use **Leave room** to leave deliberately.
+
+The service also exchanges complete SDP for each native run. That process reads its ephemeral launch files and runs libdatachannel with STUN and coturn in AUTO. During a control outage the app displays that it is reconnecting to the room service. The native channel can continue until its last confirmed monotonic lease deadline. The room interface explains when access ends and offers the normal invitation and code flow. The bridge supports one in-place transport retry. Closing a game releases its signaling files, while the room can remain accessible from the library. Halo 2 itself determines whether an existing match survived a transport interruption.
 
 ## QA build
 

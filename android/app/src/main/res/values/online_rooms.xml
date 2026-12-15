@@ -29,4 +29,7 @@
   <string name="online_error_peer">The other player or the room is unavailable. Reopen the room and try again.</string>
   <string name="online_error_running">A game is running. Return to the game, exit to the library when ready, then reopen the invitation.</string>
   <string name="online_error_network">Could not reach the room service. Check the connection and try again.</string>
+  <string name="online_room_active">Active System Link room</string>
+  <string name="online_room_recovering">Reconnecting to the room service…</string>
+  <string name="online_room_membership_ended">Room access ended. Open an invitation or enter a code to join again.</string>
 </resources>

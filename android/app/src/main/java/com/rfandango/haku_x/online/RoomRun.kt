@@ -2,7 +2,6 @@ package com.rfandango.haku_x.online
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.SystemClock
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.ModCatalog
@@ -47,7 +46,7 @@ internal class RoomRun private constructor(val directory: File) {
     write("policy", "auto")
   }
 
-  fun lease(room: PrivateRoom) = write("lease", (SystemClock.elapsedRealtime() + room.leaseSeconds * 1_000).toString())
+  fun lease(deadline: Long) = write("lease", deadline.toString())
   fun revoke() = write("lease", "0")
 
   fun write(name: String, data: String) {
@@ -99,11 +98,11 @@ internal class RoomRun private constructor(val directory: File) {
       return RoomClient.build("4D530064", 3, media, active)
     }
 
-    fun stage(context: Context, game: Game, advertised: PrivateRoom): RoomRun {
+    suspend fun stage(context: Context, build: JSONObject, membership: RoomMembership, roomId: String): RoomRun {
       if (hasRunningGame(context)) throw RoomFailure("game_running")
       val client = RoomClient(context)
-      val build = probe(context, game)
-      var room = client.heartbeat(advertised.id)
+      var status = membership.requireRoom(roomId, renew = true)
+      var room = checkNotNull(status.room)
       val prefs = context.getSharedPreferences("online_private_rooms", Context.MODE_PRIVATE)
       if (prefs.getLong("generation:${room.id}", -1) == room.generation) {
         try {
@@ -111,7 +110,8 @@ internal class RoomRun private constructor(val directory: File) {
         } catch (error: RoomFailure) {
           if (error.code != "stale_generation") throw error
         }
-        room = client.heartbeat(room.id)
+        status = membership.requireRoom(roomId)
+        room = checkNotNull(status.room)
       }
       val transport = client.prepare(room, build)
       val root = root(context)
@@ -123,7 +123,7 @@ internal class RoomRun private constructor(val directory: File) {
       val run = RoomRun(dir)
       try {
         run.configure(transport)
-        run.lease(room)
+        run.lease(status.leaseDeadline)
         run.write("control.json", JSONObject().put("room", room.id).put("generation", room.generation)
           .put("build", build.toString()).toString())
         if (!prefs.edit().putLong("generation:${room.id}", room.generation).commit()) throw IOException("room run storage")

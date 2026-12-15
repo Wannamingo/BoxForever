@@ -49,7 +49,8 @@ import com.rfandango.haku_x.ui.update.shouldShowReleaseNotes
 import com.rfandango.haku_x.ui.update.updatedInPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.rfandango.haku_x.online.RoomClient
+import com.rfandango.haku_x.online.RoomConnection
+import com.rfandango.haku_x.online.RoomMembership
 import com.rfandango.haku_x.online.RoomPanel
 import com.rfandango.haku_x.online.RoomPanelRequest
 import com.rfandango.haku_x.online.RoomRun
@@ -109,6 +110,7 @@ internal fun HakuXApp(
   openInsignia: Boolean = false,
   announceRelease: Boolean = true,
   incomingRoom: RoomPanelRequest? = null,
+  roomMembership: RoomMembership? = null,
   onRoomDismiss: () -> Unit = {},
   onLaunchOnline: (Game, RoomRun) -> Unit = { _, _ -> },
 ) {
@@ -116,7 +118,15 @@ internal fun HakuXApp(
   val library: LibraryViewModel = viewModel()
   val libraryState by library.state.collectAsStateWithLifecycle()
   var roomPanel by remember { mutableStateOf<RoomPanelRequest?>(null) }
-  val onlineEnabled = RoomClient.origin.isNotEmpty()
+  val onlineEnabled = roomMembership != null
+  val roomStatus = roomMembership?.state?.collectAsStateWithLifecycle()?.value
+  val activeRoomLabel = when {
+    roomStatus == null -> null
+    roomStatus.connection == RoomConnection.ENDED -> R.string.online_room_membership_ended
+    roomStatus.room == null -> null
+    roomStatus.connection == RoomConnection.RECOVERING -> R.string.online_room_recovering
+    else -> R.string.online_room_active
+  }
   var settingsGameKey by rememberSaveable { mutableStateOf("") }
   var settingsGameTitle by rememberSaveable { mutableStateOf("") }
   var settingsGameSection by rememberSaveable { mutableStateOf(SettingsCategory.GRAPHICS.name) }
@@ -210,6 +220,7 @@ internal fun HakuXApp(
         initialReturnGame = initialReturnGame,
         vm = library,
         onOnline = if (onlineEnabled) {{ roomPanel = RoomPanelRequest() }} else null,
+        activeRoomLabel = activeRoomLabel,
       )
     }
     composable(Routes.DETAILS, arguments = listOf(navArgument("uri") { type = NavType.StringType })) { entry ->
@@ -315,8 +326,8 @@ internal fun HakuXApp(
       )
     }
   }
-  if (onlineEnabled) (incomingRoom ?: roomPanel)?.let { room ->
-    RoomPanel(room, libraryState.games.filter { libraryState.info[it.uri]?.titleId == RoomRun.HALO_ID },
+  if (roomMembership != null) (incomingRoom ?: roomPanel)?.let { room ->
+    RoomPanel(room, roomMembership, libraryState.games.filter { libraryState.info[it.uri]?.titleId == RoomRun.HALO_ID },
       onDismiss = { roomPanel = null; onRoomDismiss() }, launch = onLaunchOnline)
   }
 }

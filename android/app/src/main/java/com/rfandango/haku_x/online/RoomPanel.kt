@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,7 +30,6 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.Game
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -38,20 +38,20 @@ internal class RoomPanelRequest(val game: Game? = null, val token: String? = nul
 
 @Composable
 internal fun RoomPanel(
-  request: RoomPanelRequest, candidates: List<Game>, onDismiss: () -> Unit,
+  request: RoomPanelRequest, membership: RoomMembership, candidates: List<Game>, onDismiss: () -> Unit,
   launch: (Game, RoomRun) -> Unit,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val client = remember { RoomClient(context) }
-  var current by remember(request) { mutableStateOf<PrivateRoom?>(null) }
+  val status by membership.state.collectAsStateWithLifecycle()
   var review by remember(request) { mutableStateOf<Pair<JSONObject, RoomInvite>?>(null) }
   var selected by remember(request) { mutableStateOf(request.game) }
   var code by remember(request) { mutableStateOf("") }
   var busy by remember(request) { mutableStateOf(true) }
   var failure by remember(request) { mutableStateOf<String?>(null) }
 
-  suspend fun <T> io(block: () -> T): T? {
+  suspend fun <T> io(block: suspend () -> T): T? {
     return try {
       withContext(Dispatchers.IO) { block() }
     } catch (e: CancellationException) {
@@ -95,32 +95,12 @@ internal fun RoomPanel(
     val token = request.token
     if (token != null) {
       review = io { val key = RoomClient.token(token); key to client.preview(key) }
-    } else current = io { client.current() }
+    }
     busy = false
   }
-  LaunchedEffect(request, current?.id) {
-    val id = current?.id ?: return@LaunchedEffect
-    while (true) {
-      delay(4_000)
-      if (busy) continue
-      try {
-        withContext(Dispatchers.IO) { client.heartbeat(id) }.let {
-          if (current?.id == id) current = it
-        }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: RoomFailure) {
-        if (e.code == "membership_inactive" && current?.id == id) {
-          current = null
-          failure = e.code
-        }
-      } catch (_: Exception) {
-        // Keep the last confirmed state while the connection recovers.
-      }
-    }
-  }
 
-  val room = current
+  val room = status.room
+  val loading = busy || status.connection == RoomConnection.CHECKING
   val invite = review
   val link = room?.link
   val shareText = link?.let { stringResource(R.string.online_room_share_text, it.url, it.code) }
@@ -129,8 +109,13 @@ internal fun RoomPanel(
     title = { Text(stringResource(if (invite == null) R.string.online_room_title else R.string.online_room_invitation)) },
     text = {
       Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-        if (busy) CircularProgressIndicator()
+        if (loading) CircularProgressIndicator()
         failure?.let { Text(stringResource(roomError(it)), color = MaterialTheme.colorScheme.error) }
+        when (status.connection) {
+          RoomConnection.RECOVERING -> Text(stringResource(R.string.online_room_recovering))
+          RoomConnection.ENDED -> Text(stringResource(R.string.online_room_membership_ended))
+          else -> Unit
+        }
         when {
           invite != null -> Text(stringResource(R.string.online_room_invited, invite.second.owner, invite.second.title))
           room != null -> {
@@ -144,18 +129,30 @@ internal fun RoomPanel(
               TextButton(enabled = !busy, onClick = {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("BoxForever", link.code))
               }) { Text(stringResource(R.string.online_room_copy)) }
-              TextButton(enabled = !busy, onClick = { act { io { client.rotate(room.id) }?.let { current = it } } }) {
+              TextButton(enabled = !busy, onClick = { act { io { membership.change { client.rotate(room.id) } } } }) {
                 Text(stringResource(R.string.online_room_new_invite))
               }
             }
             Text(stringResource(if (room.names.size < 2) R.string.online_room_waiting else R.string.online_room_match_hint))
             TextButton(enabled = !busy, onClick = { act {
-              io { client.leave(room.id); true }?.let { current = null }
+              io {
+                membership.change {
+                  try {
+                    client.leave(room.id)
+                  } catch (e: RoomFailure) {
+                    if (e.code != "session_expired" && e.code != "membership_inactive") throw e
+                  }
+                  null
+                }
+              }
             } }) { Text(stringResource(R.string.online_room_leave)) }
           }
           else -> {
-            if (request.game != null) TextButton(enabled = !busy, onClick = {
-              act { io { client.create(RoomRun.probe(context, request.game)) }?.let { current = it } }
+            if (request.game != null) TextButton(enabled = !loading, onClick = {
+              act { io {
+                val build = RoomRun.probe(context, request.game)
+                membership.change { client.create(build) }
+              } }
             }) { Text(stringResource(R.string.online_room_create)) }
             OutlinedTextField(code, { if (it.length <= 9) code = it },
               label = { Text(stringResource(R.string.online_room_code)) }, singleLine = true,
@@ -173,13 +170,15 @@ internal fun RoomPanel(
           io {
             if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
             val (game, build) = compatibleGame()
-            game to client.join(invite.first, build)
-          }?.let { (game, room) -> selected = game; current = room; review = null }
+            membership.change { client.join(invite.first, build) }
+            game
+          }?.let { game -> selected = game; review = null }
         } }) { Text(stringResource(R.string.online_room_join)) }
-        room != null -> TextButton(enabled = !busy && room.names.size == 2, onClick = { act {
+        room != null -> TextButton(
+          enabled = !busy && status.connection == RoomConnection.READY && room.names.size == 2, onClick = { act {
           io {
-            val (game, _) = compatibleGame()
-            game to RoomRun.stage(context, game, room)
+            val (game, build) = compatibleGame()
+            game to RoomRun.stage(context, build, membership, room.id)
           }?.let { (game, run) -> onDismiss(); launch(game, run) }
         } }) { Text(stringResource(R.string.online_room_play)) }
       }
