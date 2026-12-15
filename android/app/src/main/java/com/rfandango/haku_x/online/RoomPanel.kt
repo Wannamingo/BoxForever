@@ -294,18 +294,6 @@ internal fun RoomPanel(
                 prompt = ModerationPrompt(ModerationAction.BLOCK, room, member)
               }) { Text(stringResource(R.string.online_room_block_player, member.name)) }
             }
-            TextButton(enabled = !busy, onClick = { act {
-              io {
-                membership.change {
-                  try {
-                    client.leave(room.id)
-                  } catch (e: RoomFailure) {
-                    if (e.code != "session_expired" && e.code != "membership_inactive") throw e
-                  }
-                  null
-                }
-              }
-            } }) { Text(stringResource(R.string.online_room_leave)) }
           }
           inCatalog && game != null -> {
             val roomLanguage = language ?: defaultLanguage
@@ -395,6 +383,20 @@ internal fun RoomPanel(
       }
     },
     dismissButton = {
+      if (room != null && invite == null && blockedPage == null) {
+        TextButton(enabled = !busy, onClick = { act {
+          io {
+            membership.change {
+              try {
+                client.leave(room.id)
+              } catch (e: RoomFailure) {
+                if (e.code != "session_expired" && e.code != "membership_inactive") throw e
+              }
+              null
+            }
+          }
+        } }) { Text(stringResource(R.string.online_room_leave)) }
+      }
       TextButton(enabled = !busy, onClick = ::back) {
         Text(stringResource(if (inCatalog || blockedPage != null) R.string.online_catalog_back else android.R.string.cancel))
       }
