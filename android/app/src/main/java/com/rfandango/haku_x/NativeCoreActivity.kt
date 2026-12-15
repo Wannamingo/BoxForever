@@ -2621,6 +2621,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /* A controller's sticks, triggers and hat, likewise. */
   override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
     if(calibration.trial) return true
+    if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
+      gameRoomVoice?.handleHat(event) == true) return true
     if (editorBar == null && router?.onMotion(event) == true) {
       return true
     }

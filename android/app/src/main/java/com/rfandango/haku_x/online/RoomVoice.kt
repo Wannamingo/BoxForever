@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
 internal data class RoomVoiceTicket(val url: String, val token: String)
@@ -140,8 +141,11 @@ internal class RoomVoice(
         }
     }
     try {
-      connection.connect(ticket)
-      connection.link.first { it == VoiceLink.DISCONNECTED }
+      val initial = withTimeoutOrNull(15_000) {
+        connection.connect(ticket)
+        connection.link.first { it == VoiceLink.READY || it == VoiceLink.DISCONNECTED }
+      }
+      if (initial == VoiceLink.READY) connection.link.first { it == VoiceLink.DISCONNECTED }
     } finally {
       observer.cancel()
       microphone.cancel()

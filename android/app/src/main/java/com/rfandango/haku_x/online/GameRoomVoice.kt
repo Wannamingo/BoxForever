@@ -24,6 +24,7 @@ internal class GameRoomVoice(private val activity: Activity) {
   private var held = false
   private var touchOwner: Int? = null
   private var controllerOwner: Int? = null
+  private val hats = mutableMapOf<Int, Int>()
   private val header = Button(activity).apply { setText(R.string.room_voice_title) }
   private val panel = LinearLayout(activity).apply {
     orientation = LinearLayout.VERTICAL
@@ -34,6 +35,7 @@ internal class GameRoomVoice(private val activity: Activity) {
   private val listen = Button(activity)
   private val mic = Button(activity)
   private val ptt = Button(activity).apply { setText(R.string.room_voice_hold) }
+  private val controls = listOf(listen, mic, ptt)
   val view = LinearLayout(activity).apply {
     orientation = LinearLayout.VERTICAL
     visibility = View.GONE
@@ -53,9 +55,10 @@ internal class GameRoomVoice(private val activity: Activity) {
 
   init {
     panel.addView(label)
-    panel.addView(listen)
-    panel.addView(mic)
-    panel.addView(ptt)
+    controls.forEach { button ->
+      button.isFocusableInTouchMode = true
+      panel.addView(button)
+    }
     header.setOnClickListener { toggle() }
     listen.setOnClickListener { send(RoomVoiceBridge.LISTEN, status.link == VoiceLink.OFF) }
     mic.setOnClickListener {
@@ -106,13 +109,13 @@ internal class GameRoomVoice(private val activity: Activity) {
   }
 
   fun controllerRemoved(id: Int) {
+    hats.remove(id)
     if (controllerOwner == id) releaseHold()
   }
 
   fun handleController(event: KeyEvent): Boolean {
-    if (panel.visibility != View.VISIBLE || !panel.hasFocus()) return false
-    val controls = listOf(listen, mic, ptt).filter(View::isEnabled)
-    val focus = panel.findFocus()
+    if (panel.visibility != View.VISIBLE) return false
+    val focus = panel.findFocus()?.takeIf(View::isEnabled) ?: listen
     val active = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
     when (event.keyCode) {
       KeyEvent.KEYCODE_BUTTON_B -> if (event.action == KeyEvent.ACTION_UP) collapse()
@@ -123,15 +126,39 @@ internal class GameRoomVoice(private val activity: Activity) {
             startTalking(hold = true)
           }
           if (event.action == KeyEvent.ACTION_UP && event.deviceId == controllerOwner) releaseHold()
-        } else if (active) focus?.performClick()
+        } else if (active) focus.performClick()
       }
       KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP -> if (active) {
-        val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1
-        controls.getOrNull((controls.indexOfFirst { it === focus } + step).coerceIn(0, controls.lastIndex))?.requestFocus()
+        moveFocus(if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
       }
       else -> return false
     }
     return true
+  }
+
+  fun handleHat(event: MotionEvent): Boolean {
+    if (panel.visibility != View.VISIBLE || event.actionMasked != MotionEvent.ACTION_MOVE) return false
+    val previous = hats[event.deviceId] ?: 0
+    val axis = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+    val direction = when {
+      axis > 0.5f -> 1
+      axis < -0.5f -> -1
+      else -> 0
+    }
+    if (direction == 0) {
+      hats.remove(event.deviceId)
+      return previous != 0
+    }
+    hats[event.deviceId] = direction
+    if (direction != previous) moveFocus(direction)
+    return true
+  }
+
+  private fun moveFocus(step: Int) {
+    val enabled = controls.filter(View::isEnabled)
+    val focus = panel.findFocus()
+    val current = enabled.indexOfFirst { it === focus }.coerceAtLeast(0)
+    enabled[(current + step).coerceIn(0, enabled.lastIndex)].requestFocus()
   }
 
   fun permissionResult(granted: Boolean) {
@@ -140,6 +167,7 @@ internal class GameRoomVoice(private val activity: Activity) {
 
   private fun collapse() {
     releaseHold()
+    hats.clear()
     panel.clearFocus()
     panel.visibility = View.GONE
   }
@@ -152,6 +180,7 @@ internal class GameRoomVoice(private val activity: Activity) {
     mic.setText(if (status.requested) R.string.room_voice_mic_off else R.string.room_voice_mic_on)
     mic.isEnabled = status.link == VoiceLink.READY
     ptt.isEnabled = mic.isEnabled
+    if (!mic.isEnabled && (mic.hasFocus() || ptt.hasFocus())) listen.requestFocus()
   }
 
   private fun startTalking(hold: Boolean) {

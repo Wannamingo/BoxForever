@@ -10,6 +10,7 @@ import io.livekit.android.audio.NoAudioHandler
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -24,20 +25,19 @@ private class LiveKitRoomAudio(context: Context, scope: CoroutineScope) : RoomAu
   private val connection = MutableStateFlow(VoiceLink.CONNECTING)
   override val link = connection.asStateFlow()
 
-  private val events = scope.launch {
-      room.events.collect { event ->
-        when (event) {
-          is RoomEvent.Connected, is RoomEvent.Reconnected -> connection.value = VoiceLink.READY
-          is RoomEvent.Reconnecting -> connection.value = VoiceLink.RECOVERING
-          is RoomEvent.Disconnected, is RoomEvent.FailedToConnect -> connection.value = VoiceLink.DISCONNECTED
-          else -> Unit
-        }
+  private val events = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+    room.events.collect { event ->
+      when (event) {
+        is RoomEvent.Connected, is RoomEvent.Reconnected -> connection.value = VoiceLink.READY
+        is RoomEvent.Reconnecting -> connection.value = VoiceLink.RECOVERING
+        is RoomEvent.Disconnected, is RoomEvent.FailedToConnect -> connection.value = VoiceLink.DISCONNECTED
+        else -> Unit
       }
+    }
   }
 
   override suspend fun connect(ticket: RoomVoiceTicket) {
     room.connect(ticket.url, ticket.token, ConnectOptions(autoSubscribe = true, audio = false, video = false))
-    if (connection.value == VoiceLink.CONNECTING) connection.value = VoiceLink.READY
   }
 
   override suspend fun microphone(enabled: Boolean): Boolean =
@@ -47,7 +47,6 @@ private class LiveKitRoomAudio(context: Context, scope: CoroutineScope) : RoomAu
 
   override fun close() {
     events.cancel()
-    room.disconnect()
     room.release()
   }
 }
