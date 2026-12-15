@@ -3,4 +3,5 @@
   <external-files-path name="screenshots" path="Pictures/HakuX-Mali/" />
   <cache-path name="shared_states" path="shared-states/" />
   <cache-path name="problem_reports" path="problem-reports/" />
+  <cache-path name="connection_reports" path="connection-reports/" />
 </paths>

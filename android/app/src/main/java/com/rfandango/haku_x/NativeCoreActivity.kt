@@ -19,6 +19,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import com.rfandango.haku_x.online.GameRoomVoice
+import com.rfandango.haku_x.online.showGameDiagnostics
 import com.rfandango.haku_x.online.RoomClient
 import com.rfandango.haku_x.online.RoomControlService
 import com.rfandango.haku_x.online.RoomRun
@@ -110,6 +111,9 @@ import org.libsdl.app.SDLActivity
 class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var roomBound = false
   private var gameRoomVoice: GameRoomVoice? = null
+  private var roomDiagnostics: AlertDialog? = null
+  private var activeRoomRun: RoomRun? = null
+  private val roomLaunchAt = android.os.SystemClock.elapsedRealtime()
   private val roomControl = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName, service: IBinder) {
       gameRoomVoice?.bind(service)
@@ -727,6 +731,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
     if (RoomClient.origin.isNotEmpty()) RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.let { run ->
+      activeRoomRun = run
       if (BuildConfig.ONLINE_VOICE) {
         gameRoomVoice = GameRoomVoice(this).also { voice ->
           mLayout?.addView(voice.view, RelativeLayout.LayoutParams(
@@ -1166,6 +1171,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onDestroy() {
+    roomDiagnostics?.dismiss()
     gameRoomVoice?.stopTalking()
     if (roomBound) unbindService(roomControl)
     fpsHandler.removeCallbacks(publishSettings)
@@ -1714,6 +1720,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     item(PauseActionId.RESUME, R.string.overlay_menu_resume) {}
     gameRoomVoice?.takeIf { it.available }?.let { voice ->
       item(PauseActionId.ROOM_VOICE, R.string.room_voice_title, voice::expand)
+    }
+    activeRoomRun?.let { run ->
+      item(PauseActionId.ROOM_DIAGNOSTICS, R.string.online_diagnostics_title) {
+        roomDiagnostics?.dismiss()
+        roomDiagnostics = showGameDiagnostics(this, run.directory, roomLaunchAt)
+      }
     }
     item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
     if (states) {

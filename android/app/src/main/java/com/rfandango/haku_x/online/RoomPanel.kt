@@ -67,6 +67,7 @@ internal fun RoomPanel(
   var expectVoice by remember(request) { mutableStateOf(false) }
   var blocked by remember(request) { mutableStateOf<List<RoomPlayer>?>(null) }
   var prompt by remember(request) { mutableStateOf<ModerationPrompt?>(null) }
+  var diagnostics by remember(request) { mutableStateOf(false) }
   val catalogOptions = options?.catalog
   val game = request.game
   val defaultLanguage = context.resources.configuration.locales[0]?.language
@@ -283,6 +284,12 @@ internal fun RoomPanel(
             Text(stringResource(R.string.online_room_blocked_players))
           }
         }
+        if (blockedPage == null && (room != null || failure != null ||
+            status.connection == RoomConnection.RECOVERING || status.connection == RoomConnection.ENDED)) {
+          TextButton(enabled = !busy, onClick = { diagnostics = true }) {
+            Text(stringResource(R.string.online_diagnostics_title))
+          }
+        }
       }
     },
     confirmButton = {
@@ -311,6 +318,11 @@ internal fun RoomPanel(
       }
     },
   )
+  if (diagnostics) {
+    RoomDiagnosticsDialog(RoomDiagnostics.lobby(status.connection, room?.members?.size ?: 0, failure)) {
+      diagnostics = false
+    }
+  }
   prompt?.let { confirmation ->
     ConfirmModeration(confirmation, onDismiss = { prompt = null }, onConfirm = {
       prompt = null

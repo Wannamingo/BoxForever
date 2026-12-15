@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -22,25 +23,31 @@
 #define M0_SDP_LIMIT 32768
 #define M0_BUFFER_LIMIT (64 * 1024)
 #define M0_PROBE_SIZE 9
+#define M0_PROBE_TIMEOUT_MS 2000
 #define M0_RTT_SAMPLES 60
 #define M0_IDLE 0
 #define M0_DIRECT 1
 #define M0_RELAY 2
 #define M0_RETRY_DELAY_MS 5000
+#define M0_DIAGNOSTICS_INTERVAL_MS 1500
+#define M0_CONNECT_TIMEOUT_MS 30000
+#define M0_RECENT_PROBES 24
 
 enum M0Message { M0_ETHERNET, M0_PING, M0_PONG };
+enum M0DiagnosticPhase { M0_CONNECTING, M0_READY, M0_RECOVERING, M0_FAILED, M0_ENDED, M0_IDENTITY_CONFLICT };
 
 static struct {
     int dir, peer, channel, queue[2];
     bool offer, remote_attempted, local_written, twin, connected, retry_requested;
-    bool managed, revoked;
+    bool managed, revoked, rtt_measured;
     unsigned generation;
     atomic_uint gathered_generation;
     atomic_uint received_dropped;
     unsigned route;
     uint64_t next_check, next_summary, next_probe, probe_at, sequence, down_since;
+    uint64_t channel_started, next_diagnostics, recent_count;
     uint64_t sent, received, dropped, probe_count, probe_lost, probe_ok;
-    unsigned rtt[M0_RTT_SAMPLES], previous_rtt;
+    unsigned rtt[M0_RTT_SAMPLES], previous_rtt, recent[M0_RECENT_PROBES];
     double jitter;
 } m0 = { .dir = -1, .peer = -1, .channel = -1, .queue = { -1, -1 } };
 
@@ -50,6 +57,17 @@ static uint64_t now_ms(void)
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
+
+static uint64_t boot_ms(void)
+{
+    struct timespec boot_time;
+    if (clock_gettime(CLOCK_BOOTTIME, &boot_time) != 0) {
+        return 0;
+    }
+    return (uint64_t)boot_time.tv_sec * 1000 + boot_time.tv_nsec / 1000000;
+}
+
+static void publish_diagnostics(enum M0DiagnosticPhase phase);
 
 /* -2 means not supplied yet; -1 is an invalid or unreadable file. */
 static int read_file(const char *name, char *out, size_t cap)
@@ -270,12 +288,12 @@ static bool start_channel(void)
     if (m0.dir < 0) {
         return false;
     }
-    m0.managed = faccessat(m0.dir, "lease", F_OK, 0) == 0;
     const int marker = openat(m0.dir, "used", O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
     if (marker < 0) {
         return false;
     }
     close(marker);
+    m0.managed = faccessat(m0.dir, "lease", F_OK, 0) == 0;
     if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, m0.queue)) {
         return false;
     }
@@ -284,6 +302,7 @@ static bool start_channel(void)
         return false;
     }
     m0.generation = 1;
+    m0.channel_started = now_ms();
     return create_channel();
 }
 
@@ -300,6 +319,7 @@ static bool m0_init(void)
         }
     }
     if (m0.dir >= 0) {
+        publish_diagnostics(M0_FAILED);
         close(m0.dir);
     }
     nc_log(M0_LOG, "could not start; check role, policy, ICE configuration and unused session directory");
@@ -344,6 +364,7 @@ static void retry_tick(uint64_t now)
         m0.route = M0_IDLE;
         m0.remote_attempted = m0.local_written = false;
         m0.probe_at = 0;
+        m0.channel_started = now;
         if (create_channel()) {
             nc_log(M0_LOG, "reconnecting through trusted peer SDP");
         } else {
@@ -407,9 +428,12 @@ static unsigned active_route(void)
 
 static void probe_tick(uint64_t now)
 {
-    if (m0.probe_at && now - m0.probe_at >= 2000) {
+    if (m0.probe_at && now - m0.probe_at >= M0_PROBE_TIMEOUT_MS) {
         m0.probe_at = 0;
         m0.probe_lost++;
+        if (m0.route) {
+            m0.recent[m0.recent_count++ % M0_RECENT_PROBES] = UINT_MAX;
+        }
     }
     if (!m0.route || m0.probe_at || now < m0.next_probe) {
         return;
@@ -445,14 +469,17 @@ static void receive(uint8_t *packet, size_t length, uint64_t now)
         packet[0] = M0_PONG;
         send_packet(packet, length);
     } else if (length == M0_PROBE_SIZE && packet[0] == M0_PONG && m0.probe_at &&
+               now - m0.probe_at < M0_PROBE_TIMEOUT_MS &&
                !memcmp(packet + 1, &m0.sequence, sizeof(m0.sequence))) {
         const unsigned rtt = (unsigned)(now - m0.probe_at);
-        if (m0.probe_ok) {
+        if (m0.rtt_measured) {
             const unsigned change = rtt > m0.previous_rtt ? rtt - m0.previous_rtt : m0.previous_rtt - rtt;
             m0.jitter += ((double)change - m0.jitter) / 16.0;
         }
+        m0.rtt_measured = true;
         m0.previous_rtt = rtt;
         m0.rtt[m0.probe_ok++ % M0_RTT_SAMPLES] = rtt;
+        m0.recent[m0.recent_count++ % M0_RECENT_PROBES] = rtt;
         m0.probe_at = 0;
     }
 }
@@ -461,6 +488,64 @@ static int by_rtt(const void *lhs, const void *rhs)
 {
     const unsigned a = *(const unsigned *)lhs, b = *(const unsigned *)rhs;
     return (a > b) - (a < b);
+}
+
+static void publish_diagnostics(enum M0DiagnosticPhase phase)
+{
+    if (!m0.managed) {
+        return;
+    }
+    const uint64_t sampled = boot_ms();
+    if (!sampled) {
+        return;
+    }
+    unsigned samples[M0_RECENT_PROBES];
+    unsigned count = 0, lost = 0;
+    if (m0.route) {
+        for (unsigned i = 0; i < M0_RECENT_PROBES && i < m0.recent_count; i++) {
+            if (m0.recent[i] == UINT_MAX) {
+                lost++;
+            } else {
+                samples[count++] = m0.recent[i];
+            }
+        }
+    }
+    qsort(samples, count, sizeof(*samples), by_rtt);
+    const int median = count ? (int)samples[(count * 50 + 99) / 100 - 1] : -1;
+    const int p95 = count ? (int)samples[(count * 95 + 99) / 100 - 1] : -1;
+    const int jitter = count > 1 ? (int)(m0.jitter + 0.5) : -1;
+    /* A fixed, numeric record. Never include a candidate, URI or signaling field. */
+    char record[192];
+    const int length = snprintf(record, sizeof(record), "1 %llu %u %u %u %u %d %d %d %llu %llu\n",
+        (unsigned long long)sampled, (unsigned)phase, m0.route, count, lost, median, p95, jitter,
+        (unsigned long long)m0.sent, (unsigned long long)m0.received);
+    if (length <= 0 || (size_t)length >= sizeof(record)) {
+        return;
+    }
+    const int fd = openat(m0.dir, "diagnostics.tmp",
+        O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        return;
+    }
+    ssize_t written;
+    do {
+        written = write(fd, record, (size_t)length);
+    } while (written < 0 && errno == EINTR);
+    const bool closed = close(fd) == 0;
+    if (closed && written == length && !renameat(m0.dir, "diagnostics.tmp", m0.dir, "diagnostics")) {
+        return;
+    }
+    unlinkat(m0.dir, "diagnostics.tmp", 0);
+}
+
+static enum M0DiagnosticPhase diagnostic_phase(uint64_t now)
+{
+    if (m0.revoked) return M0_ENDED;
+    if (m0.route) return m0.twin ? M0_IDENTITY_CONFLICT : M0_READY;
+    if (m0.channel < 0) return M0_FAILED;
+    const uint64_t waiting_since = m0.down_since > m0.channel_started ? m0.down_since : m0.channel_started;
+    if (now - waiting_since >= M0_CONNECT_TIMEOUT_MS) return M0_FAILED;
+    return m0.connected ? M0_RECOVERING : M0_CONNECTING;
 }
 
 static void summary(void)
@@ -493,12 +578,8 @@ static bool lease_is_live(void)
         strspn(lease, "0123456789") != strlen(lease)) {
         return false;
     }
-    struct timespec boot_time;
-    if (clock_gettime(CLOCK_BOOTTIME, &boot_time) != 0) {
-        return false;
-    }
-    uint64_t now = (uint64_t)boot_time.tv_sec * 1000 + boot_time.tv_nsec / 1000000;
-    return strtoull(lease, NULL, 10) > now;
+    const uint64_t now = boot_ms();
+    return now && strtoull(lease, NULL, 10) > now;
 }
 
 static void m0_poll(struct pollfd *fds, int n)
@@ -517,6 +598,13 @@ static void m0_poll(struct pollfd *fds, int n)
         if (route != m0.route) {
             m0.route = route;
             m0.connected |= route != M0_IDLE;
+            m0.down_since = route ? 0 : now;
+            m0.recent_count = 0;
+            m0.rtt_measured = false;
+            m0.jitter = 0;
+            if (route) {
+                m0.probe_at = 0;
+            }
             nc_log(M0_LOG, "route=%s", route == M0_RELAY ? "relay" : route == M0_DIRECT ? "direct" : "unavailable");
         }
         if (!m0.revoked) {
@@ -536,6 +624,10 @@ static void m0_poll(struct pollfd *fds, int n)
         }
     }
     probe_tick(now);
+    if (m0.managed && now >= m0.next_diagnostics) {
+        m0.next_diagnostics = now + M0_DIAGNOSTICS_INTERVAL_MS;
+        publish_diagnostics(diagnostic_phase(now));
+    }
     if (now >= m0.next_summary) {
         m0.next_summary = now + 10000;
         summary();
