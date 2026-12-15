@@ -44,7 +44,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   organization: LibraryOrganization,
   onBack: () -> Unit, onLaunch: (Game) -> Unit, onLoadState: (Game, SaveStateStore, Int) -> Unit,
   onSettings: (Game, DiscInfo?, SettingsCategory) -> Unit, onMods: (Game, DiscInfo) -> Unit, onConvert: (Game) -> Unit,
-  data: GameDataViewModel = viewModel(), onOnline: (() -> Unit)? = null) {
+  data: GameDataViewModel = viewModel(), onOnline: (() -> Unit)? = null, onlineUnverified: Boolean = false) {
   if (game == null) {
     SubScreen(title = stringResource(R.string.game_details_title), onBack = onBack) { padding ->
       Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -201,7 +201,9 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) {
         if (presentation.launchMode == LibraryLaunchMode.START) onLaunch(game) else launch = true
       }
-      if (onOnline != null) ActionItem(stringResource(R.string.online_room_title), null, null, onClick = onOnline)
+      if (onOnline != null) ActionItem(stringResource(R.string.online_game_entry), null, null, onClick = onOnline)
+      if (onlineUnverified) Text(stringResource(R.string.online_game_unverified),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       ActionItem(stringResource(R.string.interface_graphics), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings,
         enabled = !loading || disc != null) { onSettings(game, disc, SettingsCategory.GRAPHICS) }
       ActionItem(stringResource(R.string.game_compatibility_section), null, null, enabled = !loading || disc != null) {

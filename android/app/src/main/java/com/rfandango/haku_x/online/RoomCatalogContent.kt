@@ -74,6 +74,8 @@ internal fun RoomCatalogContent(
         TextButton(enabled = enabled, onClick = { onJoin(room) }) { Text(stringResource(R.string.online_room_join)) }
       }
     }
+    if (page.rooms.isNotEmpty()) Text(stringResource(R.string.online_catalog_latency_pending),
+      style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (page.more) Text(stringResource(R.string.online_catalog_more))
   }
   TextButton(enabled = enabled, onClick = onRefresh) { Text(stringResource(R.string.online_catalog_refresh)) }

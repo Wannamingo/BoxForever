@@ -91,6 +91,12 @@
   <string name="online_error_moderation_limit">This list is full. Unblock a player or start a new room.</string>
   <string name="online_room_named_after">%1$s’s room</string>
   <string name="online_room_invite_options">Invitation options</string>
+  <string name="online_game_entry">Online</string>
+  <string name="online_room_invite_qr">Invitation QR code</string>
+  <string name="online_room_invite_qr_description">Scan to open the invitation.</string>
+  <string name="online_room_invite_qr_failed">Could not show the QR code. Copy the invitation link to share it.</string>
+  <string name="online_game_unverified">This game’s online System Link mode has yet to be verified.</string>
+  <string name="online_catalog_latency_pending">Game latency is measured after the players launch Halo 2.</string>
   <string name="online_room_hide_invite_options">Hide invitation options</string>
   <string name="online_room_copy_link">Copy link</string>
   <string name="online_room_preflight_checking">Checking your local game…</string>

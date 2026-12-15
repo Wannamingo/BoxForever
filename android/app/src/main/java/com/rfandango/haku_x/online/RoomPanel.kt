@@ -81,6 +81,7 @@ internal fun RoomPanel(
   var prompt by remember(request) { mutableStateOf<ModerationPrompt?>(null) }
   var diagnostics by remember(request) { mutableStateOf(false) }
   var inviteOptions by remember(request) { mutableStateOf(false) }
+  var inviteQr by remember(request) { mutableStateOf<String?>(null) }
   var namePrompt by remember(request) { mutableStateOf<RoomNamePrompt?>(null) }
   var preflightRevision by remember(request) { mutableStateOf(0) }
   val catalogOptions = options?.catalog
@@ -254,6 +255,9 @@ internal fun RoomPanel(
                   context.getSystemService(ClipboardManager::class.java)
                     ?.setPrimaryClip(ClipData.newPlainText("BoxForever", link.code))
                 }) { Text(stringResource(R.string.online_room_copy)) }
+                TextButton(enabled = !busy, onClick = { inviteQr = link.url }) {
+                  Text(stringResource(R.string.online_room_invite_qr))
+                }
                 TextButton(enabled = canChangeRoom, onClick = { act { io { membership.change { client.rotate(room.id) } } } }) {
                   Text(stringResource(R.string.online_room_new_invite))
                 }
@@ -396,6 +400,7 @@ internal fun RoomPanel(
       }
     },
   )
+  inviteQr?.takeIf { it == link?.url }?.let { url -> RoomInviteQrDialog(url) { inviteQr = null } }
   if (diagnostics) {
     RoomDiagnosticsDialog(RoomDiagnostics.lobby(status.connection, room?.members?.size ?: 0, failure)) {
       diagnostics = false

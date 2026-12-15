@@ -194,6 +194,7 @@ dependencies {
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("androidx.documentfile:documentfile:1.0.1")
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
+  implementation("com.google.zxing:core:3.5.4")
   implementation("com.hierynomus:smbj:0.15.0")
   runtimeOnly("org.slf4j:slf4j-nop:2.0.18")
   implementation("com.google.android.gms:play-services-auth:22.0.0")

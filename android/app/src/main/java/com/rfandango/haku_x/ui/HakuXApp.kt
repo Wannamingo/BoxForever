@@ -229,8 +229,9 @@ internal fun HakuXApp(
     }
     composable(Routes.DETAILS, arguments = listOf(navArgument("uri") { type = NavType.StringType })) { entry ->
       val game = libraryState.games.firstOrNull { it.uri.toString() == entry.arguments?.getString("uri") }
+      val details = libraryState.info[game?.uri]
       LaunchedEffect(Unit) { library.onResume() }
-      GameDetailsScreen(game, libraryState.info[game?.uri], libraryState.icons[game?.uri], libraryState.loading,
+      GameDetailsScreen(game, details, libraryState.icons[game?.uri], libraryState.loading,
         organization = library.organization,
         onBack = { nav.popBackStack() }, onLaunch = onLaunchGame, onLoadState = onLaunchState,
         onSettings = { selected, disc, section ->
@@ -244,7 +245,8 @@ internal fun HakuXApp(
           nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title))
         },
         onConvert = { selected -> library.askConvert(selected); nav.popBackStack() },
-        onOnline = if (onlineEnabled && game != null && libraryState.info[game.uri]?.titleId == RoomRun.HALO_ID) {
+        onlineUnverified = onlineEnabled && details != null && details.titleId != RoomRun.HALO_ID,
+        onOnline = if (onlineEnabled && game != null && details?.titleId == RoomRun.HALO_ID) {
           { roomPanel = RoomPanelRequest(game) }
         } else null,
       )

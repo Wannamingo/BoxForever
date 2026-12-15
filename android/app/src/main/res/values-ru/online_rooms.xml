@@ -91,6 +91,12 @@
   <string name="online_error_moderation_limit">Список заполнен. Разблокируй игрока или создай новую комнату.</string>
   <string name="online_room_named_after">Комната %1$s</string>
   <string name="online_room_invite_options">Действия с приглашением</string>
+  <string name="online_game_entry">Онлайн</string>
+  <string name="online_room_invite_qr">QR-код приглашения</string>
+  <string name="online_room_invite_qr_description">Отсканируй, чтобы открыть приглашение.</string>
+  <string name="online_room_invite_qr_failed">Не удалось показать QR-код. Скопируй ссылку, чтобы поделиться приглашением.</string>
+  <string name="online_game_unverified">Онлайн-режим System Link для этой игры пока не проверен.</string>
+  <string name="online_catalog_latency_pending">Игровая задержка измеряется после запуска Halo 2 у участников.</string>
   <string name="online_room_hide_invite_options">Скрыть действия с приглашением</string>
   <string name="online_room_copy_link">Скопировать ссылку</string>
   <string name="online_room_preflight_checking">Проверяем установленную игру…</string>
