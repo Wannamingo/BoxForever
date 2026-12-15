@@ -92,6 +92,7 @@
   <string name="online_diagnostics_title">Проблемы подключения</string>
   <string name="online_diagnostics_details">Подробности</string>
   <string name="online_diagnostics_export">Экспортировать отчёт о подключении</string>
+  <string name="online_diagnostics_export_txt">Экспорт TXT</string>
   <string name="online_diagnostics_export_failed">Не удалось экспортировать отчёт о подключении. Попробуй ещё раз.</string>
   <string name="online_diagnostics_connecting">Подключаемся ко второму игроку…</string>
   <string name="online_diagnostics_wait">Дождись, пока BoxForever установит игровое соединение.</string>

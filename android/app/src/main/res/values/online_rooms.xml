@@ -92,6 +92,7 @@
   <string name="online_diagnostics_title">Connection problems</string>
   <string name="online_diagnostics_details">Details</string>
   <string name="online_diagnostics_export">Export connection report</string>
+  <string name="online_diagnostics_export_txt">Export TXT</string>
   <string name="online_diagnostics_export_failed">Could not export the connection report. Try again.</string>
   <string name="online_diagnostics_connecting">Connecting to the other player…</string>
   <string name="online_diagnostics_wait">Wait while BoxForever establishes the game connection.</string>

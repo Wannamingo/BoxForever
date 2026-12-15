@@ -8,8 +8,6 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.material3.AlertDialog as ComposeDialog
 import androidx.compose.material3.Text
@@ -53,21 +51,19 @@ internal fun showGameDiagnostics(activity: Activity, directory: File, launchAt: 
   val scope = CoroutineScope(Dispatchers.Main)
   var detailed = false
   var data = RoomDiagnostics(RoomHealth.CONNECTING)
-  val content = TextView(activity).apply {
-    val padding = (24 * resources.displayMetrics.density).toInt()
-    setPadding(padding, padding, padding, padding)
-    textSize = 16f
-  }
-  val view = ScrollView(activity).apply { addView(content) }
+  var rendered = description(activity, data, detailed)
   val dialog = AlertDialog.Builder(activity)
     .setTitle(R.string.online_diagnostics_title)
-    .setView(view)
+    .setMessage(rendered)
     .setNegativeButton(android.R.string.cancel, null)
     .setPositiveButton(R.string.online_diagnostics_details, null)
     .create()
   fun render() {
     val text = description(activity, data, detailed)
-    if (content.text.toString() != text) content.text = text
+    if (text != rendered) {
+      rendered = text
+      dialog.setMessage(text)
+    }
   }
   dialog.setOnDismissListener { scope.cancel() }
   dialog.setOnKeyListener { _, key, event ->
@@ -92,7 +88,8 @@ internal fun showGameDiagnostics(activity: Activity, directory: File, launchAt: 
       share(activity, data)
     } else {
       detailed = true
-      action.setText(R.string.online_diagnostics_export)
+      action.setText(R.string.online_diagnostics_export_txt)
+      action.contentDescription = activity.getString(R.string.online_diagnostics_export)
       render()
     }
   }
