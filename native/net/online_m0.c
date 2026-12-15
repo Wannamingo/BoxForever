@@ -1,5 +1,5 @@
-/* Two-device System Link. The trusted controller exchanges SDP out of process
- * while the game sends frames over one DTLS data channel. */
+/* System Link. The trusted controller exchanges SDP out of process.
+ * The guest NIC has one unordered DTLS data channel per remote console. */
 #include "native/net/net.h"
 #include "native/core/nc.h"
 
@@ -32,24 +32,34 @@
 #define M0_DIAGNOSTICS_INTERVAL_MS 1500
 #define M0_CONNECT_TIMEOUT_MS 30000
 #define M0_RECENT_PROBES 24
+#define M0_MAX_LINKS 3
+#define M0_LINK_BITS 2
+#define M0_LINK_MASK ((1u << M0_LINK_BITS) - 1)
 
 enum M0Message { M0_ETHERNET, M0_PING, M0_PONG };
 enum M0DiagnosticPhase { M0_CONNECTING, M0_READY, M0_RECOVERING, M0_FAILED, M0_ENDED, M0_IDENTITY_CONFLICT };
 
-static struct {
+typedef struct M0Link {
     int dir, peer, channel, queue[2];
-    bool offer, remote_attempted, local_written, twin, connected, retry_requested;
-    bool managed, revoked, rtt_measured;
-    unsigned generation;
+    unsigned index, route;
+    bool offer, remote_attempted, local_written, rtt_measured, jitter_measured;
     atomic_uint gathered_generation;
+    uint64_t next_probe, probe_at, sequence;
+    unsigned previous_rtt;
+    double jitter;
+} M0Link;
+
+static struct {
+    int dir;
+    M0Link links[M0_MAX_LINKS];
+    bool managed, revoked, twin, connected, retry_requested;
+    unsigned count, generation, route;
     atomic_uint received_dropped;
-    unsigned route;
-    uint64_t next_check, next_summary, next_probe, probe_at, sequence, down_since;
+    uint64_t next_check, next_summary, down_since;
     uint64_t channel_started, next_diagnostics, recent_count;
     uint64_t sent, received, dropped, probe_count, probe_lost, probe_ok;
-    unsigned rtt[M0_RTT_SAMPLES], previous_rtt, recent[M0_RECENT_PROBES];
-    double jitter;
-} m0 = { .dir = -1, .peer = -1, .channel = -1, .queue = { -1, -1 } };
+    unsigned rtt[M0_RTT_SAMPLES], recent[M0_RECENT_PROBES];
+} m0 = { .dir = -1 };
 
 static uint64_t now_ms(void)
 {
@@ -70,9 +80,9 @@ static uint64_t boot_ms(void)
 static void publish_diagnostics(enum M0DiagnosticPhase phase);
 
 /* -2 means not supplied yet; -1 is an invalid or unreadable file. */
-static int read_file(const char *name, char *out, size_t cap)
+static int read_file(int dir, const char *name, char *out, size_t cap)
 {
-    const int fd = openat(m0.dir, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    const int fd = openat(dir, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) {
         return errno == ENOENT ? -2 : -1;
     }
@@ -102,9 +112,9 @@ static int read_file(const char *name, char *out, size_t cap)
     return (int)read_bytes;
 }
 
-static int read_line(const char *name, char *out, size_t cap)
+static int read_line(int dir, const char *name, char *out, size_t cap)
 {
-    int n = read_file(name, out, cap);
+    int n = read_file(dir, name, out, cap);
     if (n < 0) {
         return n;
     }
@@ -114,16 +124,16 @@ static int read_line(const char *name, char *out, size_t cap)
     return n && !strpbrk(out, " \t\r\n") ? n : -1;
 }
 
-static bool publish_description(void)
+static bool publish_description(M0Link *link)
 {
     const char *path = m0.generation == 1 ? "local.sdp" : "local.retry.sdp";
     const char *temporary = m0.generation == 1 ? "local.sdp.tmp" : "local.retry.sdp.tmp";
     char sdp[M0_SDP_LIMIT];
-    const int len = rtcGetLocalDescription(m0.peer, sdp, sizeof(sdp));
+    const int len = rtcGetLocalDescription(link->peer, sdp, sizeof(sdp));
     if (len <= 1 || len > (int)sizeof(sdp) || sdp[len - 1] != '\0') {
         return false;
     }
-    const int fd = openat(m0.dir, temporary,
+    const int fd = openat(link->dir, temporary,
                           O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_CREAT | O_EXCL, 0600);
     if (fd < 0) {
         return false;
@@ -140,20 +150,22 @@ static bool publish_description(void)
         written += (int)n;
     }
     const bool closed = close(fd) == 0;
-    if (closed && written == len - 1 && !renameat(m0.dir, temporary, m0.dir, path)) {
+    if (closed && written == len - 1 && !renameat(link->dir, temporary, link->dir, path)) {
         return true;
     }
-    unlinkat(m0.dir, temporary, 0);
+    unlinkat(link->dir, temporary, 0);
     return false;
 }
 
 static void gathering(int peer, rtcGatheringState state, void *opaque)
 {
     if (state == RTC_GATHERING_COMPLETE) {
-        const unsigned generation = (unsigned)(uintptr_t)opaque;
-        unsigned gathered = atomic_load(&m0.gathered_generation);
+        const unsigned tag = (unsigned)(uintptr_t)opaque;
+        const unsigned generation = tag >> M0_LINK_BITS;
+        M0Link *link = &m0.links[tag & M0_LINK_MASK];
+        unsigned gathered = atomic_load(&link->gathered_generation);
         while (gathered < generation &&
-               !atomic_compare_exchange_weak(&m0.gathered_generation, &gathered, generation)) {
+               !atomic_compare_exchange_weak(&link->gathered_generation, &gathered, generation)) {
         }
     }
 }
@@ -165,7 +177,8 @@ static void peer_state(int peer, rtcState state, void *opaque)
         [RTC_DISCONNECTED] = "disconnected", [RTC_FAILED] = "failed", [RTC_CLOSED] = "closed",
     };
     if ((unsigned)state < sizeof(names) / sizeof(*names) && names[state]) {
-        nc_log(M0_LOG, "transport gen=%u peer=%s", (unsigned)(uintptr_t)opaque, names[state]);
+        const unsigned tag = (unsigned)(uintptr_t)opaque;
+        nc_log(M0_LOG, "transport gen=%u peer=%s link=%u", tag >> M0_LINK_BITS, names[state], tag & M0_LINK_MASK);
     }
 }
 
@@ -177,18 +190,21 @@ static void ice_state(int peer, rtcIceState state, void *opaque)
         [RTC_ICE_FAILED] = "failed", [RTC_ICE_CLOSED] = "closed",
     };
     if ((unsigned)state < sizeof(names) / sizeof(*names) && names[state]) {
-        nc_log(M0_LOG, "transport gen=%u ice=%s", (unsigned)(uintptr_t)opaque, names[state]);
+        const unsigned tag = (unsigned)(uintptr_t)opaque;
+        nc_log(M0_LOG, "transport gen=%u ice=%s link=%u", tag >> M0_LINK_BITS, names[state], tag & M0_LINK_MASK);
     }
 }
 
 static void channel_open(int channel, void *opaque)
 {
-    nc_log(M0_LOG, "transport gen=%u channel=open", (unsigned)(uintptr_t)opaque);
+    const unsigned tag = (unsigned)(uintptr_t)opaque;
+    nc_log(M0_LOG, "transport gen=%u channel=open link=%u", tag >> M0_LINK_BITS, tag & M0_LINK_MASK);
 }
 
 static void channel_closed(int channel, void *opaque)
 {
-    nc_log(M0_LOG, "transport gen=%u channel=closed", (unsigned)(uintptr_t)opaque);
+    const unsigned tag = (unsigned)(uintptr_t)opaque;
+    nc_log(M0_LOG, "transport gen=%u channel=closed link=%u", tag >> M0_LINK_BITS, tag & M0_LINK_MASK);
 }
 
 static void message(int channel, const char *data, int size, void *opaque)
@@ -196,34 +212,36 @@ static void message(int channel, const char *data, int size, void *opaque)
     if (size <= 0 || size > M0_PAYLOAD) {
         return;
     }
-    uint8_t packet[1 + M0_PAYLOAD] = { (uint8_t)(uintptr_t)opaque };
+    const unsigned tag = (unsigned)(uintptr_t)opaque;
+    M0Link *link = &m0.links[tag & M0_LINK_MASK];
+    uint8_t packet[1 + M0_PAYLOAD] = { (uint8_t)(tag >> M0_LINK_BITS) };
     memcpy(packet + 1, data, (size_t)size);
-    if (send(m0.queue[1], packet, (size_t)size + 1, MSG_DONTWAIT) != size + 1) {
+    if (send(link->queue[1], packet, (size_t)size + 1, MSG_DONTWAIT) != size + 1) {
         atomic_fetch_add(&m0.received_dropped, 1);
     }
 }
 
-static bool create_channel(void)
+static bool create_channel(M0Link *link)
 {
     char policy[16], role[16], server[1024] = {0}, stun_server[256] = {0};
-    if (read_line("role", role, sizeof(role)) < 0 ||
-        read_line("policy", policy, sizeof(policy)) < 0) {
+    if (read_line(link->dir, "role", role, sizeof(role)) < 0 ||
+        read_line(m0.dir, "policy", policy, sizeof(policy)) < 0) {
         return false;
     }
-    m0.offer = !strcmp(role, "offer");
+    link->offer = !strcmp(role, "offer");
     const bool relay = !strcmp(policy, "relay");
     const bool direct = !strcmp(policy, "direct");
-    if ((!m0.offer && strcmp(role, "answer")) || (!relay && !direct && strcmp(policy, "auto"))) {
+    if ((!link->offer && strcmp(role, "answer")) || (!relay && !direct && strcmp(policy, "auto"))) {
         return false;
     }
-    const int server_size = read_line("ice-server", server, sizeof(server));
+    const int server_size = read_line(m0.dir, "ice-server", server, sizeof(server));
     const bool turn = server_size > 0 && !strncmp(server, "turn:", 5);
     const bool stun = server_size > 0 && !strncmp(server, "stun:", 5);
     if (server_size == -1 || (server_size > 0 && !turn && !stun) ||
         (relay && !turn) || (direct && turn)) {
         return false;
     }
-    const int stun_size = read_line("stun-server", stun_server, sizeof(stun_server));
+    const int stun_size = read_line(m0.dir, "stun-server", stun_server, sizeof(stun_server));
     if (stun_size != -2 && (stun_size < 0 || strncmp(stun_server, "stun:", 5))) {
         return false;
     }
@@ -242,14 +260,15 @@ static bool create_channel(void)
         .disableAutoNegotiation = true,
         .maxMessageSize = M0_PAYLOAD,
     };
-    m0.peer = rtcCreatePeerConnection(&config);
-    if (m0.peer < 0) {
+    link->peer = rtcCreatePeerConnection(&config);
+    if (link->peer < 0) {
         return false;
     }
-    rtcSetUserPointer(m0.peer, (void *)(uintptr_t)m0.generation);
-    rtcSetStateChangeCallback(m0.peer, peer_state);
-    rtcSetIceStateChangeCallback(m0.peer, ice_state);
-    if (rtcSetGatheringStateChangeCallback(m0.peer, gathering) < 0) {
+    void *tag = (void *)(uintptr_t)((m0.generation << M0_LINK_BITS) | link->index);
+    rtcSetUserPointer(link->peer, tag);
+    rtcSetStateChangeCallback(link->peer, peer_state);
+    rtcSetIceStateChangeCallback(link->peer, ice_state);
+    if (rtcSetGatheringStateChangeCallback(link->peer, gathering) < 0) {
         return false;
     }
     const rtcDataChannelInit channel = {
@@ -258,30 +277,30 @@ static bool create_channel(void)
         .manualStream = true,
         .stream = 0,
     };
-    m0.channel = rtcCreateDataChannelEx(m0.peer, "boxforever-system-link-m0", &channel);
-    if (m0.channel < 0) {
+    link->channel = rtcCreateDataChannelEx(link->peer, "boxforever-system-link-m0", &channel);
+    if (link->channel < 0) {
         return false;
     }
-    rtcSetUserPointer(m0.channel, (void *)(uintptr_t)m0.generation);
-    rtcSetOpenCallback(m0.channel, channel_open);
-    rtcSetClosedCallback(m0.channel, channel_closed);
-    return rtcSetMessageCallback(m0.channel, message) >= 0 &&
-           (!m0.offer || rtcSetLocalDescription(m0.peer, "offer") >= 0);
+    rtcSetUserPointer(link->channel, tag);
+    rtcSetOpenCallback(link->channel, channel_open);
+    rtcSetClosedCallback(link->channel, channel_closed);
+    return rtcSetMessageCallback(link->channel, message) >= 0 &&
+           (!link->offer || rtcSetLocalDescription(link->peer, "offer") >= 0);
 }
 
-static void close_channel(void)
+static void close_channel(M0Link *link)
 {
-    if (m0.channel >= 0) {
-        rtcDeleteDataChannel(m0.channel);
-        m0.channel = -1;
+    if (link->channel >= 0) {
+        rtcDeleteDataChannel(link->channel);
+        link->channel = -1;
     }
-    if (m0.peer >= 0) {
-        rtcDeletePeerConnection(m0.peer);
-        m0.peer = -1;
+    if (link->peer >= 0) {
+        rtcDeletePeerConnection(link->peer);
+        link->peer = -1;
     }
 }
 
-static bool start_channel(void)
+static bool start_links(void)
 {
     const char *path = nc_net_config()->online_m0_dir;
     m0.dir = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -294,28 +313,57 @@ static bool start_channel(void)
     }
     close(marker);
     m0.managed = faccessat(m0.dir, "lease", F_OK, 0) == 0;
-    if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, m0.queue)) {
-        return false;
+    char count[8];
+    const int size = read_line(m0.dir, "link-count", count, sizeof(count));
+    if (size == -2) {
+        m0.count = 1;
+    } else {
+        if (!m0.managed || size != 1 || count[0] < '2' || count[0] > '0' + M0_MAX_LINKS) {
+            return false;
+        }
+        m0.count = (unsigned)(count[0] - '0');
     }
-    const int queue_limit = M0_BUFFER_LIMIT;
-    if (setsockopt(m0.queue[1], SOL_SOCKET, SO_SNDBUF, &queue_limit, sizeof(queue_limit))) {
-        return false;
+    for (unsigned i = 0; i < m0.count; i++) {
+        m0.links[i] = (M0Link){ .dir = -1, .peer = -1, .channel = -1, .queue = { -1, -1 }, .index = i };
     }
     m0.generation = 1;
     m0.channel_started = now_ms();
-    return create_channel();
+    for (unsigned i = 0; i < m0.count; i++) {
+        M0Link *link = &m0.links[i];
+        if (m0.count == 1) {
+            link->dir = m0.dir;
+        } else {
+            char folder[16];
+            snprintf(folder, sizeof(folder), "peer-%u", i);
+            link->dir = openat(m0.dir, folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        }
+        const int queue_limit = M0_BUFFER_LIMIT;
+        if (link->dir < 0 ||
+            socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, link->queue) ||
+            setsockopt(link->queue[1], SOL_SOCKET, SO_SNDBUF, &queue_limit, sizeof(queue_limit)) ||
+            !create_channel(link)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool m0_init(void)
 {
-    if (start_channel()) {
+    if (start_links()) {
         nc_log(M0_LOG, "waiting for trusted peer SDP");
         return true;
     }
-    close_channel();
-    for (unsigned i = 0; i < 2; i++) {
-        if (m0.queue[i] >= 0) {
-            close(m0.queue[i]);
+    for (unsigned i = 0; i < m0.count; i++) {
+        M0Link *link = &m0.links[i];
+        close_channel(link);
+        for (unsigned fd = 0; fd < 2; fd++) {
+            if (link->queue[fd] >= 0) {
+                close(link->queue[fd]);
+            }
+        }
+        if (link->dir >= 0 && link->dir != m0.dir) {
+            close(link->dir);
         }
     }
     if (m0.dir >= 0) {
@@ -326,27 +374,38 @@ static bool m0_init(void)
     return false;
 }
 
-static void exchange_sdp(void)
+static void exchange_sdp(M0Link *link)
 {
-    if (m0.peer < 0) {
+    if (link->peer < 0) {
         return;
     }
-    if (!m0.remote_attempted) {
+    if (!link->remote_attempted) {
         char sdp[M0_SDP_LIMIT];
         const char *path = m0.generation == 1 ? "remote.sdp" : "remote.retry.sdp";
-        const int n = read_file(path, sdp, sizeof(sdp));
+        const int n = read_file(link->dir, path, sdp, sizeof(sdp));
         if (n != -2) {
-            m0.remote_attempted = true;
-            if (n < 0 || rtcSetRemoteDescription(m0.peer, sdp, m0.offer ? "answer" : "offer") < 0 ||
-                (!m0.offer && rtcSetLocalDescription(m0.peer, "answer") < 0)) {
+            link->remote_attempted = true;
+            if (n < 0 || rtcSetRemoteDescription(link->peer, sdp, link->offer ? "answer" : "offer") < 0 ||
+                (!link->offer && rtcSetLocalDescription(link->peer, "answer") < 0)) {
                 nc_log(M0_LOG, "SDP rejected; start a fresh test session");
             }
         }
     }
-    if (!m0.local_written && atomic_load(&m0.gathered_generation) == m0.generation) {
-        m0.local_written = true;
-        nc_log(M0_LOG, "%s", publish_description() ? "local SDP ready" : "could not write local SDP");
+    if (!link->local_written && atomic_load(&link->gathered_generation) == m0.generation) {
+        link->local_written = true;
+        nc_log(M0_LOG, "%s link=%u", publish_description(link) ? "local SDP ready" : "could not write local SDP",
+               link->index);
     }
+}
+
+static void link_route_changed(M0Link *link, unsigned route)
+{
+    link->route = route;
+    link->probe_at = 0;
+    link->rtt_measured = false;
+    link->jitter_measured = false;
+    link->jitter = 0;
+    m0.recent_count = 0;
 }
 
 static void retry_tick(uint64_t now)
@@ -354,23 +413,27 @@ static void retry_tick(uint64_t now)
     if (m0.generation != 1) {
         return;
     }
-    if (!m0.connected) {
-        return;
-    }
     char approval[8];
-    if (read_line("retry.approved", approval, sizeof(approval)) == 1 && approval[0] == '1') {
-        close_channel();
+    if (read_line(m0.dir, "retry.approved", approval, sizeof(approval)) == 1 && approval[0] == '1') {
         m0.generation++;
         m0.route = M0_IDLE;
-        m0.remote_attempted = m0.local_written = false;
-        m0.probe_at = 0;
         m0.channel_started = now;
-        if (create_channel()) {
-            nc_log(M0_LOG, "reconnecting through trusted peer SDP");
-        } else {
-            close_channel();
-            nc_log(M0_LOG, "reconnect initialization failed");
+        m0.down_since = now;
+        for (unsigned i = 0; i < m0.count; i++) {
+            M0Link *link = &m0.links[i];
+            close_channel(link);
+            link_route_changed(link, M0_IDLE);
+            link->remote_attempted = link->local_written = false;
+            if (create_channel(link)) {
+                nc_log(M0_LOG, "reconnecting through trusted peer SDP link=%u", i);
+            } else {
+                close_channel(link);
+                nc_log(M0_LOG, "reconnect initialization failed link=%u", i);
+            }
         }
+        return;
+    }
+    if (!m0.connected) {
         return;
     }
     if (m0.route) {
@@ -394,63 +457,67 @@ static void retry_tick(uint64_t now)
     }
 }
 
-static bool send_packet(const uint8_t *packet, size_t length)
+static bool send_packet(const M0Link *link, const uint8_t *packet, size_t length)
 {
-    const int pending = rtcGetBufferedAmount(m0.channel);
-    return rtcIsOpen(m0.channel) && pending >= 0 && (size_t)pending + length <= M0_BUFFER_LIMIT &&
-           rtcSendMessage(m0.channel, (const char *)packet, (int)length) >= 0;
+    const int pending = rtcGetBufferedAmount(link->channel);
+    return rtcIsOpen(link->channel) && pending >= 0 && (size_t)pending + length <= M0_BUFFER_LIMIT &&
+           rtcSendMessage(link->channel, (const char *)packet, (int)length) >= 0;
 }
 
 static void m0_input(const uint8_t *frame, size_t length)
 {
-    if (length < 14 || length > NC_NET_FRAME_MAX || !m0.route) {
+    if (length < 14 || length > NC_NET_FRAME_MAX) {
         m0.dropped++;
         return;
     }
     uint8_t packet[M0_PAYLOAD] = { M0_ETHERNET };
     memcpy(packet + 1, frame, length);
-    if (send_packet(packet, length + 1)) {
-        m0.sent++;
-    } else {
-        m0.dropped++;
+    // Each remote console receives one copy. Frames received from a peer are never forwarded.
+    for (unsigned i = 0; i < m0.count; i++) {
+        const M0Link *link = &m0.links[i];
+        if (link->route && send_packet(link, packet, length + 1)) {
+            m0.sent++;
+        } else {
+            m0.dropped++;
+        }
     }
 }
 
-static unsigned active_route(void)
+static unsigned active_route(const M0Link *link)
 {
     char local[512], remote[512];
-    if (m0.channel < 0 || !rtcIsOpen(m0.channel) ||
-        rtcGetSelectedCandidatePair(m0.peer, local, sizeof(local), remote, sizeof(remote)) <= 0) {
+    if (link->channel < 0 || !rtcIsOpen(link->channel) ||
+        rtcGetSelectedCandidatePair(link->peer, local, sizeof(local), remote, sizeof(remote)) <= 0) {
         return M0_IDLE;
     }
     return strstr(local, " typ relay") || strstr(remote, " typ relay") ? M0_RELAY : M0_DIRECT;
 }
 
-static void probe_tick(uint64_t now)
+static void probe_tick(M0Link *link, uint64_t now)
 {
-    if (m0.probe_at && now - m0.probe_at >= M0_PROBE_TIMEOUT_MS) {
-        m0.probe_at = 0;
+    if (link->probe_at && now - link->probe_at >= M0_PROBE_TIMEOUT_MS) {
+        link->probe_at = 0;
         m0.probe_lost++;
-        if (m0.route) {
+        if (link->route) {
             m0.recent[m0.recent_count++ % M0_RECENT_PROBES] = UINT_MAX;
         }
     }
-    if (!m0.route || m0.probe_at || now < m0.next_probe) {
+    if (!link->route || link->probe_at || now < link->next_probe) {
         return;
     }
-    m0.next_probe = now + 1000;
-    m0.sequence++;
+    link->next_probe = now + 1000;
+    link->sequence++;
     uint8_t ping[M0_PROBE_SIZE] = { M0_PING };
-    memcpy(ping + 1, &m0.sequence, sizeof(m0.sequence));
-    if (send_packet(ping, sizeof(ping))) {
+    memcpy(ping + 1, &link->sequence, sizeof(link->sequence));
+    if (send_packet(link, ping, sizeof(ping))) {
         m0.probe_count++;
-        m0.probe_at = now;
+        link->probe_at = now;
     }
 }
 
-static void receive(uint8_t *packet, size_t length, uint64_t now)
+static void receive(M0Link *link, uint8_t *packet, size_t length, uint64_t now)
 {
-    if (!m0.route) {
+    if (!link->route) {
         return;
     }
     if (packet[0] == M0_ETHERNET && length >= 15) {
@@ -467,20 +534,22 @@ static void receive(uint8_t *packet, size_t length, uint64_t now)
         m0.received++;
     } else if (length == M0_PROBE_SIZE && packet[0] == M0_PING) {
         packet[0] = M0_PONG;
-        send_packet(packet, length);
-    } else if (length == M0_PROBE_SIZE && packet[0] == M0_PONG && m0.probe_at &&
-               now - m0.probe_at < M0_PROBE_TIMEOUT_MS &&
-               !memcmp(packet + 1, &m0.sequence, sizeof(m0.sequence))) {
-        const unsigned rtt = (unsigned)(now - m0.probe_at);
-        if (m0.rtt_measured) {
-            const unsigned change = rtt > m0.previous_rtt ? rtt - m0.previous_rtt : m0.previous_rtt - rtt;
-            m0.jitter += ((double)change - m0.jitter) / 16.0;
+        send_packet(link, packet, length);
+    } else if (length == M0_PROBE_SIZE && packet[0] == M0_PONG && link->probe_at &&
+               now - link->probe_at < M0_PROBE_TIMEOUT_MS &&
+               !memcmp(packet + 1, &link->sequence, sizeof(link->sequence))) {
+        const unsigned rtt = (unsigned)(now - link->probe_at);
+        if (link->rtt_measured) {
+            const unsigned previous = link->previous_rtt;
+            const unsigned change = rtt > previous ? rtt - previous : previous - rtt;
+            link->jitter += ((double)change - link->jitter) / 16.0;
+            link->jitter_measured = true;
         }
-        m0.rtt_measured = true;
-        m0.previous_rtt = rtt;
+        link->rtt_measured = true;
+        link->previous_rtt = rtt;
         m0.rtt[m0.probe_ok++ % M0_RTT_SAMPLES] = rtt;
         m0.recent[m0.recent_count++ % M0_RECENT_PROBES] = rtt;
-        m0.probe_at = 0;
+        link->probe_at = 0;
     }
 }
 
@@ -488,6 +557,18 @@ static int by_rtt(const void *lhs, const void *rhs)
 {
     const unsigned a = *(const unsigned *)lhs, b = *(const unsigned *)rhs;
     return (a > b) - (a < b);
+}
+
+static double max_jitter(void)
+{
+    double measured = -1;
+    for (unsigned i = 0; i < m0.count; i++) {
+        const M0Link *link = &m0.links[i];
+        if (link->jitter_measured && link->jitter > measured) {
+            measured = link->jitter;
+        }
+    }
+    return measured;
 }
 
 static void publish_diagnostics(enum M0DiagnosticPhase phase)
@@ -513,7 +594,8 @@ static void publish_diagnostics(enum M0DiagnosticPhase phase)
     qsort(samples, count, sizeof(*samples), by_rtt);
     const int median = count ? (int)samples[(count * 50 + 99) / 100 - 1] : -1;
     const int p95 = count ? (int)samples[(count * 95 + 99) / 100 - 1] : -1;
-    const int jitter = count > 1 ? (int)(m0.jitter + 0.5) : -1;
+    const double measured_jitter = max_jitter();
+    const int jitter = count > 1 && measured_jitter >= 0 ? (int)(measured_jitter + 0.5) : -1;
     /* A fixed, numeric record. Never include a candidate, URI or signaling field. */
     char record[192];
     const int length = snprintf(record, sizeof(record), "1 %llu %u %u %u %u %d %d %d %llu %llu\n",
@@ -542,7 +624,9 @@ static enum M0DiagnosticPhase diagnostic_phase(uint64_t now)
 {
     if (m0.revoked) return M0_ENDED;
     if (m0.route) return m0.twin ? M0_IDENTITY_CONFLICT : M0_READY;
-    if (m0.channel < 0) return M0_FAILED;
+    for (unsigned i = 0; i < m0.count; i++) {
+        if (m0.links[i].channel < 0) return M0_FAILED;
+    }
     const uint64_t waiting_since = m0.down_since > m0.channel_started ? m0.down_since : m0.channel_started;
     if (now - waiting_since >= M0_CONNECT_TIMEOUT_MS) return M0_FAILED;
     return m0.connected ? M0_RECOVERING : M0_CONNECTING;
@@ -560,21 +644,26 @@ static void summary(void)
            (unsigned long long)m0.probe_count, (unsigned long long)m0.probe_lost, count);
     if (count) {
         nc_log(M0_LOG, "RTT ms p50=%u p95=%u jitter-ewma=%.1f",
-               samples[(count * 50 + 99) / 100 - 1], samples[(count * 95 + 99) / 100 - 1], m0.jitter);
+               samples[(count * 50 + 99) / 100 - 1], samples[(count * 95 + 99) / 100 - 1], max_jitter());
     }
 }
 
 static int m0_fill(struct pollfd *fds, int max, int *timeout_ms)
 {
-    fds[0] = (struct pollfd){ .fd = m0.queue[0], .events = POLLIN };
+    if ((int)m0.count > max) {
+        return 0;
+    }
+    for (unsigned i = 0; i < m0.count; i++) {
+        fds[i] = (struct pollfd){ .fd = m0.links[i].queue[0], .events = POLLIN };
+    }
     *timeout_ms = 250;
-    return 1;
+    return (int)m0.count;
 }
 
 static bool lease_is_live(void)
 {
     char lease[24];
-    if (read_line("lease", lease, sizeof(lease)) <= 0 ||
+    if (read_line(m0.dir, "lease", lease, sizeof(lease)) <= 0 ||
         strspn(lease, "0123456789") != strlen(lease)) {
         return false;
     }
@@ -588,42 +677,54 @@ static void m0_poll(struct pollfd *fds, int n)
     if (now >= m0.next_check) {
         m0.next_check = now + 250;
         if (m0.managed && !m0.revoked && !lease_is_live()) {
-            close_channel();
+            for (unsigned i = 0; i < m0.count; i++) {
+                close_channel(&m0.links[i]);
+                link_route_changed(&m0.links[i], M0_IDLE);
+            }
             m0.route = M0_IDLE;
             m0.revoked = true;
             nc_log(M0_LOG, "room lease ended; route=unavailable");
         }
-        exchange_sdp();
-        const unsigned route = active_route();
+        unsigned route = M0_DIRECT;
+        for (unsigned i = 0; i < m0.count; i++) {
+            M0Link *link = &m0.links[i];
+            exchange_sdp(link);
+            const unsigned selected = active_route(link);
+            if (selected != link->route) {
+                link_route_changed(link, selected);
+            }
+            if (selected == M0_IDLE) {
+                route = M0_IDLE;
+            } else if (selected == M0_RELAY && route != M0_IDLE) {
+                route = M0_RELAY;
+            }
+        }
         if (route != m0.route) {
             m0.route = route;
             m0.connected |= route != M0_IDLE;
             m0.down_since = route ? 0 : now;
-            m0.recent_count = 0;
-            m0.rtt_measured = false;
-            m0.jitter = 0;
-            if (route) {
-                m0.probe_at = 0;
-            }
             nc_log(M0_LOG, "route=%s", route == M0_RELAY ? "relay" : route == M0_DIRECT ? "direct" : "unavailable");
         }
         if (!m0.revoked) {
             retry_tick(now);
         }
     }
-    if (fds[0].revents & POLLIN) {
-        for (unsigned i = 0; i < 128; i++) {
-            uint8_t packet[1 + M0_PAYLOAD];
-            const ssize_t size = recv(m0.queue[0], packet, sizeof(packet), MSG_TRUNC);
-            if (size <= 0) {
-                break;
-            }
-            if (!m0.revoked && size > 1 && size <= (ssize_t)sizeof(packet) && packet[0] == m0.generation) {
-                receive(packet + 1, (size_t)size - 1, now);
+    for (int i = 0; i < n; i++) {
+        M0Link *link = &m0.links[i];
+        if (fds[i].revents & POLLIN) {
+            for (unsigned queued = 0; queued < 128; queued++) {
+                uint8_t packet[1 + M0_PAYLOAD];
+                const ssize_t size = recv(link->queue[0], packet, sizeof(packet), MSG_TRUNC);
+                if (size <= 0) {
+                    break;
+                }
+                if (!m0.revoked && size > 1 && size <= (ssize_t)sizeof(packet) && packet[0] == m0.generation) {
+                    receive(link, packet + 1, (size_t)size - 1, now);
+                }
             }
         }
+        probe_tick(link, now);
     }
-    probe_tick(now);
     if (m0.managed && now >= m0.next_diagnostics) {
         m0.next_diagnostics = now + M0_DIAGNOSTICS_INTERVAL_MS;
         publish_diagnostics(diagnostic_phase(now));

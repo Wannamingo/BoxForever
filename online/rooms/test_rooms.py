@@ -335,6 +335,46 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual((reset["customName"], reset["visibility"]), (None, "private"))
         self.assertEqual(reset["invite"], room["invite"])
 
+    def test_four_member_room_routes_only_the_requested_peer_description(self):
+        self.rooms.max_capacity = 4
+        self.rooms.public_catalog = True
+        owner, b, c, d, outsider = (self.player(name) for name in ("Owner", "B", "C", "D", "Other"))
+        room = self.create(owner)
+        path = f"/v1/rooms/{room['id']}"
+        self.assertEqual(room["profile"]["capacity"], 2)
+        room = self.call("POST", path + "/settings", owner["token"],
+                         {"name": None, "listed": True, "capacity": 4})["room"]
+        self.assertEqual(room["profile"]["capacity"], 4)
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", outsider["token"], GAME)["rooms"][0]["capacity"], 4)
+        for guest in (b, c, d):
+            room = self.call("POST", path + "/join", guest["token"], GAME)["room"]
+        self.call("POST", path + "/settings", owner["token"], {"name": None, "capacity": 3}, 409)
+        self.call("POST", path + "/join", outsider["token"], GAME, 409)
+        generation = room["generation"]
+        participants = sorted((owner, b, c, d), key=lambda player: player["player"]["id"])
+        for current in participants:
+            response = self.call("POST", path + "/transport/prepare", current["token"], {**GAME, "generation": generation})
+            friends = [p["player"]["id"] for p in participants if p != current]
+            self.assertEqual(response["peers"], [
+                {"id": peer, "role": "offer" if current["player"]["id"] < peer else "answer"} for peer in friends
+            ])
+        self.call("GET", f"{path}/transport/sdp?generation={generation}", owner["token"], status=409)
+
+        def edge(peer):
+            return f"{path}/transport/peers/{peer['player']['id']}/sdp"
+
+        a, b, c, _ = participants
+        self.call("POST", edge(a), b["token"], {"generation": generation, "sdp": ANSWER}, 409)
+        self.call("POST", edge(b), a["token"], {"generation": generation, "sdp": OFFER})
+        self.assertEqual(self.call("GET", f"{edge(a)}?generation={generation}", b["token"])["sdp"], OFFER)
+        self.assertIsNone(self.call("GET", f"{edge(a)}?generation={generation}", c["token"])["sdp"])
+        self.call("GET", f"{edge(a)}?generation={generation}", outsider["token"], status=403)
+        self.call("POST", edge(a), b["token"], {"generation": generation, "sdp": ANSWER})
+        self.assertEqual(self.call("GET", f"{edge(b)}?generation={generation}", a["token"])["sdp"], ANSWER)
+        self.call("POST", path + "/leave", c["token"], {}, 204)
+        self.call("GET", f"{edge(b)}?generation={generation}", a["token"], status=409)
+        self.assertEqual(self.rooms.db.execute("SELECT COUNT(*) FROM peer_descriptions").fetchone()[0], 0)
+
     def test_existing_m1_database_adds_catalog_without_listing_private_rooms(self):
         owner, observer = self.player(), self.player()
         original = self.create(owner)

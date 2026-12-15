@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -401,14 +402,14 @@ internal fun RoomPanel(
     }
   }
   namePrompt?.let { edit ->
-    RoomNameDialog(edit, catalogOptions != null, busy, failure, onDismiss = {
+    RoomNameDialog(edit, catalogOptions != null, options?.maxCapacity ?: 2, busy, failure, onDismiss = {
       namePrompt = null
       failure = null
-    }, onSave = { name, listed ->
+    }, onSave = { name, listed, capacity ->
       act {
         io {
           membership.change {
-            if (edit.room != null) client.editRoom(edit.room.id, name, listed)
+            if (edit.room != null) client.editRoom(edit.room.id, name, listed, capacity)
             else client.renamePlayer(name)
           }
           Unit
@@ -438,12 +439,13 @@ internal fun RoomPanel(
 
 @Composable
 private fun RoomNameDialog(
-  edit: RoomNamePrompt, catalogAvailable: Boolean, busy: Boolean, failure: String?,
-  onDismiss: () -> Unit, onSave: (String, Boolean?) -> Unit,
+  edit: RoomNamePrompt, catalogAvailable: Boolean, maxCapacity: Int, busy: Boolean, failure: String?,
+  onDismiss: () -> Unit, onSave: (String, Boolean?, Int?) -> Unit,
 ) {
   var name by remember(edit) { mutableStateOf(edit.initialName) }
   var listed by remember(edit) { mutableStateOf(edit.room?.listed == true) }
   val room = edit.room
+  var capacity by remember(edit) { mutableStateOf(room?.capacity ?: 2) }
   AlertDialog(
     onDismissRequest = { if (!busy) onDismiss() },
     title = { Text(stringResource(if (room == null) R.string.online_room_nickname else R.string.online_room_settings)) },
@@ -460,12 +462,25 @@ private fun RoomNameDialog(
             Switch(checked = listed, onCheckedChange = { listed = it }, enabled = !busy)
           }
         }
+        if (room != null && maxCapacity > 2) {
+          Text(stringResource(R.string.online_room_capacity))
+          Row {
+            (2..maxCapacity).forEach { count ->
+              FilterChip(
+                selected = capacity == count, onClick = { capacity = count },
+                enabled = !busy && count >= room.members.size, label = { Text(count.toString()) },
+                modifier = Modifier.padding(end = 8.dp),
+              )
+            }
+          }
+        }
         failure?.let { Text(stringResource(roomError(it)), color = MaterialTheme.colorScheme.error) }
       }
     },
     confirmButton = {
       TextButton(enabled = !busy && (room != null || name.isNotBlank()), onClick = {
-        onSave(name.trim(), if (room != null && catalogAvailable) listed else null)
+        onSave(name.trim(), if (room != null && catalogAvailable) listed else null,
+          if (room != null && maxCapacity > 2) capacity else null)
       }) { Text(stringResource(R.string.online_room_save_changes)) }
     },
     dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
@@ -510,6 +525,7 @@ private fun roomError(code: String): Int = when (code) {
   "catalog_disabled" -> R.string.online_catalog_disabled
   "rate_limited" -> R.string.online_error_rate_limited
   "invalid_name" -> R.string.online_error_invalid_name
+  "capacity_below_members" -> R.string.online_error_capacity_below_members
   "admission_denied" -> R.string.online_error_admission_denied
   "moderation_limit" -> R.string.online_error_moderation_limit
   "missing_game", "local_disc_required" -> R.string.online_error_missing

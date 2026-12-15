@@ -11,7 +11,7 @@
   <string name="online_room_copy">Скопировать код</string>
   <string name="online_room_new_invite">Заменить приглашение</string>
   <string name="online_room_waiting">Ждём второго игрока.</string>
-  <string name="online_room_match_hint">Откройте Halo 2 на обеих консолях. В меню System Link один игрок создаёт матч, второй присоединяется.</string>
+  <string name="online_room_match_hint">Откройте Halo 2 на всех консолях. В меню System Link один игрок создаёт матч, остальные присоединяются.</string>
   <string name="online_room_leave">Покинуть комнату</string>
   <string name="online_room_create">Создать закрытую комнату</string>
   <string name="online_room_find_invite">Найти приглашение</string>
@@ -102,6 +102,8 @@
   <string name="online_room_set_ready">Отметить готовность</string>
   <string name="online_room_clear_ready">Снять готовность</string>
   <string name="online_room_settings">Настройки комнаты</string>
+  <string name="online_room_capacity">Максимум устройств</string>
+  <string name="online_error_capacity_below_members">В комнате уже больше игроков, чем позволяет выбранный лимит.</string>
   <string name="online_room_name">Название комнаты</string>
   <string name="online_room_list_public">Показывать в каталоге открытых комнат</string>
   <string name="online_room_nickname">Ник для сетевой игры</string>

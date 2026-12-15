@@ -23,6 +23,7 @@ ROOM_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/"
                        r"(heartbeat|leave|invite|join|unlist|ready|settings|kick|block|"
                        r"transport/(?:prepare|restart|sdp)|voice/(?:token|leave))")
 BLOCK_PATH = re.compile(r"/v1/players/blocks/([a-f0-9]{32})")
+PEER_SDP_PATH = re.compile(r"/v1/rooms/([a-f0-9]{32})/transport/peers/([a-f0-9]{32})/sdp")
 ASSET_LINKS_PATH = "/.well-known/assetlinks.json"
 ANDROID_PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 CERT_SHA256 = re.compile(r"(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{64}")
@@ -192,7 +193,8 @@ class Service:
         if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
             return self.invitation_page(environ, path.removeprefix("/online/invite/"))
         if method == "GET" and path == "/v1/profiles":
-            data = {"profiles": [PROFILE], "moderation": True, "roomSettings": True}
+            data = {"profiles": [PROFILE], "moderation": True, "roomSettings": True,
+                    "maxRoomCapacity": self.rooms.max_capacity}
             if self.rooms.public_catalog:
                 data["catalog"] = {"voiceAvailable": self.rooms.voice is not None}
             return self.json(200, data)
@@ -229,6 +231,17 @@ class Service:
             request = body(environ)
             result = self.rooms.join(token, request) if path.endswith("/join") else self.rooms.preview(request, token=token)
             return self.json(200, result)
+        if match := PEER_SDP_PATH.fullmatch(path):
+            room_id, peer = match.groups()
+            if method == "GET":
+                return self.json(200, self.rooms.peer_sdp(token, room_id, peer, query_generation(environ)))
+            if method == "POST":
+                request = body(environ)
+                shape(request, ("generation", "sdp"))
+                if not isinstance(request["sdp"], str):
+                    raise Rejected(400, "invalid_sdp")
+                return self.json(200, self.rooms.peer_sdp(token, room_id, peer, request["generation"], request["sdp"]))
+            raise Rejected(405, "method_not_allowed")
         match = ROOM_PATH.fullmatch(path)
         if match:
             return self.room_request(environ, token, *match.groups())
@@ -371,6 +384,8 @@ def main():
     parser.add_argument("--livekit-key", help="Server-side LiveKit API key")
     parser.add_argument("--livekit-secret-file", type=Path, help="Server-side LiveKit API secret file")
     parser.add_argument("--public-catalog", action="store_true", help="Enable M2 public room discovery and admission")
+    parser.add_argument("--max-room-capacity", type=int, choices=(2, 3, 4), default=2,
+                        help="Maximum explicit room capacity; use above two only on an isolated QA server")
     parser.add_argument("--android-package", help="Package name from the signed APK or installed app")
     parser.add_argument("--android-cert-sha256", action="append", default=[],
                         help="SHA-256 of the APK signing certificate; repeat to specify multiple signing certificates")
@@ -389,7 +404,7 @@ def main():
     if invite_key == turn_secret:
         parser.error("The invite and TURN secrets must differ")
     rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret,
-                  voice=voice, public_catalog=args.public_catalog)
+                  voice=voice, public_catalog=args.public_catalog, max_capacity=args.max_room_capacity)
     try:
         service = Service(rooms, args.install_url, trust_local_proxy=args.trust_local_proxy, asset_links=asset_links)
         with (enforce_voice_revocations(rooms, voice),

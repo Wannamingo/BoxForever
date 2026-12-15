@@ -10,6 +10,7 @@ import com.rfandango.haku_x.data.NetworkFolders
 import com.rfandango.haku_x.data.XboxDisc
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.data.hdd.XboxHdd
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -19,18 +20,37 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 
+internal data class RoomRunLink(val peer: String?, val directory: File)
+
 internal class RoomRun private constructor(val directory: File) {
   val id: String get() = directory.name
   val roomId: String get() = metadata.getString("room")
   val build: JSONObject get() = JSONObject(metadata.getString("build"))
   val generation: Long get() = metadata.getLong("generation")
   val recommendHosting: Boolean get() = metadata.optBoolean("recommendHosting")
+  val participants: Set<String> get() = metadata.optJSONArray("participants").ids().toSet()
+  val links: List<RoomRunLink> get() = linkDirectories(metadata.optJSONArray("peers").ids())
   private val metadata get() = JSONObject(File(directory, "control.json").readText())
 
-  fun configure(data: JSONObject) {
-    val role = data.getString("role")
-    if (role !in setOf("offer", "answer") || data.getString("backend") != "libdatachannel" ||
+  fun configure(data: JSONObject, expectedLinks: List<RoomRunLink>? = null): List<RoomRunLink> {
+    if (data.getString("backend") != "libdatachannel" ||
       data.getString("icePolicy") != "auto") throw RoomFailure("invalid_transport")
+    val peers = data.optJSONArray("peers")
+    val roles = if (peers == null) {
+      listOf(data.getString("role"))
+    } else {
+      (0 until peers.length()).map { peers.getJSONObject(it).getString("role") }
+    }
+    val ids = if (peers == null) emptyList() else {
+      (0 until peers.length()).map { peers.getJSONObject(it).getString("id") }.also { values ->
+        if (values.size !in 2..3 || values.toSet().size != values.size || values.any { !RoomClient.idPattern.matches(it) }) {
+          throw RoomFailure("invalid_transport")
+        }
+      }
+    }
+    if (roles.any { it !in setOf("offer", "answer") }) throw RoomFailure("invalid_transport")
+    val links = linkDirectories(ids)
+    if (expectedLinks != null && links != expectedLinks) throw RoomFailure("transport_replaced")
     val servers = data.getJSONArray("iceServers")
     val entries = (0 until servers.length()).map(servers::getJSONObject)
     val stun = entries.single { it.getJSONArray("urls").getString(0).startsWith("stun:") }
@@ -43,18 +63,32 @@ internal class RoomRun private constructor(val directory: File) {
     val secret = URLEncoder.encode(turn.getString("credential"), "UTF-8")
     write("ice-server", "turn:$user:$secret@${uri.removePrefix("turn:")}")
     write("stun-server", stun)
-    write("role", role)
     write("policy", "auto")
+    links.zip(roles).forEach { (link, role) ->
+      if (!link.directory.isDirectory && !link.directory.mkdir()) throw IOException("room link storage")
+      write(link.directory, "role", role)
+    }
+    if (ids.isNotEmpty()) write("link-count", ids.size.toString())
+    return links
   }
+
+  private fun linkDirectories(ids: List<String>): List<RoomRunLink> =
+    if (ids.isEmpty()) listOf(RoomRunLink(null, directory))
+    else ids.mapIndexed { index, peer -> RoomRunLink(peer, File(directory, "peer-$index")) }
+
+  private fun JSONArray?.ids(): List<String> = if (this == null) emptyList() else
+    (0 until length()).map(::getString)
 
   fun lease(deadline: Long) = write("lease", deadline.toString())
   fun revoke() = write("lease", "0")
 
-  fun write(name: String, data: String) {
-    val temporary = File.createTempFile("atomic-", ".tmp", directory)
+  fun write(name: String, data: String) = write(directory, name, data)
+
+  fun write(target: File, name: String, data: String) {
+    val temporary = File.createTempFile("atomic-", ".tmp", target)
     try {
       temporary.writeText(data, Charsets.UTF_8)
-      Files.move(temporary.toPath(), File(directory, name).toPath(), StandardCopyOption.ATOMIC_MOVE,
+      Files.move(temporary.toPath(), File(target, name).toPath(), StandardCopyOption.ATOMIC_MOVE,
         StandardCopyOption.REPLACE_EXISTING)
     } finally {
       temporary.delete()
@@ -120,10 +154,16 @@ internal class RoomRun private constructor(val directory: File) {
       if (!dir.mkdirs()) throw IOException("room run storage")
       val run = RoomRun(dir)
       try {
-        run.configure(transport)
+        val links = run.configure(transport)
+        val members = checkNotNull(status.room).members.map { it.id }
+        val peerIds = links.mapNotNull { it.peer }
+        if (peerIds.isNotEmpty() && (peerIds + status.room?.selfId).toSet() != members.toSet()) {
+          throw RoomFailure("transport_replaced")
+        }
         run.lease(status.leaseDeadline)
         run.write("control.json", JSONObject().put("room", roomId).put("generation", transport.getLong("generation"))
-          .put("build", build.toString()).put("recommendHosting", status.room?.isOwner == true).toString())
+          .put("build", build.toString()).put("recommendHosting", status.room?.isOwner == true)
+          .put("peers", JSONArray(peerIds)).put("participants", JSONArray(members)).toString())
         return run
       } catch (e: Exception) {
         run.done()

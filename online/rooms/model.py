@@ -83,6 +83,10 @@ CREATE TABLE IF NOT EXISTS room_names (
     room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
     name TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS room_limits (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 4)
+);
 CREATE TABLE IF NOT EXISTS room_exclusions (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -156,9 +160,12 @@ def validate_build(body):
 
 class Rooms:
     def __init__(self, path, *, invite_key, origin, turn_url, turn_secret, voice=None,
-                 public_catalog=False, clock=time.time):
+                 public_catalog=False, max_capacity=2, clock=time.time):
+        if type(max_capacity) is not int or not 2 <= max_capacity <= 4:
+            raise ValueError("Invalid System Link room capacity")
         self.voice = voice
         self.public_catalog = public_catalog
+        self.max_capacity = max_capacity
         self.invite_key = invite_key
         self.origin = origin
         self.turn_url = turn_url
@@ -182,6 +189,10 @@ class Rooms:
                 run_id TEXT,
                 sdp TEXT,
                 PRIMARY KEY(room_id, player_id)
+            )""")
+            self.db.execute("""CREATE TEMP TABLE peer_descriptions (
+                room_id TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, sdp TEXT NOT NULL,
+                PRIMARY KEY(room_id, sender, recipient)
             )""")
             # A service restart cannot resurrect a native launch from an old signaling generation.
             self.db.execute("UPDATE rooms SET generation=generation+1 WHERE closed_at IS NULL")
@@ -262,6 +273,7 @@ class Rooms:
     def _reset_transport(db, room_id):
         db.execute("UPDATE rooms SET generation=generation+1 WHERE id=?", (room_id,))
         db.execute("DELETE FROM transport WHERE room_id=?", (room_id,))
+        db.execute("DELETE FROM peer_descriptions WHERE room_id=?", (room_id,))
 
     @staticmethod
     def _revoke_invite(db, room_id, now):
@@ -323,6 +335,11 @@ class Rooms:
         return {"url": f"{self.origin}/online/invite/{token}",
                 "code": f"{code[:4]}-{code[4:]}", "expiresAt": invite["expires_at"]}
 
+    @staticmethod
+    def _capacity(db, room_id):
+        row = db.execute("SELECT capacity FROM room_limits WHERE room_id=?", (room_id,)).fetchone()
+        return row["capacity"] if row else PROFILE["capacity"]
+
     def _view(self, db, room_id, player_id, now):
         room = db.execute("SELECT * FROM rooms WHERE id=?", (room_id,)).fetchone()
         members = db.execute("""SELECT players.id, players.name, members.expires_at,
@@ -336,7 +353,8 @@ class Rooms:
         name = db.execute("SELECT name FROM room_names WHERE room_id=?", (room_id,)).fetchone()
         view = {"id": room_id, "name": name["name"] if name else f"{owner['name']}’s room",
                 "customName": name["name"] if name else None, "visibility": "public" if listed else "private",
-                "profile": {**PROFILE, "id": room["profile_id"], "revision": room["profile_revision"]},
+                "profile": {**PROFILE, "id": room["profile_id"], "revision": room["profile_revision"],
+                            "capacity": self._capacity(db, room_id)},
                 "ownerId": owner["id"], "selfId": player_id, "isOwner": player_id == owner["id"],
                 "generation": room["generation"],
                 "serverTime": now,
@@ -408,24 +426,25 @@ class Rooms:
                 return {"rooms": [], "more": False}
             voice_filter = None if voice is None else voice == "expected"
             rows = db.execute("""SELECT rooms.id, players.name, public_rooms.language, public_rooms.voice_expected,
-                       room_names.name AS room_name,
+                       room_names.name AS room_name, COALESCE(room_limits.capacity, ?) AS room_capacity,
                        COUNT(members.player_id) AS size
                 FROM public_rooms JOIN rooms ON rooms.id=public_rooms.room_id
                 JOIN players ON players.id=rooms.owner_id
                 JOIN members ON members.room_id=rooms.id
                 LEFT JOIN room_names ON room_names.room_id=rooms.id
+                LEFT JOIN room_limits ON room_limits.room_id=rooms.id
                 WHERE rooms.closed_at IS NULL AND rooms.profile_id=? AND rooms.profile_revision=?
                   AND (? IS NULL OR public_rooms.language=?)
                   AND (? IS NULL OR public_rooms.voice_expected=?)
                   AND (? OR public_rooms.voice_expected=0)
                   AND NOT EXISTS (SELECT 1 FROM members own WHERE own.room_id=rooms.id AND own.player_id=?)
                   AND NOT EXISTS (SELECT 1 FROM room_denials WHERE room_id=rooms.id AND player_id=?)
-                GROUP BY rooms.id HAVING COUNT(members.player_id) < ?
+                GROUP BY rooms.id HAVING COUNT(members.player_id) < room_capacity
                 ORDER BY MIN(members.joined_at), rooms.id LIMIT ?""",
-                (PROFILE["id"], PROFILE["revision"], language, language, voice_filter, voice_filter,
-                 self.voice is not None, player["id"], player["id"], PROFILE["capacity"], CATALOG_LIMIT + 1)).fetchall()
+                (PROFILE["capacity"], PROFILE["id"], PROFILE["revision"], language, language, voice_filter, voice_filter,
+                 self.voice is not None, player["id"], player["id"], CATALOG_LIMIT + 1)).fetchall()
             cards = [{"id": row["id"], "name": row["room_name"] or f"{row['name']}’s room", "ownerName": row["name"],
-                      "players": row["size"], "capacity": PROFILE["capacity"], "language": row["language"],
+                      "players": row["size"], "capacity": row["room_capacity"], "language": row["language"],
                       "voice": ("unavailable" if self.voice is None else
                                 "expected" if row["voice_expected"] else "optional")}
                      for row in rows[:CATALOG_LIMIT]]
@@ -503,7 +522,7 @@ class Rooms:
             raise Rejected(409, "already_in_other_room")
         if current is None:
             count = db.execute("SELECT COUNT(*) FROM members WHERE room_id=?", (room_id,)).fetchone()[0]
-            if count >= PROFILE["capacity"]:
+            if count >= self._capacity(db, room_id):
                 raise Rejected(409, "room_full")
             db.execute("INSERT INTO members VALUES (?, ?, ?, ?)",
                        (player["id"], room_id, now, min(now + LEASE_SECONDS, player["expires_at"])))
@@ -545,8 +564,11 @@ class Rooms:
             return {"room": self._view(db, room_id, actor, now)}
 
     def edit_room(self, token, room_id, body):
-        shape(body, ("name",), ("listed",))
+        shape(body, ("name",), ("listed", "capacity"))
         name = self._display_name(body["name"]) if body["name"] is not None else None
+        capacity = body.get("capacity")
+        if "capacity" in body and (type(capacity) is not int or not 2 <= capacity <= self.max_capacity):
+            raise Rejected(400, "invalid_capacity")
         if "listed" in body:
             self.require_catalog()
             if type(body["listed"]) is not bool:
@@ -555,6 +577,12 @@ class Rooms:
             room = self._require_member(db, player["id"], room_id)
             if room["owner_id"] != player["id"]:
                 raise Rejected(403, "owner_required")
+            if capacity is not None:
+                count = db.execute("SELECT COUNT(*) FROM members WHERE room_id=?", (room_id,)).fetchone()[0]
+                if capacity < count:
+                    raise Rejected(409, "capacity_below_members")
+                db.execute("""INSERT INTO room_limits VALUES (?, ?)
+                    ON CONFLICT(room_id) DO UPDATE SET capacity=excluded.capacity""", (room_id, capacity))
             if name is None:
                 db.execute("DELETE FROM room_names WHERE room_id=?", (room_id,))
             else:
@@ -686,7 +714,7 @@ class Rooms:
             db.execute("DELETE FROM room_voice WHERE identity=? AND revoked_at IS NOT NULL AND token_expires_at<=?",
                        (identity, now))
 
-    def _pair(self, db, player_id, room_id, generation):
+    def _transport_members(self, db, player_id, room_id, generation):
         room = self._require_member(db, player_id, room_id)
         if (room["profile_id"], room["profile_revision"]) != (PROFILE["id"], PROFILE["revision"]):
             raise Rejected(409, "unsupported_profile")
@@ -694,8 +722,9 @@ class Rooms:
             raise Rejected(400, "invalid_generation")
         if room["generation"] != generation:
             raise Rejected(409, "stale_generation")
-        members = db.execute("SELECT player_id, expires_at FROM members WHERE room_id=?", (room_id,)).fetchall()
-        if len(members) != 2:
+        members = db.execute("SELECT player_id, expires_at FROM members WHERE room_id=? ORDER BY player_id",
+                             (room_id,)).fetchall()
+        if len(members) < 2:
             raise Rejected(409, "waiting_for_peer")
         return room, members
 
@@ -708,7 +737,8 @@ class Rooms:
                 or type(new_launch) is not bool or new_launch and run_id is None):
             raise Rejected(400, "invalid_run")
         with self.session(token) as (db, player, now):
-            room, members = self._pair(db, player["id"], room_id, body["generation"])
+            room, members = self._transport_members(db, player["id"], room_id, body["generation"])
+            actor = player["id"]
             generation = room["generation"]
             previous = db.execute("SELECT run_id FROM transport WHERE room_id=? AND player_id=?",
                                   (room_id, player["id"])).fetchone()
@@ -726,25 +756,40 @@ class Rooms:
             suffix = self._invite_value("turn", f"{room_id}:{generation}:{player['id']}")[:16].hex()
             username = f"{expires}:{suffix}"
             credential = base64.b64encode(hmac.digest(self.turn_secret, username.encode(), "sha1")).decode()
-            return {"generation": generation, "backend": "libdatachannel", "icePolicy": "auto",
-                    "role": "offer" if room["owner_id"] == player["id"] else "answer", "expiresAt": expires,
-                    "iceServers": [{"urls": [self.stun_url]},
-                                   {"urls": [self.turn_url], "username": username, "credential": credential}]}
+            config = {"generation": generation, "backend": "libdatachannel", "icePolicy": "auto", "expiresAt": expires,
+                      "iceServers": [{"urls": [self.stun_url]},
+                                     {"urls": [self.turn_url], "username": username, "credential": credential}]}
+            if len(members) == 2:
+                config["role"] = "offer" if room["owner_id"] == actor else "answer"
+            else:
+                config["peers"] = [{"id": member["player_id"], "role": self._edge_role(actor, member["player_id"])}
+                                   for member in members if member["player_id"] != actor]
+            return config
+
+    @staticmethod
+    def _edge_role(actor, peer):
+        return "offer" if actor < peer else "answer"
 
     def restart(self, token, room_id, body):
         shape(body, ("generation",))
         with self.session(token) as (db, player, _):
-            room, _ = self._pair(db, player["id"], room_id, body["generation"])
+            room, _ = self._transport_members(db, player["id"], room_id, body["generation"])
             self._reset_transport(db, room_id)
             return {"generation": room["generation"] + 1}
 
-    def sdp(self, token, room_id, generation, description=None):
+    @staticmethod
+    def _validate_sdp(description):
         if description is not None and (not isinstance(description, str) or not description.isascii() or
                 not 0 < len(description) <= MAX_SDP_BYTES or not description.startswith(("v=0\r\n", "v=0\n")) or
                 any(ord(char) < 32 and char not in "\r\n\t" or ord(char) == 127 for char in description)):
             raise Rejected(400, "invalid_sdp")
+
+    def sdp(self, token, room_id, generation, description=None):
+        self._validate_sdp(description)
         with self.session(token) as (db, player, _):
-            room, _ = self._pair(db, player["id"], room_id, generation)
+            room, members = self._transport_members(db, player["id"], room_id, generation)
+            if len(members) != 2:
+                raise Rejected(409, "peer_required")
             rows = db.execute("SELECT player_id, sdp FROM transport WHERE room_id=?", (room_id,)).fetchall()
             prepared = {row["player_id"]: row["sdp"] for row in rows}
             if player["id"] not in prepared:
@@ -759,4 +804,29 @@ class Rooms:
                 raise Rejected(409, "description_already_set")
             db.execute("UPDATE transport SET sdp=? WHERE room_id=? AND player_id=?",
                        (description, room_id, player["id"]))
+            return {"generation": generation}
+
+    def peer_sdp(self, token, room_id, peer, generation, description=None):
+        self._validate_sdp(description)
+        with self.session(token) as (db, player, _):
+            actor = player["id"]
+            _, members = self._transport_members(db, actor, room_id, generation)
+            if len(members) == 2:
+                raise Rejected(409, "peer_not_required")
+            if peer == actor or peer not in {member["player_id"] for member in members}:
+                raise Rejected(403, "peer_unavailable")
+            if not db.execute("SELECT 1 FROM transport WHERE room_id=? AND player_id=?", (room_id, actor)).fetchone():
+                raise Rejected(409, "transport_not_prepared")
+            remote = db.execute("""SELECT sdp FROM peer_descriptions
+                WHERE room_id=? AND sender=? AND recipient=?""", (room_id, peer, actor)).fetchone()
+            if description is None:
+                return {"generation": generation, "sdp": remote["sdp"] if remote else None}
+            if self._edge_role(actor, peer) == "answer" and remote is None:
+                raise Rejected(409, "waiting_for_offer")
+            previous = db.execute("""SELECT sdp FROM peer_descriptions
+                WHERE room_id=? AND sender=? AND recipient=?""", (room_id, actor, peer)).fetchone()
+            if previous is not None and previous["sdp"] != description:
+                raise Rejected(409, "description_already_set")
+            db.execute("INSERT OR IGNORE INTO peer_descriptions VALUES (?, ?, ?, ?)",
+                       (room_id, actor, peer, description))
             return {"generation": generation}

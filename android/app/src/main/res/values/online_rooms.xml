@@ -11,7 +11,7 @@
   <string name="online_room_copy">Copy code</string>
   <string name="online_room_new_invite">Replace invitation</string>
   <string name="online_room_waiting">Waiting for the other player.</string>
-  <string name="online_room_match_hint">Open Halo 2 on both devices. In System Link, one player creates a game and the other joins it.</string>
+  <string name="online_room_match_hint">Open Halo 2 on each device. In System Link, one player creates a game and the others join it.</string>
   <string name="online_room_leave">Leave room</string>
   <string name="online_room_create">Create private room</string>
   <string name="online_room_find_invite">Find invitation</string>
@@ -102,6 +102,8 @@
   <string name="online_room_set_ready">Mark ready</string>
   <string name="online_room_clear_ready">Mark not ready</string>
   <string name="online_room_settings">Room settings</string>
+  <string name="online_room_capacity">Maximum devices</string>
+  <string name="online_error_capacity_below_members">The room already has more players than the selected limit.</string>
   <string name="online_room_name">Room name</string>
   <string name="online_room_list_public">Show in the public room list</string>
   <string name="online_room_nickname">Online nickname</string>

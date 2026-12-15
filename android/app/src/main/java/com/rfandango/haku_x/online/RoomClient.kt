@@ -23,7 +23,9 @@ internal data class OnlineRoom(
   val customName: String? = null, val readyPlayers: Set<String>? = null,
 )
 internal data class CatalogOptions(val voiceAvailable: Boolean)
-internal data class RoomOptions(val catalog: CatalogOptions?, val moderation: Boolean, val roomSettings: Boolean)
+internal data class RoomOptions(
+  val catalog: CatalogOptions?, val moderation: Boolean, val roomSettings: Boolean, val maxCapacity: Int,
+)
 internal data class CatalogRoom(
   val id: String, val name: String, val owner: String, val players: Int,
   val capacity: Int, val language: String, val voice: String,
@@ -48,7 +50,7 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   fun options(): RoomOptions {
     val data = request("GET", "/v1/profiles", null, null)
     return RoomOptions(data.optJSONObject("catalog")?.let { CatalogOptions(it.optBoolean("voiceAvailable")) },
-      data.optBoolean("moderation"), data.optBoolean("roomSettings"))
+      data.optBoolean("moderation"), data.optBoolean("roomSettings"), data.optInt("maxRoomCapacity", 2).coerceIn(2, 4))
   }
 
   fun catalog(build: JSONObject, language: String?, voice: String?): CatalogPage {
@@ -76,9 +78,10 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   fun setReady(id: String, ready: Boolean): OnlineRoom =
     roomAction(id, "ready", JSONObject().put("ready", ready)).room()!!
 
-  fun editRoom(id: String, name: String, listed: Boolean?): OnlineRoom {
+  fun editRoom(id: String, name: String, listed: Boolean?, capacity: Int?): OnlineRoom {
     val data = JSONObject().put("name", name.ifBlank { null } ?: JSONObject.NULL)
     if (listed != null) data.put("listed", listed)
+    if (capacity != null) data.put("capacity", capacity)
     return roomAction(id, "settings", data).room()!!
   }
 
@@ -120,8 +123,8 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
       .put("generation", room.generation).put("runId", runId).put("newLaunch", newLaunch))
   fun restart(id: String, generation: Long): Long =
     roomAction(id, "transport/restart", JSONObject().put("generation", generation)).getLong("generation")
-  fun send(id: String, generation: Long, sdp: String) {
-    roomAction(id, "transport/sdp", JSONObject().put("generation", generation).put("sdp", sdp))
+  fun send(id: String, generation: Long, sdp: String, peer: String?) {
+    roomAction(id, signalingPath(peer), JSONObject().put("generation", generation).put("sdp", sdp))
   }
   fun voiceToken(id: String): RoomVoiceTicket {
     val answer = roomAction(id, "voice/token")
@@ -134,10 +137,12 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     return RoomVoiceTicket(url, answer.getString("token"))
   }
 
-  fun receive(id: String, generation: Long): String? =
-    existing("GET", "/v1/rooms/$id/transport/sdp?generation=$generation").let { response ->
+  fun receive(id: String, generation: Long, peer: String?): String? =
+    existing("GET", "/v1/rooms/$id/${signalingPath(peer)}?generation=$generation").let { response ->
       if (response.isNull("sdp")) null else response.getString("sdp")
     }
+
+  private fun signalingPath(peer: String?) = if (peer == null) "transport/sdp" else "transport/peers/$peer/sdp"
 
   private fun roomAction(room: String, action: String, data: JSONObject = JSONObject()) =
     existing("POST", "/v1/rooms/$room/$action", data)

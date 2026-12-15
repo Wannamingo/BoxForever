@@ -73,12 +73,15 @@ internal class RoomControlService : Service() {
     super.onDestroy()
   }
 
+  private data class SignalingLink(val link: RoomRunLink, var posted: Boolean = false, var received: Boolean = false)
+
   private suspend fun signal(run: RoomRun) {
     var generation = run.generation
     val roomId = run.roomId
+    val participants = run.participants
+    val links = run.links
+    val signaling = links.map(::SignalingLink)
     var retry = false
-    var posted = false
-    var received = false
     var retrySince = 0L
     var lease = 0L
     var wait = 500L
@@ -93,7 +96,10 @@ internal class RoomControlService : Service() {
             continue
           }
           val room = state.room
-          if (room?.id != roomId || room.members.size != 2) throw RoomFailure("membership_inactive")
+          if (room?.id != roomId || room.members.size < 2 ||
+            participants.isNotEmpty() && room.members.map { it.id }.toSet() != participants) {
+            throw RoomFailure("membership_inactive")
+          }
           if (state.leaseDeadline != lease) {
             run.lease(state.leaseDeadline)
             lease = state.leaseDeadline
@@ -109,11 +115,10 @@ internal class RoomControlService : Service() {
           }
           if (room.generation > generation) {
             if (retry) throw RoomFailure("retry_limit")
-            run.configure(client.prepare(room, run.build, run.id))
+            run.configure(client.prepare(room, run.build, run.id), expectedLinks = links)
             retry = true
             generation = room.generation
-            posted = false
-            received = false
+            signaling.forEach { link -> link.posted = false; link.received = false }
             run.write("retry.approved", "1")
             Log.i(TAG, "Signaling resumed with a new generation")
           } else if (!retry && retrySince > 0 && now - retrySince > 12_000) {
@@ -121,21 +126,25 @@ internal class RoomControlService : Service() {
             membership.refresh()
             continue
           }
-          val local = File(run.directory, if (retry) "local.retry.sdp" else "local.sdp")
-          if (!posted && local.length() in 1..32767) {
-            client.send(roomId, generation, local.readText(Charsets.US_ASCII))
-            posted = true
+          for (slot in signaling) {
+            val link = slot.link
+            val local = File(link.directory, if (retry) "local.retry.sdp" else "local.sdp")
+            if (!slot.posted && local.length() in 1..32767) {
+              client.send(roomId, generation, local.readText(Charsets.US_ASCII), link.peer)
+              slot.posted = true
+            }
+            if (!slot.received) client.receive(roomId, generation, link.peer)?.let {
+              run.write(link.directory, if (retry) "remote.retry.sdp" else "remote.sdp", it)
+              slot.received = true
+            }
           }
-          if (!received) client.receive(roomId, generation)?.let {
-            run.write(if (retry) "remote.retry.sdp" else "remote.sdp", it)
-            received = true
-          }
-          wait = if (posted && received) 2_500 else 500
+          wait = if (signaling.all { it.posted && it.received }) 2_500 else 500
         } catch (e: CancellationException) {
           throw e
         } catch (e: RoomFailure) {
           if (e.code in setOf("membership_inactive", "session_expired", "waiting_for_peer", "retry_limit",
-              "description_already_set", "transport_replaced", "invalid_sdp", "invalid_transport")) {
+              "description_already_set", "transport_replaced", "invalid_sdp", "invalid_transport",
+              "peer_unavailable", "peer_required", "peer_not_required")) {
             Log.i(TAG, "Signaling ended (${e.code})")
             return
           }
@@ -148,8 +157,13 @@ internal class RoomControlService : Service() {
       }
     } finally {
       runCatching { run.revoke() }
-      for (name in listOf("ice-server", "stun-server", "local.sdp", "remote.sdp", "local.retry.sdp", "remote.retry.sdp")) {
+      for (name in listOf("ice-server", "stun-server")) {
         File(run.directory, name).delete()
+      }
+      links.forEach { link ->
+        for (name in listOf("local.sdp", "remote.sdp", "local.retry.sdp", "remote.retry.sdp")) {
+          File(link.directory, name).delete()
+        }
       }
     }
   }

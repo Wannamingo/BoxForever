@@ -118,7 +118,7 @@ internal data class RoomDiagnostics(
         replies + lost > MAX_PROBES || route == null && replies + lost != 0L ||
         (replies == 0L && (median != -1L || p95 != -1L)) ||
         (replies > 0L && (median !in 0..MAX_SAMPLE_MS || p95 !in median..MAX_SAMPLE_MS)) ||
-        (replies < 2L && jitter != -1L) || (replies >= 2L && jitter !in 0..MAX_SAMPLE_MS) ||
+        (replies < 2L && jitter != -1L) || jitter !in -1..MAX_SAMPLE_MS ||
         values[9] < 0 || values[10] < 0) return null
       val metrics = GamePathMetrics(
         replies.toInt(), lost.toInt(), median.takeIf { it >= 0 }?.toInt(),
