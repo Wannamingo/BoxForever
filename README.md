@@ -2,6 +2,11 @@
 
 [Русский](README.md) | [English](README.en.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
+> [!IMPORTANT]
+> Работа над BoxForever временно приостановлена в связи с глубокой переработкой ядра. Разработка возобновится в январе 2027 года. Просим отнестись с пониманием.
+>
+> **BoxForever будет ещё лучше и ещё удобнее!**
+
 ![BoxForever — эмулятор первой Xbox для Android](assets/branding/BoxForever-README-RU.png)
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.

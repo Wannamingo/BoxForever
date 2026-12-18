@@ -2,6 +2,11 @@
 
 [Русский](README.md) | [English](README.en.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
+> [!IMPORTANT]
+> BoxForever development is temporarily paused while we overhaul the emulator core. Development will resume in January 2027. Thank you for your understanding.
+>
+> **BoxForever will be even better and easier to use!**
+
 ![BoxForever — original Xbox emulator for Android](assets/branding/BoxForever-README-EN.png)
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
