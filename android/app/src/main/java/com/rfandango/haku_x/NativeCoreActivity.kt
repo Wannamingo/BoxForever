@@ -1744,6 +1744,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   /** The user's choice from the menu; null uses the default for the active controls. */
+  private var frameGenerationEnabled = false
   private var controlsShown: Boolean? = null
   private var editorBar: View? = null
 
@@ -1777,6 +1778,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
           roomDiagnostics?.dismiss()
           roomDiagnostics = showGameDiagnostics(this, run.directory, roomLaunchAt)
         }
+      }
+    }
+    if (BuildConfig.FRAME_GENERATION_QA && !dashboard) {
+      val label = if (frameGenerationEnabled) R.string.pause_frame_generation_on
+                  else R.string.pause_frame_generation_off
+      item(PauseActionId.FRAME_GENERATION, label) {
+        frameGenerationEnabled = !frameGenerationEnabled
+        nativeSetFrameGeneration(frameGenerationEnabled)
       }
     }
     item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
@@ -3117,6 +3126,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** The emulation paused (onPause) or resumed (onResume). */
     @JvmStatic
     external fun nativeSetPaused(paused: Boolean)
+    external fun nativeSetFrameGeneration(enabled: Boolean)
 
     @JvmStatic private external fun nativeSetGameSpeed(percent: Int)
 

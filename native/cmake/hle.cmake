@@ -100,6 +100,21 @@ target_compile_options(hakux_hle PRIVATE -Wno-unused-parameter -Wno-unused-funct
 target_link_libraries(hakux_hle PUBLIC nc_glib nc_volk nc_spirv_reflect glslang SPIRV
                       glslang-default-resource-limits android log)
 
+set(HAKUX_ZEROFG_DIR "" CACHE PATH "Orion beta.4 app/src/main/cpp/zerofg checkout for the Android QA build")
+if(HAKUX_ZEROFG_DIR)
+  add_library(hakux_zerofg STATIC
+    "${HAKUX_ZEROFG_DIR}/src/zerofg.cc"
+    "${HAKUX_ZEROFG_DIR}/src/df/df_context.cc"
+    "${HAKUX_ZEROFG_DIR}/src/rc7/rc7_context.cc"
+    "${HAKUX_ZEROFG_DIR}/src/hud/hud_layer.cc")
+  target_include_directories(hakux_zerofg PUBLIC "${HAKUX_ZEROFG_DIR}/include"
+    PRIVATE "${HAKUX_ZEROFG_DIR}/src" "${HAKUX_ZEROFG_DIR}/shaders/prebuilt/rc3")
+  target_compile_options(hakux_zerofg PRIVATE -O2 -fvisibility=hidden)
+  target_sources(hakux_hle PRIVATE "${NC_HLE}/vk/framegen.cpp")
+  target_compile_definitions(hakux_hle PUBLIC HAKUX_FRAME_GENERATION_QA=1)
+  target_link_libraries(hakux_hle PRIVATE hakux_zerofg)
+endif()
+
 # The MCPX APU: xemu's device (hw/xbox/mcpx/apu) ported onto the core's own
 # services (native/dev/apu/apu_base.h).
 set(NC_APU "${CMAKE_CURRENT_SOURCE_DIR}/dev/apu")

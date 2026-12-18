@@ -43,6 +43,9 @@ uint64_t hle_last_window_present_ns(void);
  * filters, as at the last present that went through): the caller may skip
  * it, the panel keeping the image. A 30 fps title on a 120 Hz panel drew,
  * submitted and presented each frame four times. */
+#ifdef HAKUX_FRAME_GENERATION_QA
+bool hle_present_framegen_enable(bool enable);
+#endif
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key);
 /* After an unchanged check, wake when the guest front moves or the deadline expires. */
 bool hle_present_wait_for_front(uint64_t deadline_ns);

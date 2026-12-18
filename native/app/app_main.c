@@ -295,6 +295,15 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 /* NativeCoreActivity: the emulation pauses while the activity is paused (the
  * device suspends, another app in front) or its menu is open, and resumes
  * where it stopped, its sound output with it. */
+#ifdef HAKUX_FRAME_GENERATION_QA
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetFrameGeneration(
+    JNIEnv *env, jclass cls, jboolean enabled)
+{
+    (void)env; (void)cls;
+    nc_present_request_framegen(enabled != JNI_FALSE);
+}
+#endif
+
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetPaused(JNIEnv *env,
                                                                                          jclass cls, jboolean on)
 {

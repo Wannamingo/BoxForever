@@ -24,6 +24,9 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
+val frameGenerationQa = providers.gradleProperty("boxForeverFrameGenerationQa").orNull == "true"
+require(!frameGenerationQa || providers.gradleProperty("hakuxApplicationId").orNull ==
+  "io.github.wannamingo.boxforever.zerofg") { "ZeroFG requires its isolated QA package" }
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
 val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
 val onlineOrigin = providers.gradleProperty("boxForeverOnlineOrigin").getOrElse("")
@@ -97,6 +100,7 @@ android {
       if (onlineProduction) "online.disabled.invalid" else onlineEndpoint?.host ?: "online.disabled.invalid"
     manifestPlaceholders["boxForeverOnlineScheme"] = if (onlineLoopback) "boxforever-online-qa" else "boxforever-online-disabled"
     manifestPlaceholders["boxForeverOnlineEnabled"] = (onlineEndpoint != null && !onlineProduction).toString()
+    buildConfigField("boolean", "FRAME_GENERATION_QA", "false")
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     buildConfigField("String", "COMPATIBILITY_CATALOG_URL", "\"$compatibilityUrl\"")
     buildConfigField("String", "COMPATIBILITY_REPORT_URL", "\"$compatibilityReportUrl\"")
@@ -127,7 +131,9 @@ android {
   buildTypes {
     debug {
       applicationIdSuffix = ".debug"
-      resValue("string", "app_name", "BoxForever Debug")
+      resValue("string", "app_name", if (frameGenerationQa) "BoxForever ZeroFG QA" else "BoxForever Debug")
+      buildConfigField("boolean", "FRAME_GENERATION_QA", frameGenerationQa.toString())
+      if (frameGenerationQa) versionNameSuffix = "-ZeroFG-QA"
       ndk {
         debugSymbolLevel = "NONE"
       }
@@ -193,6 +199,7 @@ android {
     if (!onlineProduction) sourceSets.getByName("debug").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
     sourceSets.getByName("release").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
   }
+  if (frameGenerationQa) sourceSets.getByName("debug").assets.srcDir("src/zeroFgQa/assets")
 }
 
 // The repository's mods/ folder (mods and cheats per game: mods/README.md),

@@ -23,6 +23,9 @@ typedef struct HleDispSlot {
     bool held, horplus;
     uint32_t swap_id, title_epoch;
     uint64_t value;
+#ifdef HAKUX_FRAME_GENERATION_QA
+    uint64_t source_ns;
+#endif
 } HleDispSlot;
 
 static struct {
@@ -348,6 +351,9 @@ int hle_disp_begin_write(uint32_t swap_id, uint64_t value, bool horplus)
         HleDispSlot *s = &g_disp.s[pick];
         s->state = SLOT_PENDING;          /* reserved: nobody else picks it */
         s->swap_id = swap_id;
+#ifdef HAKUX_FRAME_GENERATION_QA
+        s->source_ns = hle_now_ns();
+#endif
         s->title_epoch = hle_frames_epoch();
         s->horplus = horplus;
         hle_hitch_frame(swap_id, HLE_FR_WRITE);
@@ -449,6 +455,9 @@ bool hle_disp_acquire(HleDispFrame *f, bool for_present)
             s->held = true;
             *f = (HleDispFrame){ i, g_disp.gen, s->swap_id, g_disp.w, g_disp.h, s->value,
                                  s->img, s->view, g_disp.signal_w, g_disp.signal_h, s->horplus, s->title_epoch };
+#ifdef HAKUX_FRAME_GENERATION_QA
+            f->source_ns = s->source_ns;
+#endif
             if (for_present) hle_frames_acquired((HleFrameId){s->title_epoch, s->swap_id});
             found = true;
             break;

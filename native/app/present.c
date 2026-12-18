@@ -18,6 +18,10 @@
 #include "hw/xbox/hle/vk/swapchain.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "native/core/movie.h"
+#ifdef HAKUX_FRAME_GENERATION_QA
+#include "native/core/irq.h"
+#include "native/kernel/kernel.h"
+#endif
 
 #include <string.h>
 #include <errno.h>
@@ -63,6 +67,14 @@ static bool g_fxaa;
 static int g_upscale = NC_UPSCALE_BILINEAR;
 static bool g_shown;
 static uint64_t g_present_interval, g_next_present, g_panel_slot, g_panel_period;
+#ifdef HAKUX_FRAME_GENERATION_QA
+static bool g_framegen_requested;
+
+void nc_present_request_framegen(bool enabled)
+{
+    __atomic_store_n(&g_framegen_requested, enabled, __ATOMIC_RELAXED);
+}
+#endif
 static unsigned g_panel_divisor;
 static unsigned g_fps_limit;
 static int g_movie_mode;
@@ -393,8 +405,24 @@ bool nc_present_frame(struct ANativeWindow *win)
     const uint64_t now = now_ns();
     const bool tracing = hle_frame_trace_active();
     uint64_t panel = 0;
-    const uint64_t tick = (g_present_interval && win) || tracing ? nc_dev_nv2a_next_vsync(now, &panel) : 0;
-    const unsigned divisor = win ? nc_present_panel_divisor(g_present_interval, panel) : 0;
+    uint64_t output_interval = g_present_interval;
+    bool framegen = false;
+#ifdef HAKUX_FRAME_GENERATION_QA
+    const bool request_fg = __atomic_load_n(&g_framegen_requested, __ATOMIC_RELAXED) &&
+        win && (!g_fps_limit || g_fps_limit >= 60) && !nc_paused() && nc_ke_speed() == 100 &&
+        !fxaa && !shader && !(loupe & LOUPE_ACTIVE) && upscale != HLE_UPSCALE_FSR;
+#else
+    const bool request_fg = false;
+#endif
+    const uint64_t tick = ((output_interval || request_fg) && win) || tracing ?
+        nc_dev_nv2a_next_vsync(now, &panel) : 0;
+#ifdef HAKUX_FRAME_GENERATION_QA
+    framegen = request_fg && ((panel >= 7900000 && panel <= 8800000) ||
+                              (panel >= 15900000 && panel <= 17400000));
+    framegen = hle_present_framegen_enable(framegen);
+    if (framegen) output_interval = 1000000000ull / 60;
+#endif
+    const unsigned divisor = win ? nc_present_panel_divisor(output_interval, panel) : 0;
     if (divisor != g_panel_divisor || panel > g_panel_period + 500000 ||
         g_panel_period > panel + 500000) {
         g_panel_slot = 0;
@@ -404,10 +432,10 @@ bool nc_present_frame(struct ANativeWindow *win)
     g_panel_period = panel;
     uint64_t deadline = 0;
     bool pace = false;
-    if (g_present_interval && win) {
+    if (output_interval && win) {
         /* FIFO already enforces a limit at or above the panel's rate. A
          * second wait near that rate can make the presenter miss refreshes. */
-        pace = !panel || panel + 500000ull < g_present_interval;
+        pace = !panel || panel + 500000ull < output_interval;
     }
     if (shader != 4 && hle_present_unchanged(win, key)) {
         trace_window("unchanged", panel, pace, divisor);
@@ -421,7 +449,7 @@ bool nc_present_frame(struct ANativeWindow *win)
         const uint64_t slot = nc_present_panel_slot(now, tick, panel, divisor, g_panel_slot);
         g_panel_slot = slot;
         if (now < slot) {
-            if (divisor > 1) hle_frames_limit();
+            if (divisor > 1 && !framegen) hle_frames_limit();
             wait_until(slot);
             return true;
         }
@@ -435,7 +463,7 @@ bool nc_present_frame(struct ANativeWindow *win)
         const uint64_t last = hle_last_window_present_ns();
         deadline = g_next_present;
         /* A delayed submission must not be followed by a catch-up frame. */
-        const uint64_t earliest = last ? last + g_present_interval * 7 / 8 : 0;
+        const uint64_t earliest = last ? last + output_interval * 7 / 8 : 0;
         if (earliest > deadline) {
             deadline = earliest;
         }
@@ -464,8 +492,8 @@ bool nc_present_frame(struct ANativeWindow *win)
                     (int16_t)(loupe >> 16) / 32767.0f, (int16_t)loupe / 32767.0f, desired);
     if (pace && !divisor) {
         /* Don't move the whole cadence when one submission is held back. */
-        const uint64_t next = g_next_present + g_present_interval;
-        g_next_present = next > now ? next : now + g_present_interval;
+        const uint64_t next = g_next_present + output_interval;
+        g_next_present = next > now ? next : now + output_interval;
     }
     return true;
 }

@@ -40,6 +40,10 @@
 #include "hw/xbox/hle/vk/frame_metrics.h"
 #include "hw/xbox/hle/vk/frame_trace.h"
 
+#ifdef HAKUX_FRAME_GENERATION_QA
+#include "hw/xbox/hle/vk/framegen.h"
+#endif
+
 #include <android/native_window.h>
 #include <pthread.h>
 
@@ -120,6 +124,38 @@ static struct {
     uint32_t unchanged_gen, timing_epoch, present_id;
     uint64_t timing_poll_ns;
 } g_ps;
+
+#ifdef HAKUX_FRAME_GENERATION_QA
+static struct {
+    HleFrameGen *engine;
+    uint32_t width, height, display_gen, title_epoch;
+    uint64_t source_ns, key, serial, report_ns;
+    unsigned stable, real, generated;
+    bool enabled, have_history, show_real, synthetic;
+} g_fg;
+
+static void reset_framegen_history(void)
+{
+    g_fg.have_history = false;
+    g_fg.stable = 0;
+    g_fg.source_ns = 0;
+    g_fg.show_real = false;
+}
+
+bool hle_present_framegen_enable(bool enable)
+{
+    enable = enable && g_hvk.caps.framegen_api;
+    if (enable != g_fg.enabled) {
+        if (g_fg.show_real) g_ps.shown = false;
+        reset_framegen_history();
+        g_fg.enabled = enable;
+        g_fg.report_ns = 0;
+        g_fg.real = g_fg.generated = 0;
+        hle_log("BoxForever-ZeroFG", "Presenter %s", enable ? "enabled" : "bypassed");
+    }
+    return enable && g_fg.engine && g_fg.stable >= 3;
+}
+#endif
 
 /* Unique guest frames queued to the window, excluding shader-only redraws. */
 static uint64_t g_presented_frames;
@@ -837,6 +873,12 @@ static void drop_window(void)
     if (g_ps.sc || g_ps.surf) {
         idle();
     }
+#ifdef HAKUX_FRAME_GENERATION_QA
+    hle_fg_destroy(g_fg.engine);
+    g_fg.engine = NULL;
+    g_fg.width = g_fg.height = 0;
+    reset_framegen_history();
+#endif
     drop_images();
     if (g_ps.sc) {
         T.vkDestroySwapchainKHR(g_hvk.dev, g_ps.sc, NULL);
@@ -1066,7 +1108,11 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
     const VkPresentTimeGOOGLE time = {.presentID = g_ps.present_id, .desiredPresentTime = desired_ns};
     const VkPresentTimesInfoGOOGLE times = {.sType = VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE,
                                          .swapchainCount = 1, .pTimes = &time};
-    const HleFrameId id = presented_id();
+    bool synthetic = false;
+#ifdef HAKUX_FRAME_GENERATION_QA
+    synthetic = g_fg.synthetic;
+#endif
+    const HleFrameId id = synthetic ? (HleFrameId){0} : presented_id();
     const VkPresentInfoKHR pi = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = timed ? &times : NULL, .waitSemaphoreCount = cpu_wait ? 0 : 1,
         .pWaitSemaphores = &g_ps.drawn[g_ps.idx], .swapchainCount = 1,
@@ -1089,12 +1135,29 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
     if (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR) {
         const bool shader_redraw = hle_present_shader_mode() == POST_TEMPORAL ||
                                    shader_gen != g_shader_presented_gen;
-        hle_frames_queued(id, shader_redraw, g_ps.timing_epoch, timed ? time.presentID : 0,
-                          (uint64_t)(start + elapsed));
+        if (!synthetic) {
+            hle_frames_queued(id, shader_redraw, g_ps.timing_epoch, timed ? time.presentID : 0,
+                              (uint64_t)(start + elapsed));
+        }
+#ifdef HAKUX_FRAME_GENERATION_QA
+        if (g_fg.enabled) {
+            if (!g_fg.report_ns) g_fg.report_ns = (uint64_t)start;
+            if (synthetic) ++g_fg.generated;
+            else if (g_ps.have && (g_ps.f.gen != g_presented_gen || g_ps.f.swap_id != g_presented_swap)) ++g_fg.real;
+            const uint64_t sample = (uint64_t)start - g_fg.report_ns;
+            if (sample >= 1000000000ull) {
+                hle_log("BoxForever-ZeroFG", "queued: real=%.1f generated=%.1f total=%.1f fps",
+                        g_fg.real * 1e9 / sample, g_fg.generated * 1e9 / sample,
+                        (g_fg.real + g_fg.generated) * 1e9 / sample);
+                g_fg.report_ns = (uint64_t)start;
+                g_fg.real = g_fg.generated = 0;
+            }
+        }
+#endif
         g_window_present_ns = (uint64_t)start;
         g_ps.shown = true;
         g_ps.shown_key = key;
-        if (g_ps.have) {
+        if (g_ps.have && !synthetic) {
             if (!g_presented_frames || g_ps.f.gen != g_presented_gen ||
                 g_ps.f.swap_id != g_presented_swap) {
                 g_presented_gen = g_ps.f.gen;
@@ -1142,6 +1205,9 @@ HlePresentFlush hle_present_flush_pending(void)
 
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key)
 {
+#ifdef HAKUX_FRAME_GENERATION_QA
+    if (g_fg.show_real) return false;
+#endif
     if (g_ps.pending.value || !g_ps.shown || !win || win != g_ps.win || g_ps.stale || !g_ps.sc || key != g_ps.shown_key ||
         (uint32_t)ANativeWindow_getWidth(win) != g_ps.wsize.width ||
         (uint32_t)ANativeWindow_getHeight(win) != g_ps.wsize.height || hle_disp_gamma_seq() != g_ps.ramp_gen) {
@@ -1256,8 +1322,12 @@ bool hle_present_frame(uint32_t *w, uint32_t *h, bool *horplus)
     if (g_ps.have && g_ps.f.gen != hle_disp_gen()) {
         g_ps.have = false;              /* the display was made again: its image is gone */
     }
+    bool acquire = true;
+#ifdef HAKUX_FRAME_GENERATION_QA
+    acquire = !g_fg.show_real || !g_ps.have;
+#endif
     HleDispFrame f;
-    if (hle_disp_acquire(&f, true) && (!g_ps.have || f.slot != g_ps.f.slot)) {
+    if (acquire && hle_disp_acquire(&f, true) && (!g_ps.have || f.slot != g_ps.f.slot)) {
         /* a new frame: the one shown goes back (its reads are submitted, and
          * the render thread's next write of it comes after them) */
         if (g_ps.have) {
@@ -1500,6 +1570,55 @@ static void loupe_axis(float *dst0, float *dst1, float *uv0, float *uv1, float p
     *dst1 = clipped1;
 }
 
+#ifdef HAKUX_FRAME_GENERATION_QA
+static VkImageView framegen_source(VkCommandBuffer cmd, uint64_t key, bool eligible)
+{
+    g_fg.synthetic = false;
+    const bool present_real = g_fg.show_real;
+    g_fg.show_real = false;
+    if (!g_fg.enabled || !eligible || !g_ps.have || g_ps.f.w > 1280 || g_ps.f.h > 960) {
+        reset_framegen_history();
+        return VK_NULL_HANDLE;
+    }
+    if (present_real || g_fg.serial == g_ps.serial) return VK_NULL_HANDLE;
+    g_fg.serial = g_ps.serial;
+
+    const HleDispFrame *f = &g_ps.f;
+    if (g_fg.display_gen != f->gen || g_fg.title_epoch != f->title_epoch || g_fg.key != key) {
+        reset_framegen_history();
+        g_fg.display_gen = f->gen;
+        g_fg.title_epoch = f->title_epoch;
+        g_fg.key = key;
+    }
+    const uint64_t interval = f->source_ns - g_fg.source_ns;
+    g_fg.source_ns = f->source_ns;
+    if (interval < 26000000 || interval > 41000000) {
+        g_fg.stable = 0;
+        g_fg.have_history = false;
+        return VK_NULL_HANDLE;
+    }
+    if (g_fg.stable < 3 && ++g_fg.stable < 3) return VK_NULL_HANDLE;
+
+    if (g_fg.width != f->w || g_fg.height != f->h) {
+        if (g_fg.engine &&
+            wait_value(g_ps.submitted, 1000000000ull) != VK_SUCCESS) return VK_NULL_HANDLE;
+        hle_fg_destroy(g_fg.engine);
+        g_fg.width = f->w;
+        g_fg.height = f->h;
+        g_fg.have_history = false;
+        g_fg.engine = hle_fg_create(&T, g_hvk.inst, g_hvk.phys, g_hvk.dev,
+                                   g_hvk.caps.framegen_api, g_hvk.caps.sync2,
+                                   g_hvk.caps.framegen_float16, f->w, f->h, PS_FRAMES);
+    }
+    if (!g_fg.engine) return VK_NULL_HANDLE;
+
+    VkImageView midpoint = hle_fg_record(g_fg.engine, cmd, g_ps.cur, f->img, f->view, g_fg.have_history);
+    g_fg.have_history = true;
+    g_fg.synthetic = g_fg.show_real = midpoint != VK_NULL_HANDLE;
+    return midpoint;
+}
+#endif
+
 void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key,
                      bool loupe, float pan_x, float pan_y, uint64_t desired_ns)
 {
@@ -1546,6 +1665,11 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
             source_h = slang_h;
         }
     }
+#ifdef HAKUX_FRAME_GENERATION_QA
+    VkImageView midpoint = framegen_source(cb, key,
+        !fxaa && !shader && !slang_view && !loupe && upscale != HLE_UPSCALE_FSR);
+    if (midpoint) src = midpoint;
+#endif
     const bool use_builtin_shader = shader && (!slang_view || shader == POST_VHS);
     bool fxaa_done = false;
     /* The frame's writes need no barrier here: each writer of a display

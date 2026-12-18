@@ -92,6 +92,10 @@ typedef struct HleCaps {
                                    cache only (vk/draw.c, asynchronous builds) */
     bool swapchain;             /* the Android surface and VK_KHR_swapchain: the window's
                                    presenter (vk/swapchain.c) */
+#ifdef HAKUX_FRAME_GENERATION_QA
+    uint32_t framegen_api;
+    bool framegen_float16;
+#endif
     float max_lod_bias;         /* maxSamplerLodBias */
 } HleCaps;
 

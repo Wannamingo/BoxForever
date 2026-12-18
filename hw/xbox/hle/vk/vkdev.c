@@ -656,6 +656,15 @@ int hle_vk_init(void)
         .sType = q_eds1.sType, .extendedDynamicState = VK_TRUE };
     VkPhysicalDevicePipelineCreationCacheControlFeatures f_pcc = {
         .sType = q_pcc.sType, .pipelineCreationCacheControl = VK_TRUE };
+#ifdef HAKUX_FRAME_GENERATION_QA
+    if (v->qfam < nq && (qf[v->qfam].queueFlags & VK_QUEUE_COMPUTE_BIT) &&
+        q.features.shaderStorageImageExtendedFormats && api >= VK_API_VERSION_1_1) {
+        c->framegen_api = api;
+        c->framegen_float16 = v13 && v->props.vendorID == 0x13b5 && q12.shaderFloat16;
+        f12.shaderFloat16 = c->framegen_float16;
+        f.features.shaderStorageImageExtendedFormats = VK_TRUE;
+    }
+#endif
     f.features.wideLines = c->wide_lines;
     f.features.fillModeNonSolid = c->fill_non_solid;
     f.features.largePoints = VK_TRUE;
