@@ -6,21 +6,23 @@
 
 O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
 
-**[Baixar APK 3.2.3](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-3.2.3-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+**[Baixar APK 3.2.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-3.2.4-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
 
-[Site oficial do BoxForever](https://boxforever.net/pt-br/) · [Jogar pela internet](https://boxforever.net/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-Host-Windows.exe)
+[Site oficial do BoxForever](https://boxforever.net/pt-br/) · [Jogar pela internet](https://boxforever.net/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-Host-Windows.exe)
 
 ## Apoie o BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novidades do BoxForever 3.2.3
+## Novidades do BoxForever 3.2.4
 
-- **Sete modos de exibição da biblioteca.** Pulso, Vitrine, Lista compacta, dois carrosséis, Arco e Película. A navegação por controle e a transição até o primeiro quadro do jogo foram atualizadas. Grafite é o tema padrão. [#81](https://github.com/Wannamingo/BoxForever/issues/81)
-- **Capas de outras edições.** A busca inclui 168 correspondências de Title ID e tenta novamente capas que não foram encontradas antes. [#76](https://github.com/Wannamingo/BoxForever/issues/76)
-- **Tomb Raider: Legend.** Corrigida uma faixa nos reflexos da água. [#82](https://github.com/Wannamingo/BoxForever/issues/82)
+- **Central de configurações.** As configurações gerais e por jogo têm um layout adaptável. A busca abre a seção correspondente e cada jogo mostra seus ajustes personalizados.
+- **Rede local.** Nos dispositivos testados, as partidas System Link na mesma rede são encontradas automaticamente.
+- **Tela ampla do Xbox.** O novo atalho ativa a tela ampla do Xbox e define a proporção de saída como Automática. [#91](https://github.com/Wannamingo/BoxForever/issues/91)
+- **Biblioteca.** O contorno de foco permanece dentro da grade e a seleção acompanha o jogo ao navegar e voltar. [#84](https://github.com/Wannamingo/BoxForever/issues/84)
+- **Núcleo FEX.** Melhorias na memória do sistema emulado, no carregamento de seções XBE, nos temporizadores e na restauração de estados.
 
-[Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
+[Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4)
 
 ## Banco de dados de compatibilidade
 
@@ -136,7 +138,7 @@ O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), 
 
 ## Compilação e código-fonte
 
-O código da versão 3.2.3 está disponível na tag `boxforever-v3.2.3` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.3/android/README.md)
+O código da versão 3.2.4 está disponível na tag `boxforever-v3.2.4` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.4/android/README.md)
 
 ## Licença e créditos
 

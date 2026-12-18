@@ -6,21 +6,23 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.2.3](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-3.2.3-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 3.2.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-3.2.4-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
-[Official BoxForever website](https://boxforever.net/en/) · [Play over the internet](https://boxforever.net/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.3/BoxForever-Host-Windows.exe)
+[Official BoxForever website](https://boxforever.net/en/) · [Play over the internet](https://boxforever.net/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-Host-Windows.exe)
 
 ## Support BoxForever
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.2.3
+## What's new in BoxForever 3.2.4
 
-- **Seven library views.** Pulse, Showcase, Compact List, two carousels, Arc, and Filmstrip. Gamepad navigation and the transition to the first game frame have been updated. Graphite is the default theme. [#81](https://github.com/Wannamingo/BoxForever/issues/81)
-- **Cover art for alternate editions.** Cover lookup adds 168 Title ID mappings and retries earlier misses. [#76](https://github.com/Wannamingo/BoxForever/issues/76)
-- **Tomb Raider: Legend.** Fixed a stripe in water reflections. [#82](https://github.com/Wannamingo/BoxForever/issues/82)
+- **Settings center.** Global and per-game settings share an adaptive layout, search opens the matching section, and each game shows its overrides.
+- **Local networking.** System Link games on the same local network can be discovered automatically on the tested devices.
+- **Xbox widescreen.** A new shortcut enables Xbox Widescreen and sets output aspect ratio to Auto. [#91](https://github.com/Wannamingo/BoxForever/issues/91)
+- **Library.** The focus outline stays within the grid viewport, and selection follows the game during navigation and return. [#84](https://github.com/Wannamingo/BoxForever/issues/84)
+- **FEX core.** Improved guest memory handling, XBE section loading, timers, and state restoration.
 
-[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.3)
+[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4)
 
 ## Game compatibility database
 
@@ -136,7 +138,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.2.3 source is available under the `boxforever-v3.2.3` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.3/android/README.md)
+The 3.2.4 source is available under the `boxforever-v3.2.4` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.4/android/README.md)
 
 ## License and credits
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## BoxForever 3.2.4
+
+Adds an adaptive settings center and a shortcut for Xbox widescreen. Improves library focus, automatic System Link discovery on LAN, and FEX guest memory and timer handling.
+
+[Release notes in Russian and English](releases/3.2.4.md)
+
 ## BoxForever 3.2.2
 
 - Refined library focus, scrolling, trigger repeat, and launch covers. Returning from a game restores search and selection.
