@@ -1743,8 +1743,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
-  /** The user's choice from the menu; null uses the default for the active controls. */
   private var frameGenerationEnabled = false
+
+  /** The user's choice from the menu; null uses the default for the active controls. */
   private var controlsShown: Boolean? = null
   private var editorBar: View? = null
 
@@ -3126,7 +3127,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** The emulation paused (onPause) or resumed (onResume). */
     @JvmStatic
     external fun nativeSetPaused(paused: Boolean)
-    external fun nativeSetFrameGeneration(enabled: Boolean)
+    @JvmStatic private external fun nativeSetFrameGeneration(enabled: Boolean)
 
     @JvmStatic private external fun nativeSetGameSpeed(percent: Int)
 
