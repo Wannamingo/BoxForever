@@ -169,13 +169,13 @@ static void smp_signal(int sig, siginfo_t *si, void *uc)
     const uintptr_t pc = (uintptr_t)((ucontext_t *)uc)->uc_mcontext.pc;
     uint32_t eip;
     uint32_t v;
-    if (g_nc_idle_waiting) {
+    if (__atomic_load_n(&g_nc_idle_waiting, __ATOMIC_RELAXED)) {
         v = HLE_PC_IDLE;
     } else if (nc_cpu_sample_pc(g_cpu, pc, &eip)) {
         v = eip;
     } else {
         const uintptr_t off = pc - g_smp_base;
-        v = HLE_PC_HOST | (g_nc_in_sysop ? HLE_PC_SYSOP : 0) |
+        v = HLE_PC_HOST | (__atomic_load_n(&g_nc_in_sysop, __ATOMIC_RELAXED) ? HLE_PC_SYSOP : 0) |
             (pc >= g_smp_base && off < ((uintptr_t)SMP_OUTSIDE << 4) ? (uint32_t)(off >> 4) : SMP_OUTSIDE);
     }
     g_smp_pc = v;

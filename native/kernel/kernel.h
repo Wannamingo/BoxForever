@@ -269,6 +269,7 @@ struct NcKernel {
     uint64_t ready_clock;      /* NcThread.ready_seq's clock */
     NcThread *dpc_thread;      /* runs DPC routines; created on first use */
     bool in_dpc;
+    bool timer_deferred;       /* derived from the deadline and IRQL, never serialized */
     uint8_t dpc_saved_irql;
 
     /* Interrupts (intr.c). */
@@ -559,6 +560,8 @@ uint32_t nc_kernel_av_saved(void);
 /* ke.c: the guest's time (its boot, NtSetSystemTime's offset, now), and
  * going on from a saved now. */
 void nc_ke_state(uint64_t *boot_ns, uint64_t *time_offset, uint64_t *guest_ns);
+void nc_kernel_clock_restore(uint64_t boot_ns, uint64_t offset, uint64_t guest_ns);
+/* Called with the clock producer locked by nc_kernel_clock_restore. */
 void nc_ke_state_set(uint64_t boot_ns, uint64_t time_offset, uint64_t guest_ns);
 /* intr.c: the line whose ISR runs (0xFF: none) */
 uint8_t nc_intr_isr_line(void);
@@ -583,7 +586,7 @@ void nc_ke_update_time(NcKernel *k);
  * there is one. */
 void nc_ke_tick_time(NcKernel *k);
 /* The clock thread's (about every millisecond): the guest's time now. */
-void nc_ke_publish_time(uint64_t guest_ns);
+uint64_t nc_ke_publish_time(void);
 /* That time, 0 if none or stale. */
 uint64_t nc_ke_published_ns(void);
 /* How many refreshes so far (any thread may read it: the clock's tick). */
@@ -598,8 +601,9 @@ void nc_timer_register(NcKernel *k);
 uint64_t nc_timer_poll(NcKernel *k, bool *fired);
 /* Queues a DPC with its system arguments; false if it was already queued. */
 bool nc_dpc_queue(NcKernel *k, uint32_t dpc, uint32_t arg1, uint32_t arg2);
-bool nc_dpc_pending(void);
-/* The queue's state where guest code reads it (NC_KPCR_DPC_PENDING). */
+bool nc_dpc_pending(const NcKernel *k);
+void nc_timer_restore_dispatch(NcKernel *k);
+/* Queued DPCs or deferred timer expiration for guest KfLowerIrql. */
 void nc_dpc_sync(NcKernel *k);
 /* Readies the DPC thread for the next queued DPC (scheduler, below DISPATCH_LEVEL). */
 void nc_dpc_dispatch(NcKernel *k);

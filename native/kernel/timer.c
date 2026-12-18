@@ -86,6 +86,11 @@ static void next_due(NcKernel *k)
         }
     }
     k->timer_due_ns = due;
+    if (k->timer_deferred) {
+        /* Cancelling or replacing one timer can leave others overdue. */
+        k->timer_deferred = due && due <= nc_ke_now_ns();
+        nc_dpc_sync(k);
+    }
     nc_kernel_clock_arm(k);
 }
 
@@ -96,7 +101,7 @@ static void next_due(NcKernel *k)
  * queue, on the guest CPU's thread. */
 void nc_dpc_sync(NcKernel *k)
 {
-    *(uint8_t *)nc_vm_host(k->vm, k->kpcr_va + NC_KPCR_DPC_PENDING) = g_ndpcs != 0;
+    *(uint8_t *)nc_vm_host(k->vm, k->kpcr_va + NC_KPCR_DPC_PENDING) = nc_dpc_pending(k);
 }
 
 bool nc_dpc_queue(NcKernel *k, uint32_t dpc, uint32_t arg1, uint32_t arg2)
@@ -118,9 +123,16 @@ bool nc_dpc_queue(NcKernel *k, uint32_t dpc, uint32_t arg1, uint32_t arg2)
     return true;
 }
 
-bool nc_dpc_pending(void)
+bool nc_dpc_pending(const NcKernel *k)
 {
-    return g_ndpcs != 0;
+    return g_ndpcs != 0 || k->timer_deferred;
+}
+
+void nc_timer_restore_dispatch(NcKernel *k)
+{
+    k->timer_deferred = k->timer_due_ns && *irql(k) >= DISPATCH_LEVEL &&
+                        k->timer_due_ns <= nc_ke_now_ns();
+    nc_dpc_sync(k);
 }
 
 static bool dpc_unqueue(NcKernel *k, uint32_t dpc)
@@ -321,6 +333,18 @@ uint64_t nc_timer_poll(NcKernel *k, bool *fired)
     const uint64_t now = nc_ke_now_ns();
     if (now < k->timer_due_ns) {
         return k->timer_due_ns;
+    }
+    /* On the single guest CPU, expiry processing itself needs a
+     * dispatch interrupt. A timer that becomes due while at DPC level
+     * stays inserted until IRQL drops. KeCancelTimer may still remove
+     * it. Never unqueue an unrelated or previously dispatched DPC.
+     * B0860004 checks both cancellation and delivery on lowering. */
+    if (*irql(k) >= DISPATCH_LEVEL) {
+        if (!k->timer_deferred) {
+            k->timer_deferred = true;
+            nc_dpc_sync(k);
+        }
+        return 0;
     }
     const uint64_t systime = nc_ke_system_time();
     for (unsigned i = 0; i < g_ntimers;) {

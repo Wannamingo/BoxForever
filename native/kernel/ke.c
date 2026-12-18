@@ -52,6 +52,9 @@ enum {
 #define BOOT_FILETIME 0x01C0739BEB8F8000ull
 
 static uint64_t g_boot_ns;
+static uint64_t g_times_t;                 /* monotone within one guest timeline */
+static uint32_t g_pub_seq;
+static uint64_t g_pub_ns, g_pub_coarse;     /* latest refresh from the clock thread */
 /* The console's clock at boot past BOOT_FILETIME (the phone's time, moved by
  * the settings: clock_boot), and what NtSetSystemTime moved it since; 100 ns
  * (wraps for negative). A savestate keeps it. */
@@ -67,8 +70,10 @@ static int64_t g_clock_ms;      /* nc_kernel_set_clock */
  * (nc_ke_update_time follows each), and so does a tick of the coarse clock,
  * which bounds a blocking wait this misses to one tick (4 ms). Other threads
  * read the clock. */
+/* Android and Linux pthread_t is a scalar. Publish one owner (0 outside
+ * sysop), so a concurrent device reader never races a separate thread-id
+ * write while testing an old "in entry" flag. Only the vCPU uses the cache. */
 static pthread_t g_entry_thread;
-static bool g_entry;
 static uint64_t g_entry_ns, g_entry_coarse;
 
 static uint64_t coarse_ns(void)
@@ -262,9 +267,26 @@ void nc_ke_state(uint64_t *boot_ns, uint64_t *time_offset, uint64_t *guest_ns)
     *guest_ns = guest_now();
 }
 
+/* Only the clock publisher and restore write, serialized by g_clock_mu.
+ * A reader racing either must use the precise clock, never a new coarse
+ * stamp with an old guest time. Do not spin on a preempted publisher. */
+static void publish_pair(uint64_t guest_ns, uint64_t stamp)
+{
+    const uint32_t seq = __atomic_load_n(&g_pub_seq, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_pub_seq, seq + 1u, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    __atomic_store_n(&g_pub_ns, guest_ns, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_pub_coarse, stamp, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_pub_seq, seq + 2u, __ATOMIC_RELEASE);
+}
+
 /* A savestate's: the guest's time goes on from guest_ns, now. */
 void nc_ke_state_set(uint64_t boot_ns, uint64_t time_offset, uint64_t guest_ns)
 {
+    /* Restore runs with the clock publisher excluded. A recent publication
+     * and the monotonic floor from the boot kernel belong to the old clock. */
+    publish_pair(0, 0);
+    g_times_t = guest_ns >= boot_ns ? (guest_ns - boot_ns) / 100u : 0;
     g_boot_ns = boot_ns;
     g_time_offset = time_offset;
     const uint64_t raw = raw_ns();
@@ -299,29 +321,29 @@ uint64_t nc_ke_host_ns(uint64_t guest_ns)
 
 uint64_t nc_ke_now_ns(void)
 {
-    const bool mine = __atomic_load_n(&g_entry, __ATOMIC_RELAXED) &&
-                      pthread_equal(pthread_self(), g_entry_thread);
-    if (mine && g_entry_ns && coarse_ns() == g_entry_coarse) {
-        return g_entry_ns;
+    const pthread_t owner = __atomic_load_n(&g_entry_thread, __ATOMIC_RELAXED);
+    if (!owner || !pthread_equal(pthread_self(), owner)) {
+        return guest_now();
     }
-    const uint64_t v = guest_now();
-    if (mine) {
-        g_entry_ns = v;
-        g_entry_coarse = coarse_ns();
+    /* Stamp before reading the precise clock. A preemption after that
+     * read must not make an old sample look fresh for another tick. */
+    const uint64_t stamp = coarse_ns();
+    if (!g_entry_ns || stamp != g_entry_coarse) {
+        g_entry_ns = guest_now();
+        g_entry_coarse = stamp;
     }
-    return v;
+    return g_entry_ns;
 }
 
 void nc_ke_time_enter(void)
 {
-    g_entry_thread = pthread_self();
     g_entry_ns = 0;
-    __atomic_store_n(&g_entry, true, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_entry_thread, pthread_self(), __ATOMIC_RELAXED);
 }
 
 void nc_ke_time_leave(void)
 {
-    __atomic_store_n(&g_entry, false, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_entry_thread, (pthread_t)0, __ATOMIC_RELAXED);
 }
 
 void nc_ke_time_stale(void)
@@ -365,30 +387,34 @@ uint32_t nc_ke_time_refreshes(void)
  * clock then; 0 until it runs. Kernel entries take the tick counts from it
  * (nc_ke_tick_time) and look whether something may be due by it (kernel.c
  * clock_tick), without a clock read of their own. */
-static uint64_t g_pub_ns, g_pub_coarse;
-
-void nc_ke_publish_time(uint64_t guest_ns)
+uint64_t nc_ke_publish_time(void)
 {
-    __atomic_store_n(&g_pub_coarse, coarse_ns(), __ATOMIC_RELAXED);
-    __atomic_store_n(&g_pub_ns, guest_ns, __ATOMIC_RELEASE);
+    /* A delayed publisher can only make the sample expire earlier. */
+    const uint64_t stamp = coarse_ns();
+    const uint64_t guest_ns = guest_now();
+    publish_pair(guest_ns, stamp);
+    return guest_ns;
 }
 
-/* The published time, or 0 when there is none or the coarse clock says it
- * is stale (more than its tick, 4 ms on the RP5, without a publish: the
- * clock thread held off). */
+/* Return 0 for an absent, overlapping or expired publication. The caller
+ * then reads the precise guest clock. One coarse tick on RP5 is 4 ms. */
 uint64_t nc_ke_published_ns(void)
 {
-    const uint64_t pub = __atomic_load_n(&g_pub_ns, __ATOMIC_ACQUIRE);
-    if (!pub || coarse_ns() - __atomic_load_n(&g_pub_coarse, __ATOMIC_RELAXED) > 4000000ull) {
+    const uint32_t seq = __atomic_load_n(&g_pub_seq, __ATOMIC_ACQUIRE);
+    if (seq & 1u) {
         return 0;
     }
-    return pub;
+    const uint64_t pub = __atomic_load_n(&g_pub_ns, __ATOMIC_RELAXED);
+    const uint64_t stamp = __atomic_load_n(&g_pub_coarse, __ATOMIC_RELAXED);
+    if (!pub || coarse_ns() - stamp > 4000000ull) {
+        return 0;
+    }
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    return __atomic_load_n(&g_pub_seq, __ATOMIC_RELAXED) == seq ? pub : 0;
 }
 
 /* KeTickCount, KeInterruptTime and KeSystemTime at t (100 ns since boot):
  * only ever forward, whichever clock they came from. */
-static uint64_t g_times_t;
-
 static void write_times(NcKernel *k, uint64_t t)
 {
     static uint32_t tick, interrupt, system;
@@ -1504,7 +1530,7 @@ static uint64_t KfLowerIrql(NcKernel *k, NcFrame *f, const uint32_t *a)
     const uint8_t now = (uint8_t)a[0];
     irql_trace(k, 2, *irql(k), now);
     *irql(k) = now;
-    if (now < 2 && nc_dpc_pending()) {
+    if (now < 2 && nc_dpc_pending(k)) {
         k->resched = true; /* DPCs queued while the IRQL was raised run now */
     }
     return 0;

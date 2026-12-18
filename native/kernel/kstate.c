@@ -104,7 +104,7 @@ bool nc_kern_state_load(NcRd *r, unsigned v)
         nc_log("hakuX-native-state", "kernel: released %u KiB of unused legacy image pages", unused >> 10);
     }
     k->nstack_free = 0;                 /* the boot's slots given back, not the state's */
-    nc_ke_state_set(s.boot_ns, s.time_offset, s.guest_ns);
+    nc_kernel_clock_restore(s.boot_ns, s.time_offset, s.guest_ns);
     nc_cpu_guest_cycles_set(k->cpu, s.guest_cycles);
     if (k->tsc_clock != NC_TSC_HOST) {
         nc_cpu_clock_anchor(k->cpu, s.guest_ns, s.guest_cycles);
@@ -230,7 +230,7 @@ bool nc_thrd_state_load(NcRd *r, unsigned v)
 
 const NcCpuContext *nc_kstate_start_context(NcKernel *k)
 {
-    nc_dpc_sync(k);                     /* a state from before the flag had none */
+    nc_timer_restore_dispatch(k);       /* derive pending dispatch after restoring the clock and KPCR */
     nc_ps_old_stacks(k);                /* every section loaded: the memory map is the state's */
     NcThread *t = k->current;
     if (g_point == NC_STATE_AT_IDLE || !t || t->state != NC_T_RUNNING) {

@@ -880,7 +880,7 @@ void nc_kernel_callout(NcKernel *k, NcFrame *f, uint32_t routine, const uint32_t
 
 static pthread_mutex_t g_clock_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_clock_cv;
-static uint64_t g_clock_due; /* host monotonic ns; 0: nothing due */
+static uint64_t g_clock_due; /* guest clock ns; 0: nothing due */
 static NcCpu *g_clock_cpu;
 
 /* The Xbox's clock interrupts every millisecond, KeTickCount and the system
@@ -903,10 +903,7 @@ static void *clock_thread(void *arg)
     pthread_mutex_lock(&g_clock_mu);
     uint32_t seen = nc_ke_time_refreshes();
     for (;;) {
-        const uint64_t now = nc_ke_now_ns();
-        if (tick) {
-            nc_ke_publish_time(now);    /* the kernel entries' time (nc_ke_tick_time) */
-        }
+        const uint64_t now = tick ? nc_ke_publish_time() : nc_ke_now_ns();
         uint64_t wake = tick ? now + CLOCK_PERIOD_NS : 0;
         if (g_clock_due && (!wake || g_clock_due < wake)) {
             wake = g_clock_due;
@@ -929,10 +926,8 @@ static void *clock_thread(void *arg)
             continue; /* re-armed, or paused */
         }
         bool irq = false;
-        const uint64_t woke = nc_ke_now_ns();
-        if (tick) {
-            nc_ke_publish_time(woke);   /* before the interrupt: its clock_tick looks by it */
-        }
+        /* Publish the same sample that drives the interrupt. */
+        const uint64_t woke = tick ? nc_ke_publish_time() : nc_ke_now_ns();
         if (g_clock_due && woke >= g_clock_due) {
             g_clock_due = 0;
             irq = true;
@@ -940,7 +935,7 @@ static void *clock_thread(void *arg)
         /* a period without a refresh, the guest running its own code (not
          * in the kernel, which may be waiting idle) */
         const uint32_t r = nc_ke_time_refreshes();
-        if (tick && r == seen && !g_nc_in_sysop) {
+        if (tick && r == seen && !__atomic_load_n(&g_nc_in_sysop, __ATOMIC_RELAXED)) {
             irq = true;
             __atomic_store_n(&g_clock_ticks, g_clock_ticks + 1, __ATOMIC_RELAXED);
         }
@@ -952,9 +947,24 @@ static void *clock_thread(void *arg)
     return NULL;
 }
 
+/* Never publish a pre-restore sample after resetting the guest clock.
+ * The state loader arms the restored deadlines once all sections are in. */
+void nc_kernel_clock_restore(uint64_t boot_ns, uint64_t offset, uint64_t guest_ns)
+{
+    pthread_mutex_lock(&g_clock_mu);
+    nc_ke_state_set(boot_ns, offset, guest_ns);
+    g_clock_due = 0;
+    if (g_clock_cpu) {
+        pthread_cond_signal(&g_clock_cv);
+    }
+    pthread_mutex_unlock(&g_clock_mu);
+}
+
 void nc_kernel_clock_arm(NcKernel *k)
 {
-    uint64_t due = k->timer_due_ns;
+    /* A raised IRQL has already observed this deadline. The pending
+     * dispatch bit brings it back on lowering. Avoid an IRQ busy loop. */
+    uint64_t due = k->timer_deferred ? 0 : k->timer_due_ns;
     if (k->wait_due_ns && (!due || k->wait_due_ns < due)) {
         due = k->wait_due_ns;
     }
@@ -1147,7 +1157,7 @@ static void kcall(NcKernel *k, NcFrame *f, unsigned ordinal)
             /* As KfLowerIrql: DPCs queued while the routine ran at its IRQL
              * (KeSynchronizeExecution's, at the interrupt's) run now. They
              * waited for the next interrupt: Halo's vblank DPC a vblank late. */
-            if (*pcr_irql(k) < 2 && nc_dpc_pending()) {
+            if (*pcr_irql(k) < 2 && nc_dpc_pending(k)) {
                 k->resched = true;
             }
         }
@@ -1566,7 +1576,7 @@ void nc_kernel_pause_point(NcKernel *k, NcFrame *f, bool idle)
 /* The samplers tell a kernel call or an HLE hook (set) from FEX itself. */
 bool nc_kernel_sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
 {
-    g_nc_in_sysop = 1;
+    __atomic_store_n(&g_nc_in_sysop, 1, __ATOMIC_RELAXED);
     nc_kernel_pause_point(opaque, f, false);
     nc_ke_time_enter();
     if (g_slow_sysops < 0) {
@@ -1594,7 +1604,7 @@ bool nc_kernel_sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
                    k->interrupts - ints);
     }
     nc_ke_time_leave();
-    g_nc_in_sysop = 0;
+    __atomic_store_n(&g_nc_in_sysop, 0, __ATOMIC_RELAXED);
     return r;
 }
 
