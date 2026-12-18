@@ -28,7 +28,19 @@
 
 bool nc_xbe_back(NcVm *vm, uint32_t va, uint32_t len)
 {
-    const uint64_t end = nc_align_up((uint64_t)va + len, NC_PAGE);
+    /* A valid range may end exactly at 4 GiB. Keep the exclusive end
+     * wide until each missing run has been bounded for nc_vm_alloc_at. */
+    const uint64_t limit = (uint64_t)va + len;
+    if (limit > (1ull << 32)) {
+        return false;
+    }
+    if (!len) {
+        return true;
+    }
+    const uint64_t end = (limit + NC_PAGE - 1) & ~(uint64_t)(NC_PAGE - 1);
+    if (end - (va & ~(NC_PAGE - 1)) > vm->ram_size) {
+        return false;
+    }
     for (uint64_t p = va & ~(NC_PAGE - 1); p < end;) {
         if (nc_vm_phys(vm, (uint32_t)p) != UINT32_MAX) {
             p += NC_PAGE;

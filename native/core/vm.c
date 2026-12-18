@@ -12,8 +12,6 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-static uint8_t *g_na;   /* per physical page: no guest access (nc_vm_noaccess), made on first use */
-
 #ifndef MFD_CLOEXEC
 #define MFD_CLOEXEC 1u
 #endif
@@ -65,11 +63,15 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
     vm->page_used = calloc(ram_size / NC_PAGE, 1);
     vm->pte = calloc((1ull << 32) / NC_PAGE, sizeof(uint32_t));
     vm->rmap = calloc(ram_size / NC_PAGE, sizeof(uint32_t));
-    vm->wp = calloc(ram_size / NC_PAGE, 1);
+    /* Stable for the lifetime of this VM. Reserve tracking and access
+     * bits together, before publishing any guest views. */
+    vm->wp = calloc(ram_size / NC_PAGE, 2);
     vm->pin = calloc(ram_size / NC_PAGE, 1);
     if (!vm->page_used || !vm->pte || !vm->rmap || !vm->wp || !vm->pin) {
         return false;
     }
+
+    vm->noaccess = vm->wp + ram_size / NC_PAGE;
 
     /* Host code's own view of RAM, outside the guest's address space: never
      * write-protected (dirty tracking applies to guest accesses). */
@@ -100,6 +102,9 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
     return true;
 }
 
+static void begin_protection(NcVm *vm);
+static void end_protection(NcVm *vm);
+
 bool nc_vm_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len)
 {
     if ((va | pa | len) & (NC_PAGE - 1) || (uint64_t)pa + len > vm->ram_size ||
@@ -108,32 +113,48 @@ bool nc_vm_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len)
         return false;
     }
     void *want = vm->base + va;
+    /* Do not replace a VA between prot_views' reverse-map check and
+     * mprotect. Publish the PTE and restore any guards in the same step. */
+    begin_protection(vm);
     void *m = mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, pa);
     if (m != want) {
+        end_protection(vm);
         nc_log("hakuX-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len,
                strerror(errno));
         return false;
     }
+    uint32_t conflict = 0, conflict_off = 0;
     const bool window = va == NC_CONTIG_WINDOW || va == NC_GPU_WINDOW;
     for (uint32_t off = 0; off < len; off += NC_PAGE) {
         const uint32_t page = (pa + off) / NC_PAGE;
+        const uint32_t old = vm->pte[(va + off) / NC_PAGE];
+        if ((old & NC_PTE_VALID) && vm->rmap[old / NC_PAGE] == va + off) {
+            vm->rmap[old / NC_PAGE] = 0;
+        }
         vm->pte[(va + off) / NC_PAGE] = (pa + off) | NC_PTE_VALID;
         if (!window) {
             /* A page at a second address: two allocations sharing it corrupt each other. */
             const uint32_t prev = vm->rmap[page];
             if (prev && prev != va + off && vm->pte[prev / NC_PAGE] == ((pa + off) | NC_PTE_VALID)) {
-                static unsigned s_warned;
-                if (s_warned++ < 16) {
-                    nc_log("hakuX-native", "vm: pa %08x mapped at %08x is mapped again at %08x", pa + off, prev,
-                           va + off);
+                if (!conflict) {
+                    conflict = prev;
+                    conflict_off = off;
                 }
             }
             vm->rmap[page] = va + off;
         }
-        if (g_na && g_na[page]) {
+        if (__atomic_load_n(&vm->noaccess[page], __ATOMIC_ACQUIRE)) {
             mprotect(vm->base + va + off, NC_PAGE, PROT_NONE); /* still no access (nc_vm_noaccess) */
-        } else if (vm->wp[page] == NC_WP_CLEAN) {
+        } else if (__atomic_load_n(&vm->wp[page], __ATOMIC_ACQUIRE) == NC_WP_CLEAN) {
             mprotect(vm->base + va + off, NC_PAGE, PROT_READ); /* still tracked */
+        }
+    }
+    end_protection(vm);
+    if (conflict) {
+        static unsigned s_warned;
+        if (__atomic_fetch_add(&s_warned, 1, __ATOMIC_RELAXED) < 16) {
+            nc_log("hakuX-native", "vm: pa %08x mapped at %08x is mapped again at %08x",
+                   pa + conflict_off, conflict, va + conflict_off);
         }
     }
     return true;
@@ -158,7 +179,7 @@ static void prot_views(NcVm *vm, uint32_t page, uint32_t n, int prot)
                 va = 0;
             }
         }
-        if (run_n && va == run_va + run_n * NC_PAGE) {
+        if (run_n && va && va == run_va + run_n * NC_PAGE) {
             run_n++;
             continue;
         }
@@ -170,12 +191,35 @@ static void prot_views(NcVm *vm, uint32_t page, uint32_t n, int prot)
     }
 }
 
+/* A GPU clean can publish CLEAN, lose the CPU's first write, then
+ * finish applying read-only protection to already-dirty pages. Order
+ * each change across all aliases, including restoration after readback.
+ * The synchronous guest fault path can also enter here. Keep this
+ * section limited to host metadata, mmap and mprotect: no guest loads or
+ * stores, HLE calls, logging, allocation, or waits for GPU work. */
+static void begin_protection(NcVm *vm)
+{
+    while (__atomic_exchange_n(&vm->protection_lock, 1, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&vm->protection_lock, __ATOMIC_RELAXED)) {
+#if defined(__aarch64__)
+            __asm__ volatile("yield");
+#endif
+        }
+    }
+}
+
+static void end_protection(NcVm *vm)
+{
+    __atomic_store_n(&vm->protection_lock, 0, __ATOMIC_RELEASE);
+}
+
 void nc_vm_protect_pages(NcVm *vm, uint32_t pa, uint32_t n, bool ro)
 {
-    if (!n) {
+    if (!n || (uint64_t)(pa / NC_PAGE) + n > vm->ram_size / NC_PAGE) {
         return;
     }
     const uint32_t page = pa / NC_PAGE;
+    begin_protection(vm);
     const int prot = ro ? PROT_READ : PROT_READ | PROT_WRITE;
     /* The flag is set before the pages are protected and cleared after
      * they're writable again: a guest store that faults on another thread
@@ -186,18 +230,32 @@ void nc_vm_protect_pages(NcVm *vm, uint32_t pa, uint32_t n, bool ro)
             __atomic_store_n(&vm->wp[page + i], NC_WP_CLEAN, __ATOMIC_RELEASE);
         }
     }
-    prot_views(vm, page, n, prot);
+    /* Never open a no-access page even momentarily. A single run
+     * still covers the common case of an entirely accessible range. */
+    uint32_t first = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (__atomic_load_n(&vm->noaccess[page + i], __ATOMIC_ACQUIRE)) {
+            if (i > first) {
+                prot_views(vm, page + first, i - first, prot);
+            }
+            first = i + 1;
+        }
+    }
+    if (first < n) {
+        prot_views(vm, page + first, n - first, prot);
+    }
+    /* Keep a final check for guards published during alias changes. */
+    for (uint32_t i = 0; i < n; ++i) {
+        if (__atomic_load_n(&vm->noaccess[page + i], __ATOMIC_ACQUIRE)) {
+            prot_views(vm, page + i, 1, PROT_NONE);
+        }
+    }
     if (!ro) {
         for (uint32_t i = 0; i < n; i++) {
             __atomic_store_n(&vm->wp[page + i], 0, __ATOMIC_RELEASE);
         }
     }
-    /* pages without access stay so (nc_vm_noaccess) */
-    for (uint32_t i = 0; g_na && i < n; i++) {
-        if (__atomic_load_n(&g_na[page + i], __ATOMIC_ACQUIRE)) {
-            prot_views(vm, page + i, 1, PROT_NONE);
-        }
-    }
+    end_protection(vm);
 }
 
 void nc_vm_noaccess(NcVm *vm, uint32_t pa, uint32_t n, bool on)
@@ -206,22 +264,14 @@ void nc_vm_noaccess(NcVm *vm, uint32_t pa, uint32_t n, bool on)
     if (!n || (uint64_t)page + n > vm->ram_size / NC_PAGE) {
         return;
     }
-    if (!g_na) {
-        if (!on) {
-            return;
-        }
-        uint8_t *na = calloc(vm->ram_size / NC_PAGE, 1);
-        uint8_t *none = NULL;
-        if (!na || !__atomic_compare_exchange_n(&g_na, &none, na, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-            free(na);
-        }
-    }
+    begin_protection(vm);
     if (on) {
         /* marked first: a fault meanwhile finds its page marked */
         for (uint32_t i = 0; i < n; i++) {
-            __atomic_store_n(&g_na[page + i], 1, __ATOMIC_RELEASE);
+            __atomic_store_n(&vm->noaccess[page + i], 1, __ATOMIC_RELEASE);
         }
         prot_views(vm, page, n, PROT_NONE);
+        end_protection(vm);
         return;
     }
     /* back to what write tracking wants, in runs of the same */
@@ -235,13 +285,14 @@ void nc_vm_noaccess(NcVm *vm, uint32_t pa, uint32_t n, bool on)
         i += k;
     }
     for (uint32_t i = 0; i < n; i++) {
-        __atomic_store_n(&g_na[page + i], 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&vm->noaccess[page + i], 0, __ATOMIC_RELEASE);
     }
+    end_protection(vm);
 }
 
 bool nc_vm_noaccess_has(NcVm *vm, uint32_t pa)
 {
-    return g_na && pa < vm->ram_size && __atomic_load_n(&g_na[pa / NC_PAGE], __ATOMIC_ACQUIRE);
+    return pa < vm->ram_size && __atomic_load_n(&vm->noaccess[pa / NC_PAGE], __ATOMIC_ACQUIRE);
 }
 
 void nc_vm_protect_page(NcVm *vm, uint32_t pa, bool ro)
@@ -251,9 +302,14 @@ void nc_vm_protect_page(NcVm *vm, uint32_t pa, bool ro)
 
 bool nc_vm_unmap(NcVm *vm, uint32_t va, uint32_t len)
 {
+    if (!len || ((va | len) & (NC_PAGE - 1)) || (uint64_t)va + len > (1ull << 32)) {
+        return false;
+    }
     void *want = vm->base + va;
+    begin_protection(vm);
     if (mmap(want, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1,
              0) != want) {
+        end_protection(vm);
         return false;
     }
     for (uint32_t off = 0; off < len; off += NC_PAGE) {
@@ -263,6 +319,7 @@ bool nc_vm_unmap(NcVm *vm, uint32_t va, uint32_t len)
         }
         vm->pte[(va + off) / NC_PAGE] = 0;
     }
+    end_protection(vm);
     return true;
 }
 
@@ -284,12 +341,26 @@ static void check_unmapped(const NcVm *vm, uint32_t p, uint32_t pages, void *ra)
     }
 }
 
+/* Preserve the minimum one-page allocation for zero bytes. A rounded
+ * length or lower bound at 4 GiB must not wrap to zero. Page counts fit
+ * in 32 bits even for the full guest address space. */
+static uint32_t allocation_pages(uint32_t len)
+{
+    return len ? (len - 1) / NC_PAGE + 1 : 1;
+}
+
+static uint32_t first_page(uint32_t lo, uint32_t step)
+{
+    const uint32_t page = (uint32_t)(((uint64_t)lo + NC_PAGE - 1) / NC_PAGE);
+    return nc_align_up(page, step);
+}
+
 uint32_t nc_vm_alloc_phys_ex(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align,
                              bool top_down)
 {
-    const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
+    const uint32_t pages = allocation_pages(len);
     const uint32_t step = (align > NC_PAGE ? align : NC_PAGE) / NC_PAGE;
-    const uint32_t first = nc_align_up(lo, step * NC_PAGE) / NC_PAGE;
+    const uint32_t first = first_page(lo, step);
     const uint32_t last = (hi && hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
     if (last < pages || first > last - pages) {
         return UINT32_MAX;
@@ -379,14 +450,14 @@ void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
 static bool movable(const NcVm *vm, uint32_t p)
 {
     const uint32_t va = vm->rmap[p];
-    return va && !vm->pin[p] && !(g_na && g_na[p]) && vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
+    return va && !vm->pin[p] && !__atomic_load_n(&vm->noaccess[p], __ATOMIC_ACQUIRE) && vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
 }
 
 /* A free page a moved one can go to: one without guest access may still get
  * what the HLE owes it. */
 static bool takes_move(const NcVm *vm, uint32_t p)
 {
-    return !vm->page_used[p] && !(g_na && g_na[p]);
+    return !vm->page_used[p] && !__atomic_load_n(&vm->noaccess[p], __ATOMIC_ACQUIRE);
 }
 
 /* Movable page q's contents, and the VA mapping it, to free page `to`.
@@ -401,7 +472,8 @@ static bool takes_move(const NcVm *vm, uint32_t p)
  * left no window for its attract replay's 20 MiB. */
 static bool relocate(NcVm *vm, uint32_t q, uint32_t to)
 {
-    const bool tracked = vm->wp[q] || vm->wp[to];
+    const bool tracked = __atomic_load_n(&vm->wp[q], __ATOMIC_ACQUIRE) ||
+                         __atomic_load_n(&vm->wp[to], __ATOMIC_ACQUIRE);
     if (tracked && nc_vm_dma.fence) {
         const uint64_t a = nc_vm_dma.fence(q * NC_PAGE, NC_PAGE), b = nc_vm_dma.fence(to * NC_PAGE, NC_PAGE);
         nc_vm_dma.wait(a > b ? a : b);
@@ -413,7 +485,7 @@ static bool relocate(NcVm *vm, uint32_t q, uint32_t to)
         vm->page_used[to] = 0;
         return false;
     }
-    vm->rmap[q] = 0;
+    /* nc_vm_map retired the previous reverse mapping under the guard. */
     vm->page_used[q] = 0;
     if (tracked && nc_vm_dma.wrote) {
         nc_vm_dma.wrote(q * NC_PAGE, NC_PAGE);
@@ -425,14 +497,16 @@ static bool relocate(NcVm *vm, uint32_t q, uint32_t to)
 uint32_t nc_vm_alloc_phys_compact(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align, uint32_t *moved)
 {
     *moved = 0;
-    const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
+    const uint32_t pages = allocation_pages(len);
     const uint32_t step = (align > NC_PAGE ? align : NC_PAGE) / NC_PAGE;
-    const uint32_t first = nc_align_up(lo, step * NC_PAGE) / NC_PAGE;
+    const uint32_t first = first_page(lo, step);
     const uint32_t last = (hi && hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
     if (last < pages || first > last - pages) {
         return UINT32_MAX;
     }
-    const uint32_t free_all = free_pages(vm);
+    if (free_pages(vm) < pages) {
+        return UINT32_MAX;
+    }
     /* The window needing the fewest moves, the highest of equals. */
     uint32_t best = UINT32_MAX, best_used = UINT32_MAX;
     for (int64_t s = (int64_t)((last - pages) / step * step); s >= first; s -= step) {
@@ -445,9 +519,12 @@ uint32_t nc_vm_alloc_phys_compact(NcVm *vm, uint32_t len, uint32_t lo, uint32_t 
                 used++;
             }
         }
-        if (ok && free_all - (pages - used) >= used && used < best_used) {
+        if (ok && used < best_used) {
             best = (uint32_t)s;
             best_used = used;
+            if (!used) {
+                break; /* highest free window, no relocation can improve it */
+            }
         }
     }
     if (best == UINT32_MAX) {
@@ -488,9 +565,9 @@ uint32_t nc_vm_alloc_phys_compact(NcVm *vm, uint32_t len, uint32_t lo, uint32_t 
 uint32_t nc_vm_alloc_phys_top(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align, uint32_t *moved)
 {
     *moved = 0;
-    const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
+    const uint32_t pages = allocation_pages(len);
     const uint32_t step = (align > NC_PAGE ? align : NC_PAGE) / NC_PAGE;
-    const uint32_t first = nc_align_up(lo, step * NC_PAGE) / NC_PAGE;
+    const uint32_t first = first_page(lo, step);
     const uint32_t last = (hi && hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
     if (last < pages || first > last - pages) {
         return UINT32_MAX;
@@ -523,7 +600,7 @@ uint32_t nc_vm_alloc_phys_top(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, 
         }
         p = (u - pages) / step * step;
     }
-    if (used && free_pages(vm) - (pages - used) < used) {
+    if (used && free_pages(vm) < pages) {
         return UINT32_MAX;              /* nowhere to move them */
     }
     const uint32_t ram_pages = vm->ram_size / NC_PAGE;
@@ -566,8 +643,9 @@ bool nc_vm_claim_phys(NcVm *vm, uint32_t pa, uint32_t len)
         if (vm->page_used[p]) {
             return false;
         }
-        vm->page_used[p] = 1;
     }
+    /* Claim only after the whole range has passed the conflict check. */
+    memset(vm->page_used + pa / NC_PAGE, 1, len / NC_PAGE);
     return true;
 }
 
@@ -603,8 +681,8 @@ static uint32_t smallest_run(const NcVm *vm, uint32_t first, uint32_t last, uint
  * the kernel, kernel.c POOL_BASE). */
 uint32_t nc_vm_alloc_phys(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi)
 {
-    const uint32_t pages = nc_align_up(len ? len : 1, NC_PAGE) / NC_PAGE;
-    const uint32_t first = lo / NC_PAGE, last = (hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
+    const uint32_t pages = allocation_pages(len);
+    const uint32_t first = first_page(lo, 1), last = (hi < vm->ram_size ? hi : vm->ram_size) / NC_PAGE;
     uint32_t run;
     uint32_t p = smallest_run(vm, first, last, pages, &run);
     if (p == UINT32_MAX) {
@@ -679,23 +757,31 @@ void nc_vm_free_runs(const NcVm *vm, char *buf, size_t len)
  * image, heap and stacks have their pages. */
 bool nc_vm_alloc_at(NcVm *vm, uint32_t va, uint32_t len, uint32_t *pa_out)
 {
+    if ((va & (NC_PAGE - 1)) || len > vm->ram_size || (uint64_t)va + len > (1ull << 32)) {
+        return false;
+    }
     len = nc_align_up(len, NC_PAGE);
     const uint32_t ram_pages = vm->ram_size / NC_PAGE;
+    /* The vCPU owns the allocator for this entire request. Once a free
+     * run is consumed, resume immediately below it. Scan the reserve last. */
+    const uint32_t reserve = NC_TOP_RESERVE / NC_PAGE < ram_pages ? NC_TOP_RESERVE / NC_PAGE : 0;
+    uint32_t below = ram_pages - reserve, above = ram_pages;
     for (uint32_t done = 0; done < len;) {
         uint32_t piece = len - done, pa = UINT32_MAX;
         if (pa_out) {
             pa = nc_vm_alloc_phys(vm, piece, 0, vm->ram_size);
         } else {
             /* the highest free page below the reserve, else in it */
-            const uint32_t reserve = NC_TOP_RESERVE / NC_PAGE < ram_pages ? NC_TOP_RESERVE / NC_PAGE : 0;
             uint32_t top = UINT32_MAX;
-            for (uint32_t p = ram_pages - reserve; p-- > 0;) {
+            while (below) {
+                const uint32_t p = --below;
                 if (!vm->page_used[p]) {
                     top = p;
                     break;
                 }
             }
-            for (uint32_t p = ram_pages; top == UINT32_MAX && p-- > ram_pages - reserve;) {
+            while (top == UINT32_MAX && above > ram_pages - reserve) {
+                const uint32_t p = --above;
                 if (!vm->page_used[p]) {
                     top = p;
                 }
@@ -705,24 +791,36 @@ bool nc_vm_alloc_at(NcVm *vm, uint32_t va, uint32_t len, uint32_t *pa_out)
                 while (p > 0 && !vm->page_used[p - 1] && (q - p) * NC_PAGE < piece) {
                     p--;
                 }
+                if (top < ram_pages - reserve) {
+                    below = p;
+                } else {
+                    above = p;
+                }
                 piece = (q - p) * NC_PAGE;
                 memset(vm->page_used + p, 1, q - p);
                 pa = p * NC_PAGE;
             }
         }
-        if (pa == UINT32_MAX) {
-            nc_log("hakuX-native", "vm: out of physical memory for %u KiB at %08x (%u KiB free)", len >> 10, va,
-                   free_pages(vm) * (NC_PAGE >> 10));
-            for (uint32_t p = va; p < va + done; p += NC_PAGE) {
+        if (pa == UINT32_MAX || !nc_vm_map(vm, va + done, pa, piece)) {
+            if (pa == UINT32_MAX) {
+                nc_log("hakuX-native", "vm: out of physical memory for %u KiB at %08x (%u KiB free)", len >> 10, va,
+                       free_pages(vm) * (NC_PAGE >> 10));
+            } else {
+                nc_vm_free_phys(vm, pa, piece);
+            }
+            for (uint32_t off = 0; off < done; off += NC_PAGE) {
+                const uint32_t p = va + off;
                 const uint32_t got = nc_vm_phys(vm, p);
-                if (got != UINT32_MAX) {
-                    nc_vm_unmap(vm, p, NC_PAGE);
+                if (got == UINT32_MAX) {
+                    continue;
+                }
+                /* Never recycle backing memory while its mapping is live. */
+                if (nc_vm_unmap(vm, p, NC_PAGE)) {
                     nc_vm_free_phys(vm, got & ~(NC_PAGE - 1), NC_PAGE);
+                } else {
+                    nc_log("hakuX-native", "vm: rollback kept mapped page at %08x", p);
                 }
             }
-            return false;
-        }
-        if (!nc_vm_map(vm, va + done, pa, piece)) {
             return false;
         }
         memset(vm->ram + pa, 0, piece);

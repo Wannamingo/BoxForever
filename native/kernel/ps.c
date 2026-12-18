@@ -87,13 +87,17 @@ static void list_init(NcVm *vm, uint32_t head)
  * mapping over it (titles start a thread per movie and load). */
 bool nc_ps_stack_alloc(NcKernel *k, uint32_t size, uint32_t *base)
 {
+    if (!size || size % NC_PAGE || size > NC_GPU_WINDOW - STACK_REGION - STACK_GUARD) {
+        return false;
+    }
     if (!k->next_stack_va) {
         k->next_stack_va = STACK_REGION;
     }
     const uint32_t span = STACK_GUARD + nc_align_up(size, STACK_GUARD);
     for (unsigned i = 0; i < k->nstack_free; i++) {
         const uint32_t va = k->stack_free[i].va, have = k->stack_free[i].span;
-        if (have < span || !nc_vm_alloc_at(k->vm, va + STACK_GUARD, size, NULL)) {
+        if (have < span || va < STACK_REGION || va % STACK_GUARD || va >= k->next_stack_va ||
+            have > k->next_stack_va - va || !nc_vm_alloc_at(k->vm, va + STACK_GUARD, size, NULL)) {
             continue;
         }
         k->stack_free[i] = k->stack_free[--k->nstack_free];
@@ -105,7 +109,7 @@ bool nc_ps_stack_alloc(NcKernel *k, uint32_t size, uint32_t *base)
         return true;
     }
     const uint32_t slot = k->next_stack_va;
-    if (span > NC_GPU_WINDOW - slot) {
+    if (slot < STACK_REGION || slot > NC_GPU_WINDOW || slot % STACK_GUARD || span > NC_GPU_WINDOW - slot) {
         nc_log("hakuX-native", "ps: the stack region is full (%u KiB more asked)", size >> 10);
         return false;
     }
@@ -117,24 +121,71 @@ bool nc_ps_stack_alloc(NcKernel *k, uint32_t size, uint32_t *base)
     return true;
 }
 
-void nc_ps_stack_free(NcKernel *k, uint32_t base, uint32_t size)
+static void stack_release(NcKernel *k, uint32_t base, uint32_t size, bool legacy)
 {
+    if (base < STACK_REGION + STACK_GUARD || base % STACK_GUARD || !size || size % NC_PAGE ||
+        k->next_stack_va > NC_GPU_WINDOW || base >= k->next_stack_va || size > k->next_stack_va - base) {
+        return;
+    }
     const uint32_t slot = base - STACK_GUARD, span = STACK_GUARD + nc_align_up(size, STACK_GUARD);
-    if (base < STACK_REGION + STACK_GUARD || base % STACK_GUARD || !size || span > k->next_stack_va - slot ||
-        k->nstack_free == sizeof(k->stack_free) / sizeof(k->stack_free[0])) {
-        return;     /* not a slot of the region, or no room to keep it: its addresses stay used */
+    if (span > k->next_stack_va - slot) {
+        return;
     }
     for (unsigned i = 0; i < k->nstack_free; i++) {
         if (slot < k->stack_free[i].va + k->stack_free[i].span && k->stack_free[i].va < slot + span) {
             return; /* given back already */
         }
     }
+    /* THRD v1's extra page belongs to nc_ps_old_stacks, outside the slot.
+     * A failed run keeps both the remaining physical pages and the slot. */
+    const uint32_t extra = legacy && base + size < NC_GPU_WINDOW ? NC_PAGE : 0;
+    if (!nc_mm_decommit(k, base, size + extra) ||
+        k->nstack_free == sizeof(k->stack_free) / sizeof(k->stack_free[0])) {
+        return;
+    }
     k->stack_free[k->nstack_free].va = slot;
     k->stack_free[k->nstack_free++].span = span;
 }
 
+void nc_ps_stack_free(NcKernel *k, uint32_t base, uint32_t size)
+{
+    stack_release(k, base, size, false);
+}
+
+static uint32_t stack_layout(uint32_t stack_size, uint32_t tls_size, uint32_t *tls_out)
+{
+    /* The stack's top as the Xbox kernel lays it out (KiInitializeContextThread;
+     * nboxkrnl, after Cxbx-Reloaded): the FX save area right under StackBase,
+     * the TLS under it, the thread's frames under that. The TIB's StackBase
+     * (fs:[4]) is the save area's bottom: XAPI sizes the TLS as
+     * align16(template) + 4 and indexes it from there with a negative TLS
+     * index, so its first dword (pointing at the 16-byte aligned block after
+     * it) is at exactly fs:[4] - TlsDataSize. Without the save area a title's
+     * frames sat 0x210 bytes nearer the top than on the console: Silent
+     * Hill 2 reads 0x170 bytes over its stack pointer near the bottom of its
+     * calls, into the save area there, past the stack here (a fault the
+     * title doesn't handle: the game gone, loading a room). The kernel
+     * makes no stack under KERNEL_STACK_SIZE, the save area and TLS in it
+     * (PsCreateSystemThreadEx): Splinter Cell - Double Agent asks for less
+     * than a page and its thread's frames went past the one page it got,
+     * the save area and TLS taking 0x2A4 of it. */
+    const uint64_t tls = ((uint64_t)tls_size + 3) & ~UINT64_C(3);
+    const uint64_t total = (uint64_t)(stack_size ? stack_size : DEFAULT_STACK) + FX_SAVE_AREA + tls + 16;
+    if (total > NC_GPU_WINDOW - STACK_REGION - STACK_GUARD) {
+        return 0;
+    }
+    *tls_out = (uint32_t)tls;
+    const uint32_t size = nc_align_up((uint32_t)total, NC_PAGE);
+    return size < KERNEL_STACK_SIZE ? KERNEL_STACK_SIZE : size;
+}
+
 static NcThread *thread_create(NcKernel *k, uint32_t stack_size, uint32_t tls_size, uint32_t ext_size)
 {
+    uint32_t tls;
+    const uint32_t size = stack_layout(stack_size, tls_size, &tls);
+    if (!size || ext_size > k->vm->ram_size) {
+        return NULL;
+    }
     NcThread *t = NULL;
     for (unsigned i = 0; i < NC_MAX_THREADS && !t; i++) {
         if (k->threads[i].state == NC_T_FREE) {
@@ -151,26 +202,6 @@ static NcThread *thread_create(NcKernel *k, uint32_t stack_size, uint32_t tls_si
     uint32_t et = nc_ob_create(k, NC_OB_THREAD, ETHREAD_SIZE + ext_size);
     if (!et) {
         return NULL;
-    }
-    /* The stack's top as the Xbox kernel lays it out (KiInitializeContextThread;
-     * nboxkrnl, after Cxbx-Reloaded): the FX save area right under StackBase,
-     * the TLS under it, the thread's frames under that. The TIB's StackBase
-     * (fs:[4]) is the save area's bottom: XAPI sizes the TLS as
-     * align16(template) + 4 and indexes it from there with a negative TLS
-     * index, so its first dword (pointing at the 16-byte aligned block after
-     * it) is at exactly fs:[4] - TlsDataSize. Without the save area a title's
-     * frames sat 0x210 bytes nearer the top than on the console: Silent
-     * Hill 2 reads 0x170 bytes over its stack pointer near the bottom of its
-     * calls, into the save area there, past the stack here (a fault the
-     * title doesn't handle: the game gone, loading a room). The kernel
-     * makes no stack under KERNEL_STACK_SIZE, the save area and TLS in it
-     * (PsCreateSystemThreadEx): Splinter Cell - Double Agent asks for less
-     * than a page and its thread's frames went past the one page it got,
-     * the save area and TLS taking 0x2A4 of it. */
-    const uint32_t tls = nc_align_up(tls_size, 4);
-    uint32_t size = nc_align_up((stack_size ? stack_size : DEFAULT_STACK) + FX_SAVE_AREA + tls + 16, NC_PAGE);
-    if (size < KERNEL_STACK_SIZE) {
-        size = KERNEL_STACK_SIZE;
     }
     uint32_t base;
     if (!nc_ps_stack_alloc(k, size, &base)) {
@@ -490,15 +521,7 @@ void nc_ps_schedule(NcKernel *k, NcFrame *f)
         /* Off its stack for good: the pages go back (titles start threads per
          * movie and load), the slot can hold a new thread. Its ETHREAD stays,
          * signaled, for whoever still holds a handle. */
-        const uint32_t end = cur->stack_base + (cur->tib_base ? 0 : NC_PAGE);  /* nc_ps_old_stacks's page */
-        for (uint32_t p = cur->stack_limit; p < end; p += NC_PAGE) {
-            const uint32_t pa = nc_vm_phys(k->vm, p);
-            if (pa != UINT32_MAX) {
-                nc_vm_unmap(k->vm, p, NC_PAGE); /* unmapped before it can be handed out again */
-                nc_vm_free_phys(k->vm, pa & ~(NC_PAGE - 1), NC_PAGE);
-            }
-        }
-        nc_ps_stack_free(k, cur->stack_limit, cur->stack_base - cur->stack_limit);
+        stack_release(k, cur->stack_limit, cur->stack_base - cur->stack_limit, !cur->tib_base);
         cur->state = NC_T_FREE;
     }
     nc_frame_load(f, &next->ctx);

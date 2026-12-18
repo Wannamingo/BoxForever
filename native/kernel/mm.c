@@ -185,6 +185,9 @@ void nc_mm_note_image(uint32_t base, uint32_t size)
 
 static uint32_t find_free(uint32_t size, bool top_down)
 {
+    if (!size || size > USER_HI - USER_LO) {
+        return 0;
+    }
     size = nc_align_up(size, VA_GRAIN);
     if (top_down) {
         for (uint32_t va = (USER_HI - size) & ~(VA_GRAIN - 1); va >= USER_LO; va -= VA_GRAIN) {
@@ -202,8 +205,9 @@ static uint32_t find_free(uint32_t size, bool top_down)
     return 0;
 }
 
-static bool commit(NcKernel *k, uint32_t va, uint32_t size, bool zero)
+static bool commit(NcKernel *k, uint32_t va, uint32_t size, bool zero, bool *retained)
 {
+    *retained = false;
     /* A title may probe its heap size by trying successively smaller
      * commits (BloodRayne 2 starts above all available RAM). A failed probe
      * must leave both existing mappings and the free pages unchanged. */
@@ -268,8 +272,15 @@ static bool commit(NcKernel *k, uint32_t va, uint32_t size, bool zero)
 failed:
     while (nadded) {
         const CommitRun r = added[--nadded];
-        nc_vm_unmap(k->vm, r.va, r.size);
-        nc_vm_free_phys(k->vm, r.pa, r.size);
+        if (nc_vm_unmap(k->vm, r.va, r.size)) {
+            nc_vm_free_phys(k->vm, r.pa, r.size);
+        } else {
+            /* The mapping is still live. Keep its reservation and physical
+             * ownership, even if this was the first commit in that region. */
+            *retained = true;
+            k->vm_commits += r.size / NC_PAGE;
+            nc_log("hakuX-native-mm", "commit rollback retained %08x+%x", r.va, r.size);
+        }
     }
     free(added);
     return false;
@@ -278,26 +289,37 @@ failed:
 /* One unmap (a syscall) per run of committed pages, then their physical
  * pages: Riddick decommits ~20k pages in a second or two while it loads, and
  * a syscall a page made 80-180 ms frames. */
-static void decommit(NcKernel *k, uint32_t va, uint32_t size)
+bool nc_mm_decommit(NcKernel *k, uint32_t va, uint32_t size)
 {
+    const uint64_t end = (uint64_t)va + size;
+    if (((va | size) & (NC_PAGE - 1)) || end > (1ull << 32)) {
+        return false;
+    }
     uint32_t pas[256];
-    for (uint32_t p = va; p < va + size;) {
+    for (uint64_t pos = va; pos < end;) {
+        const uint32_t p = (uint32_t)pos;
         unsigned n = 0;
-        while (n < sizeof(pas) / sizeof(pas[0]) && p + n * NC_PAGE < va + size &&
+        while (n < sizeof(pas) / sizeof(pas[0]) && pos + n * NC_PAGE < end &&
                (pas[n] = nc_vm_phys(k->vm, p + n * NC_PAGE)) != UINT32_MAX) {
             n++;
         }
         if (!n) {
-            p += NC_PAGE;
+            pos += NC_PAGE;
             continue;
         }
-        nc_vm_unmap(k->vm, p, n * NC_PAGE);
+        if (!nc_vm_unmap(k->vm, p, n * NC_PAGE)) {
+            /* A retry skips already decommitted runs. Never recycle pages
+             * that can still be reached by this or another guest thread. */
+            nc_log("hakuX-native-mm", "decommit retained %08x+%x", p, n * NC_PAGE);
+            return false;
+        }
         for (unsigned i = 0; i < n; i++) {
             nc_vm_free_phys(k->vm, pas[i] & ~(NC_PAGE - 1), NC_PAGE);
         }
         k->vm_decommits += n;
-        p += n * NC_PAGE;
+        pos += n * NC_PAGE;
     }
+    return true;
 }
 
 /* NtAllocateVirtualMemory(BaseAddress, ZeroBits, RegionSize, AllocationType, Protect) */
@@ -309,6 +331,15 @@ static uint64_t NtAllocateVirtualMemory(NcKernel *k, NcFrame *f, const uint32_t 
     bool reserved = false;
     if (!size || !(type & (MEM_COMMIT | MEM_RESERVE))) {
         return NC_STATUS_INVALID_PARAMETER;
+    }
+
+    /* Validate before adding or rounding in the 32-bit guest domain.
+     * USER_HI is page aligned, so a valid end rounds at most to it. */
+    if (!base && size > USER_HI - USER_LO) {
+        return NC_STATUS_NO_MEMORY;
+    }
+    if (base && (uint64_t)base + size > USER_HI) {
+        return (type & MEM_RESERVE) ? 0xC0000018u : 0xC000002Du;
     }
 
     /* A commit at no address reserves the range too (VirtualAlloc(NULL, n, MEM_COMMIT)). */
@@ -342,10 +373,11 @@ static uint64_t NtAllocateVirtualMemory(NcKernel *k, NcFrame *f, const uint32_t 
             return 0xC000002Du; /* STATUS_CONFLICTING_ADDRESSES-ish: not reserved */
         }
     }
-    if ((type & MEM_COMMIT) && !commit(k, base, size, !(type & MEM_NOZERO))) {
+    bool retained;
+    if ((type & MEM_COMMIT) && !commit(k, base, size, !(type & MEM_NOZERO), &retained)) {
         nc_log("hakuX-native-mm", "commit %08x+%x: out of physical memory", base, size);
         log_holders(k, "out of memory");
-        if (reserved) {
+        if (reserved && !retained) {
             g_nregions--;
         }
         return NC_STATUS_NO_MEMORY;
@@ -372,24 +404,35 @@ static uint64_t NtFreeVirtualMemory(NcKernel *k, NcFrame *f, const uint32_t *a)
     if (!r || r->image) {
         return 0xC00000A0u; /* STATUS_MEMORY_NOT_ALLOCATED */
     }
+    if (!(a[2] & (MEM_RELEASE | MEM_DECOMMIT))) {
+        return NC_STATUS_INVALID_PARAMETER;
+    }
+    /* A release or decommit cannot cross into a neighboring reservation.
+     * Check the byte interval before either addition or page rounding. */
+    const uint32_t r_end = r->base + r->size;
+    if ((uint64_t)base + size > r_end) {
+        return 0xC000001Au; /* STATUS_UNABLE_TO_FREE_VM */
+    }
+    const uint32_t end = size ? nc_align_up(base + size, NC_PAGE) : r_end;
+    base &= ~(NC_PAGE - 1);
     if (a[2] & MEM_RELEASE) {
         /* Size 0 frees the whole reservation, from its base only; a size frees
          * those pages of one reservation, trimming or splitting it (Blood Wake
          * keeps the first page of a 1.9 MiB one and releases the rest). */
-        const uint32_t r_end = r->base + r->size;
-        const uint32_t end = size ? nc_align_up(base + size, NC_PAGE) : r_end;
-        base &= ~(NC_PAGE - 1);
         if (!size && base != r->base) {
             return 0xC000009Fu; /* STATUS_FREE_VM_NOT_AT_BASE */
         }
-        if (end > r_end) {
-            return 0xC000001Au; /* STATUS_UNABLE_TO_FREE_VM */
-        }
-        if (base > r->base && end < r_end && !add_region(end, r_end - end, r->protect, false)) {
+        const bool split = base > r->base && end < r_end;
+        if (split && g_nregions == MAX_REGIONS) {
             return NC_STATUS_NO_MEMORY;
         }
         size = end - base;
-        decommit(k, base, size);
+        if (!nc_mm_decommit(k, base, size)) {
+            return 0xC000001Au;
+        }
+        if (split) {
+            add_region(end, r_end - end, r->protect, false);
+        }
         if (base > r->base) {
             r->size = base - r->base;
         } else if (end < r_end) {
@@ -398,13 +441,11 @@ static uint64_t NtFreeVirtualMemory(NcKernel *k, NcFrame *f, const uint32_t *a)
         } else {
             *r = g_regions[--g_nregions];
         }
-    } else if (a[2] & MEM_DECOMMIT) {
-        uint32_t end = size ? nc_align_up(base + size, NC_PAGE) : r->base + r->size;
-        base &= ~(NC_PAGE - 1);
-        size = end - base;
-        decommit(k, base, size);
     } else {
-        return NC_STATUS_INVALID_PARAMETER;
+        size = end - base;
+        if (!nc_mm_decommit(k, base, size)) {
+            return 0xC000001Au;
+        }
     }
     nc_vm_wr32(k->vm, a[0], base);
     nc_vm_wr32(k->vm, a[1], size);
@@ -418,14 +459,15 @@ static uint64_t NtFreeVirtualMemory(NcKernel *k, NcFrame *f, const uint32_t *a)
 static uint64_t NtProtectVirtualMemory(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     uint32_t base = nc_vm_rd32(k->vm, a[0]);
-    const uint32_t end = nc_align_up(base + nc_vm_rd32(k->vm, a[1]), NC_PAGE);
+    const uint32_t bytes = nc_vm_rd32(k->vm, a[1]);
+    const uint64_t end = ((uint64_t)base + bytes + NC_PAGE - 1) & ~(uint64_t)(NC_PAGE - 1);
     base &= ~(NC_PAGE - 1);
-    const uint32_t size = end - base;
-    if (!size) {
+    if (!bytes || end > (1ull << 32) || end - base > UINT32_MAX) {
         return NC_STATUS_INVALID_PARAMETER;
     }
-    for (uint32_t p = base; p < end; p += NC_PAGE) {
-        if (nc_vm_phys(k->vm, p) == UINT32_MAX) {
+    const uint32_t size = (uint32_t)(end - base);
+    for (uint64_t p = base; p < end; p += NC_PAGE) {
+        if (nc_vm_phys(k->vm, (uint32_t)p) == UINT32_MAX) {
             return 0xC000002Du; /* STATUS_NOT_COMMITTED */
         }
     }
@@ -993,11 +1035,26 @@ static uint64_t MmClaimGpuInstanceMemory(NcKernel *k, NcFrame *f, const uint32_t
         nc_vm_wr32(k->vm, a[1], pad);
     }
     if (!g_gpu_instance_end) {
-        g_gpu_instance_end = k->vm->ram_size - pad;
+        const uint32_t end = k->vm->ram_size - pad;
+        /* MAXULONG asks for the end address. It must not turn a later
+         * allocation into a cache hit with no instance pages owned. */
+        if (a[0] == UINT32_MAX) {
+            return NC_CONTIG_WINDOW | end;
+        }
+        /* The endpoint is page aligned. Reject before rounding or
+         * subtracting so neither an oversized claim nor its pad wraps. */
+        if (a[0] > end) {
+            nc_log("hakuX-native-mm", "GPU instance request %08x exceeds end %08x", a[0], end);
+            return 0;
+        }
         const uint32_t size = nc_align_up(a[0], NC_PAGE);
         /* Expanded RAM's padding was already reserved at VM init. */
         const uint32_t padding_to_claim = k->vm->ram_size > NC_RAM_RETAIL ? 0 : pad;
-        nc_vm_claim_phys(k->vm, g_gpu_instance_end - size, size + padding_to_claim);
+        if (!nc_vm_claim_phys(k->vm, end - size, size + padding_to_claim)) {
+            nc_log("hakuX-native-mm", "GPU instance conflict at %08x size %08x", end - size, size);
+            return 0;
+        }
+        g_gpu_instance_end = end;
     }
     return NC_CONTIG_WINDOW | g_gpu_instance_end;
 }
@@ -1022,7 +1079,6 @@ static uint64_t MmCreateKernelStack(NcKernel *k, NcFrame *f, const uint32_t *a)
 /* MmDeleteKernelStack(StackBase, StackLimit) */
 static uint64_t MmDeleteKernelStack(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
-    decommit(k, a[1], a[0] - a[1]);
     if (a[0] > a[1]) {
         nc_ps_stack_free(k, a[1], a[0] - a[1]);
     }

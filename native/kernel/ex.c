@@ -488,27 +488,48 @@ static const char *section_name(NcKernel *k, uint32_t s)
     return name && nc_vm_phys(k->vm, name) != UINT32_MAX ? (const char *)nc_vm_host(k->vm, name) : "?";
 }
 
+static bool section_release(NcKernel *k, uint32_t s, uint32_t va, uint32_t vsize);
+
+static bool section_range(const NcKernel *k, uint32_t va, uint32_t vsize)
+{
+    const uint64_t end = (uint64_t)va + vsize;
+    const uint64_t image = ((uint64_t)k->xbe_size + NC_PAGE - 1) & ~(uint64_t)(NC_PAGE - 1);
+    /* Match the initial loader's rounded image extent, including the
+     * final partial page. Bound the page run as nc_xbe_back does. */
+    return !vsize || (va >= k->xbe_base && end <= (1ull << 32) &&
+                      end <= (uint64_t)k->xbe_base + image &&
+                      end - (va & ~(NC_PAGE - 1)) <= k->vm->ram_size);
+}
+
 static uint64_t XeLoadSection(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     const uint32_t s = a[0];
     uint32_t refs = nc_vm_rd32(k->vm, s + 0x18);
-    nc_vm_wr32(k->vm, s + 0x18, refs + 1);
     const uint32_t va = nc_vm_rd32(k->vm, s + 0x04), vsize = nc_vm_rd32(k->vm, s + 0x08);
+    if (refs == UINT32_MAX || !section_range(k, va, vsize)) {
+        return NC_STATUS_INVALID_PARAMETER;
+    }
     nc_log("hakuX-native", "ex: load section %.8s %08x+%x (refs %u)", section_name(k, s), va, vsize, refs + 1);
-    if (refs) {
+    if (refs || !vsize) {
+        nc_vm_wr32(k->vm, s + 0x18, refs + 1);
         return NC_STATUS_SUCCESS;
     }
     const uint32_t raw = nc_vm_rd32(k->vm, s + 0x0C), rsize = nc_vm_rd32(k->vm, s + 0x10);
     if (!nc_xbe_back(k->vm, va, vsize)) {
-        nc_vm_wr32(k->vm, s + 0x18, 0);
         return NC_STATUS_NO_MEMORY;
     }
     uint8_t *dst = nc_vm_host(k->vm, va);
     memset(dst, 0, vsize);
     const uint32_t n = rsize < vsize ? rsize : vsize;
-    if (k->xbe_fd >= 0 ? !nc_xbe_host_read(k->xbe_fd, raw, dst, n) : !nc_disc_read(k->disc, k->xbe_file, raw, dst, n)) {
+    if (n && !(k->xbe_fd >= 0 ? nc_xbe_host_read(k->xbe_fd, raw, dst, n)
+                               : nc_disc_read(k->disc, k->xbe_file, raw, dst, n))) {
+        /* Zeroing or a short read may have changed executable bytes even
+         * on a shared page. A retry must issue real I/O again. */
+        section_release(k, s, va, vsize);
+        nc_cpu_invalidate(k->cpu, va, vsize);
         return 0xC000009Cu; /* STATUS_DEVICE_DATA_ERROR */
     }
+    nc_vm_wr32(k->vm, s + 0x18, 1);
     nc_kernel_section_fixups(k, va, vsize, section_name(k, s));
     nc_cpu_invalidate(k->cpu, va, vsize);
     return NC_STATUS_SUCCESS;
@@ -516,9 +537,11 @@ static uint64_t XeLoadSection(NcKernel *k, NcFrame *f, const uint32_t *a)
 
 /* An unloaded section's pages go back, except those it shares with the
  * headers or with a section still loaded. */
-static void section_release(NcKernel *k, uint32_t s, uint32_t va, uint32_t vsize)
+static bool section_release(NcKernel *k, uint32_t s, uint32_t va, uint32_t vsize)
 {
-    const uint32_t base = k->xbe_base, hdr_end = base + nc_vm_rd32(k->vm, base + 0x108);
+    const uint32_t base = k->xbe_base;
+    const uint64_t hdr_end = (uint64_t)base + nc_vm_rd32(k->vm, base + 0x108);
+    uint32_t run = 0, bytes = 0;
     const uint32_t nsec = nc_vm_rd32(k->vm, base + 0x11C), secs = nc_vm_rd32(k->vm, base + 0x120);
     for (uint64_t p = va & ~(NC_PAGE - 1); p < (uint64_t)va + vsize; p += NC_PAGE) {
         bool shared = p < hdr_end;
@@ -528,29 +551,41 @@ static void section_release(NcKernel *k, uint32_t s, uint32_t va, uint32_t vsize
                 continue;
             }
             const uint32_t ova = nc_vm_rd32(k->vm, o + 0x04), osize = nc_vm_rd32(k->vm, o + 0x08);
-            shared = ova < p + NC_PAGE && (uint64_t)ova + osize > p;
+            shared = osize && ova < p + NC_PAGE && (uint64_t)ova + osize > p;
         }
-        const uint32_t pa = nc_vm_phys(k->vm, (uint32_t)p);
-        if (!shared && pa != UINT32_MAX) {
-            nc_vm_unmap(k->vm, (uint32_t)p, NC_PAGE);
-            nc_vm_free_phys(k->vm, pa, NC_PAGE);
+        if (!shared) {
+            if (!bytes) {
+                run = (uint32_t)p;
+            }
+            bytes += NC_PAGE;
+        } else if (bytes) {
+            if (!nc_mm_decommit(k, run, bytes)) {
+                return false;
+            }
+            bytes = 0;
         }
     }
+    return !bytes || nc_mm_decommit(k, run, bytes);
 }
 
 static uint64_t XeUnloadSection(NcKernel *k, NcFrame *f, const uint32_t *a)
 {
     const uint32_t s = a[0];
     uint32_t refs = nc_vm_rd32(k->vm, s + 0x18);
-    if (!refs) {
+    const uint32_t va = nc_vm_rd32(k->vm, s + 0x04), vsize = nc_vm_rd32(k->vm, s + 0x08);
+    if (!refs || !section_range(k, va, vsize)) {
         return NC_STATUS_INVALID_PARAMETER;
     }
     nc_vm_wr32(k->vm, s + 0x18, refs - 1);
     nc_log("hakuX-native", "ex: unload section %.8s (refs %u)", section_name(k, s), refs - 1);
-    if (refs == 1) {
-        const uint32_t va = nc_vm_rd32(k->vm, s + 0x04), vsize = nc_vm_rd32(k->vm, s + 0x08);
-        section_release(k, s, va, vsize);
+    if (refs == 1 && vsize) {
+        /* A partial unmap cannot be represented as a loaded section.
+         * Leave refs at zero so the next load backs the holes again. */
+        const bool released = section_release(k, s, va, vsize);
         nc_cpu_invalidate(k->cpu, va, vsize);
+        if (!released) {
+            return 0xC000001Au; /* STATUS_UNABLE_TO_FREE_VM */
+        }
     }
     return NC_STATUS_SUCCESS;
 }

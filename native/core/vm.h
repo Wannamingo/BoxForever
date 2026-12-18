@@ -33,8 +33,10 @@ typedef struct NcVm {
     uint8_t *phys;         /* host view of physical RAM outside the guest space (never protected) */
     uint32_t *rmap;        /* per physical page: the user VA mapping it (besides the window), or 0 */
     uint8_t *wp;           /* per physical page: dirty tracking's (NC_WP_*); 0 not tracked */
+    uint8_t *noaccess;     /* second half of wp allocation, one atomic byte per physical page */
     uint8_t *pin;          /* per physical page: NC_PIN_KNOWN | lock count (nc_vm_pin) */
     bool prefer_low_commits; /* use the low RAM range first when committing virtual pages */
+    uint32_t protection_lock; /* serializes guest-view changes and their tracking bits */
 } NcVm;
 
 /* NcVm.wp: write-protected in every guest view, unwritten since. */

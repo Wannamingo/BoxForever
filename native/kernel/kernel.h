@@ -364,8 +364,10 @@ void nc_ps_yield(NcKernel *k);
 void nc_ps_debug_resume(NcKernel *k, unsigned id);
 void nc_ps_terminate_current(NcKernel *k, uint32_t status);
 
+/* Only recycle physical pages after their whole run was unmapped. */
+bool nc_mm_decommit(NcKernel *k, uint32_t va, uint32_t size);
 bool nc_ps_stack_alloc(NcKernel *k, uint32_t size, uint32_t *base);
-/* The stack at base (size bytes, its pages gone) gives its slot back. */
+/* Release the pages first, then return the slot for reuse. */
 void nc_ps_stack_free(NcKernel *k, uint32_t base, uint32_t size);
 /* A kernel-owned thread, suspended, with no start context yet. */
 NcThread *nc_ps_kernel_thread(NcKernel *k, uint32_t stack_size, int priority);

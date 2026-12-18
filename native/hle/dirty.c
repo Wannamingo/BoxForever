@@ -51,13 +51,20 @@ static uint64_t ram_end(uint32_t pa, uint32_t len)
  * them at a time; true if there were any. */
 static bool protect_runs(uint32_t pa, uint32_t len, bool ro)
 {
+    /* Check the byte interval before rounding down. An empty interval
+     * in the middle of a page must not change its protection. */
+    if (!len || pa >= g_vm->ram_size) {
+        return false;
+    }
     bool any = false;
     const uint64_t end = ram_end(pa, len);
     uint32_t run_pa = 0, run_n = 0;
     for (uint64_t a = pa & ~(uint64_t)(NC_PAGE - 1); a < end; a += NC_PAGE) {
         if (__atomic_load_n(&g_vm->wp[a / NC_PAGE], __ATOMIC_ACQUIRE) == ro) {
-            nc_vm_protect_pages(g_vm, run_pa, run_n, ro);
-            run_n = 0;
+            if (run_n) {
+                nc_vm_protect_pages(g_vm, run_pa, run_n, ro);
+                run_n = 0;
+            }
             continue;
         }
         any = true;
@@ -66,7 +73,9 @@ static bool protect_runs(uint32_t pa, uint32_t len, bool ro)
         }
         run_n++;
     }
-    nc_vm_protect_pages(g_vm, run_pa, run_n, ro);
+    if (run_n) {
+        nc_vm_protect_pages(g_vm, run_pa, run_n, ro);
+    }
     return any;
 }
 
@@ -119,11 +128,14 @@ static void dev_watch(uint32_t start, uint32_t length, void *ra0, void *ra1)
 
 void hle_host_mem_set_dirty(uint32_t pa, uint32_t len)
 {
+    if (!g_vm || !len || pa >= g_vm->ram_size) {
+        return;
+    }
+    /* Notify the same byte range as the page tracker. A wider range
+     * extending outside RAM is ignored by the write sequence tracker. */
+    len = (uint32_t)(ram_end(pa, len) - pa);
     if (dev_watch_on()) {
         dev_watch(pa, len, __builtin_return_address(0), __builtin_return_address(1));
-    }
-    if (!g_vm) {
-        return;
     }
     hle_mem_host_wrote(pa, len);        /* its cache lines, before the GPU reads them */
     protect_runs(pa, len, false);
@@ -131,9 +143,10 @@ void hle_host_mem_set_dirty(uint32_t pa, uint32_t len)
 
 void hle_host_mem_noaccess(uint32_t pa, uint32_t len, bool on)
 {
-    if (g_vm && len) {
-        const uint32_t lo = pa & ~(NC_PAGE - 1), hi = (pa + len + NC_PAGE - 1) & ~(NC_PAGE - 1);
-        nc_vm_noaccess(g_vm, lo, (hi - lo) / NC_PAGE, on);
+    if (g_vm && len && pa < g_vm->ram_size) {
+        const uint32_t lo = pa & ~(NC_PAGE - 1);
+        const uint64_t bytes = ram_end(pa, len) - lo;
+        nc_vm_noaccess(g_vm, lo, (uint32_t)((bytes + NC_PAGE - 1) / NC_PAGE), on);
     }
 }
 
@@ -222,31 +235,36 @@ void nc_hle_watch_rearm(void)
 
 void hle_va_store(uint32_t va, uint32_t len)
 {
-    if (!g_vm) {
+    if (!g_vm || !len) {
         return;
     }
-    {
-        const uint32_t spa = nc_vm_phys(g_vm, va);
-        if (spa != UINT32_MAX && watch_on() && spa < g_whi && spa + len > g_wlo) {
-            nc_hle_watch_store(va, spa, 0, len);
-        }
-    }
-    for (uint32_t a = va & ~(NC_PAGE - 1); a < va + len; a += NC_PAGE) {
-        const uint32_t pa = nc_vm_phys(g_vm, a);
-        if (pa == UINT32_MAX || pa >= g_vm->ram_size) {
+    /* The backing pages need not be consecutive. Preserve the byte offset
+     * for the draw barrier and report only the bytes in this mapping.
+     * A 32-bit page cursor would wrap at the end of guest VA space. */
+    const uint64_t end = (uint64_t)va + len;
+    for (uint64_t cursor = va; cursor < end && cursor < (1ull << 32);) {
+        const uint32_t addr = (uint32_t)cursor;
+        const uint32_t room = NC_PAGE - (addr & (NC_PAGE - 1));
+        const uint32_t span = end - cursor < room ? (uint32_t)(end - cursor) : room;
+        cursor += span;
+        uint32_t pa = nc_vm_phys(g_vm, addr);
+        if (pa >= g_vm->ram_size) {
             continue;
         }
+        if (watch_on() && pa < g_whi && pa + span > g_wlo) {
+            nc_hle_watch_store(addr, pa, 0, span);
+        }
         if (nc_vm_noaccess_has(g_vm, pa)) {
-            /* a page without access (barrier.c: a frame buffer whose image is
-             * newer, a report page): what a guest access's fault does, as a
-             * host write into it fails instead (EFAULT). Halo 2 streams
-             * bitmaps from its map cache into an old frame buffer's memory;
-             * the reads failed and its scope reticle sampled the frame
-             * buffer's leftover bytes. */
+            /* Resolve a stale image before a host write into guest RAM.
+             * The callback can change the mapping. */
             hle_mem_stale_access(pa);
+            pa = nc_vm_phys(g_vm, addr);
+            if (pa >= g_vm->ram_size) {
+                continue;
+            }
         }
         if (__atomic_load_n(&g_vm->wp[pa / NC_PAGE], __ATOMIC_ACQUIRE) == NC_WP_CLEAN) {
-            first_write(pa, len);
+            first_write(pa, span);
         }
     }
 }
