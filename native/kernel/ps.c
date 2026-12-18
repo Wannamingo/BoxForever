@@ -275,7 +275,7 @@ NcThread *nc_kernel_boot_thread(NcKernel *k, NcCpu *cpu, uint32_t entry, uint32_
     nc_vm_wr32(k->vm, t->ethread + ET_START_ADDRESS, entry);
     uint32_t esp = t->frame_top - 16 - 4;
     nc_vm_wr32(k->vm, esp, k->thread_return_va);
-    nc_context_init(cpu, &t->ctx, entry, esp);
+    nc_context_init_xbe(cpu, &t->ctx, entry, esp);
     t->state = NC_T_RUNNING;
     k->current = t;
     pcr_enter(k, t);

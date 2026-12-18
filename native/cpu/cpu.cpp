@@ -256,6 +256,15 @@ extern "C" void nc_context_init(NcCpu* cpu, NcCpuContext* c, uint32_t eip, uint3
   D.gregs[FEXCore::X86State::REG_RSP] = esp;
 }
 
+// The Xbox kernel enters an XBE with 53-bit precision. A hardware
+// reset or FINIT instead selects 64 bits. Keep the two paths separate,
+// including for restores, interrupt contexts and subsequent threads.
+extern "C" void nc_context_init_xbe(NcCpu* cpu, NcCpuContext* c, uint32_t eip, uint32_t esp) {
+  nc_context_init(cpu, c, eip, esp);
+  constexpr uint16_t XbeControl = 0x027f;
+  Saved(c).FCW = XbeControl;
+}
+
 extern "C" void nc_context_set_gpr(NcCpuContext* c, int reg, uint32_t v) {
   Saved(c).gregs[reg] = v;
 }

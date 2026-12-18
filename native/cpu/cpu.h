@@ -119,6 +119,7 @@ NcCpu *nc_cpu_create(const NcCpuConfig *cfg, uint32_t fs_base);
 /* A new guest thread's initial state: the JIT's reset state (EFLAGS 0x202,
  * default x87 control word and MXCSR) at eip with esp. */
 void nc_context_init(NcCpu *cpu, NcCpuContext *c, uint32_t eip, uint32_t esp);
+void nc_context_init_xbe(NcCpu *cpu, NcCpuContext *c, uint32_t eip, uint32_t esp);
 void nc_context_set_gpr(NcCpuContext *c, int reg, uint32_t v);
 uint32_t nc_context_gpr(const NcCpuContext *c, int reg);
 uint32_t nc_context_eip(const NcCpuContext *c);
