@@ -32,6 +32,7 @@
 #include "hw/xbox/hle/prop.h"
 #endif
 #include <ucontext.h>
+#include <unistd.h>
 
 static_assert(NC_SYSOP_CPUID == static_cast<int>(FEXCore::Core::SystemOpKind::Cpuid));
 static_assert(NC_SYSOP_OTHER == static_cast<int>(FEXCore::Core::SystemOpKind::Other));
@@ -183,6 +184,7 @@ struct NcCpu {
   Syscalls Sys;
   Signals Sig;
   FEXCore::Core::InternalThreadState* Thread {};
+  size_t CallRetGuard {}; // Host mapping, never part of a guest snapshot.
   uint64_t CounterHz = HostCounterHz();
   uint64_t TscRatioQ32 = (static_cast<uint64_t>(733'333'333) << 32) / CounterHz;
   uint64_t ClockAnchorNs = 0;
@@ -360,12 +362,25 @@ extern "C" NcCpu* nc_cpu_create(const NcCpuConfig* cfg, uint32_t fs_base) {
 
   // Call-ret stack with a guard page on each side, as FEX's front ends do.
   constexpr size_t CRS = FEXCore::Core::InternalThreadState::CALLRET_STACK_SIZE;
-  void* Map = mmap(nullptr, CRS + 2 * NC_PAGE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (Map == MAP_FAILED || mprotect(static_cast<uint8_t*>(Map) + NC_PAGE, CRS, PROT_READ | PROT_WRITE) != 0) {
-    nc_log("hakuX-native", "cpu: no call-ret stack (%s)", strerror(errno));
+  // NC_PAGE is the Xbox page size. mprotect requires a host-page boundary.
+  const long Page = sysconf(_SC_PAGESIZE);
+  if (Page <= 0 || CRS % static_cast<size_t>(Page) != 0) {
+    nc_log("hakuX-native", "cpu: invalid call-ret host page %ld", Page);
     return nullptr;
   }
-  cpu->Thread->CallRetStackBase = static_cast<uint8_t*>(Map) + NC_PAGE;
+  const size_t Guard = static_cast<size_t>(Page);
+  const size_t Length = CRS + 2 * Guard;
+  void* Map = mmap(nullptr, Length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (Map == MAP_FAILED || mprotect(static_cast<uint8_t*>(Map) + Guard, CRS, PROT_READ | PROT_WRITE) != 0) {
+    const int Error = errno;
+    if (Map != MAP_FAILED) {
+      munmap(Map, Length);
+    }
+    nc_log("hakuX-native", "cpu: no call-ret stack (%s)", strerror(Error));
+    return nullptr;
+  }
+  cpu->CallRetGuard = Guard;
+  cpu->Thread->CallRetStackBase = static_cast<uint8_t*>(Map) + Guard;
   S.callret_sp = reinterpret_cast<uint64_t>(cpu->Thread->CallRetStackBase) + CRS / 4;
 
   // Flat 32-bit segments everywhere; selector 0x28 is FS at the KPCR. LDT mirrors the GDT.
@@ -635,7 +650,12 @@ extern "C" bool nc_cpu_callret_fault(NcCpu* cpu, uintptr_t fault_addr, void* uco
   }
   constexpr size_t CRS = FEXCore::Core::InternalThreadState::CALLRET_STACK_SIZE;
   const uintptr_t Base = reinterpret_cast<uintptr_t>(cpu->Thread->CallRetStackBase);
-  if (fault_addr < Base - NC_PAGE || fault_addr >= Base + CRS + NC_PAGE) {
+  // Only recover on the two PROT_NONE pages. An unrelated fault inside
+  // the writable stack must continue through the normal fault handler.
+  const size_t Guard = cpu->CallRetGuard;
+  const bool Lower = fault_addr < Base && Base - fault_addr <= Guard;
+  const bool Upper = fault_addr >= Base + CRS && fault_addr - (Base + CRS) < Guard;
+  if (!Lower && !Upper) {
     return false;
   }
   // REG_CALLRET_SP (x25) back to the default location, leaving room both ways.
