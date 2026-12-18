@@ -33,6 +33,9 @@ class GameSettingsProvider : ContentProvider() {
         val value = extras?.getString(ASPECT)?.takeIf { it in AppPrefs.ASPECTS } ?: return null
         Bundle().apply { putBoolean(SAVED, overrides.saveAspect(value)) }
       }
+      ENABLE_XBOX_WIDESCREEN -> Bundle().apply {
+        putBoolean(SAVED, overrides.enableXboxWidescreen())
+      }
       SET_TOUCH_PROFILE -> {
         val profile = TouchControlProfile.selection(arg, extras?.getString(PROFILE)) ?: return null
         Bundle().apply { putBoolean(SAVED, overrides.saveTouchProfile(profile)) }
@@ -70,6 +73,7 @@ class GameSettingsProvider : ContentProvider() {
     private const val SET_RACING_STEERING = "setRacingSteering"
     private const val GET_ASPECT = "getAspect"
     private const val SET_ASPECT = "setAspect"
+    private const val ENABLE_XBOX_WIDESCREEN = "enableXboxWidescreen"
     private const val ASPECT = "aspect"
     private const val PROFILE = "profile"
     private const val RACING_GYRO = "racingGyro"
@@ -104,6 +108,11 @@ class GameSettingsProvider : ContentProvider() {
       val endpoint = Uri.parse("content://${context.packageName}.game-settings")
       val values = Bundle().apply { putString(ASPECT, aspect) }
       context.contentResolver.call(endpoint, SET_ASPECT, game, values)?.getBoolean(SAVED) == true
+    }.getOrDefault(false)
+
+    internal fun enableXboxWidescreen(context: Context, game: String): Boolean = runCatching {
+      val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+      context.contentResolver.call(endpoint, ENABLE_XBOX_WIDESCREEN, game, null)?.getBoolean(SAVED) == true
     }.getOrDefault(false)
 
     internal fun savePicture(context: Context, game: String, contrast: Int, gamma: Int): Boolean {

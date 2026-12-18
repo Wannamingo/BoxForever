@@ -158,10 +158,11 @@
   <string name="settings_prebuild_shaders_desc">Compila antes de iniciar el juego los shaders que ya usó para tenerlos listos cuando se necesiten.</string>
   <string name="shader_build_progress">Compilando shaders: %1$d / %2$d</string>
   <string name="settings_applies_next_start">Se aplica la próxima vez que inicies el juego.</string>
-  <string name="settings_aspect">Relación de aspecto</string>
+  <string name="settings_aspect">Proporción de salida</string>
   <string name="settings_aspect_auto">Automática (la del juego; 16:9 si la consola está en modo panorámico)</string>
   <string name="settings_aspect_4_3">4:3</string>
-  <string name="settings_aspect_16_9">16:9 (juegos de pantalla ancha)</string>
+  <string name="settings_aspect_16_9">16:9 (forzar salida)</string>
+  <string name="settings_enable_xbox_widescreen">Activar modo panorámico de Xbox</string>
   <string name="settings_aspect_fill">Llenar la pantalla manteniendo las proporciones</string>
   <string name="settings_aspect_stretch">Estirar para llenar la pantalla</string>
   <string name="settings_fxaa">FXAA antialias</string>

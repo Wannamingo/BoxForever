@@ -3,6 +3,7 @@ package com.rfandango.haku_x.data
 import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
+import com.rfandango.haku_x.NativeCoreActivity
 import java.util.Locale
 
 /** The settings a game can override; the rest are the app's for every game. */
@@ -93,6 +94,11 @@ class GameOverrides(context: Context, val game: String) {
 
   internal fun saveAspect(value: String): Boolean =
     sp.edit().putString(key(GameSetting.ASPECT), value).commit()
+
+  internal fun enableXboxWidescreen(): Boolean = sp.edit()
+    .putString(key(GameSetting.SCREEN_FORMAT), AppPrefs.FORMAT_WIDESCREEN)
+    .putString(key(GameSetting.ASPECT), NativeCoreActivity.ASPECT_AUTO)
+    .commit()
 
   internal fun saveCompatibility(setting: GameSetting, value: String?): Boolean {
     require(setting == GameSetting.RAM_MB || setting == GameSetting.READ_TIMING)

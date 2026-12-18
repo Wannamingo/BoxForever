@@ -158,10 +158,11 @@
   <string name="settings_prebuild_shaders_desc">Заранее собрать шейдеры, которые игра использовала раньше.</string>
   <string name="shader_build_progress">Подготовка шейдеров: %1$d / %2$d</string>
   <string name="settings_applies_next_start">Применяется при следующем запуске игры.</string>
-  <string name="settings_aspect">Соотношение сторон</string>
+  <string name="settings_aspect">Пропорции вывода</string>
   <string name="settings_aspect_auto">Авто (как в игре; 16:9 при широкоформатном режиме Xbox)</string>
   <string name="settings_aspect_4_3">4:3</string>
-  <string name="settings_aspect_16_9">16:9 (широкоформатные игры)</string>
+  <string name="settings_aspect_16_9">16:9 (принудительно)</string>
+  <string name="settings_enable_xbox_widescreen">Включить широкий экран Xbox</string>
   <string name="settings_aspect_fill">Заполнить экран с сохранением пропорций</string>
   <string name="settings_aspect_stretch">Растянуть на весь экран</string>
   <string name="settings_fxaa">Сглаживание FXAA</string>

@@ -245,6 +245,7 @@ fun <T> ChoiceDialog(
   current: T,
   onPick: (T) -> Unit,
   onDismiss: () -> Unit,
+  confirmButton: @Composable () -> Unit = {},
 ) {
   val shown = rememberFocusOnShow()
   val focusedIndex = options.indexOfFirst { it.first == current }.coerceAtLeast(0)
@@ -269,7 +270,7 @@ fun <T> ChoiceDialog(
         }
       }
     },
-    confirmButton = {},
+    confirmButton = confirmButton,
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
   )
 }

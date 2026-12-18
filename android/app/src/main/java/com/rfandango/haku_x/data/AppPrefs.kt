@@ -159,6 +159,11 @@ class AppPrefs(context: Context) {
     get() = sp.getString(KEY_SCREEN_FORMAT, FORMAT_NORMAL) ?: FORMAT_NORMAL
     set(value) = sp.edit { putString(KEY_SCREEN_FORMAT, value) }
 
+  internal fun enableXboxWidescreen() = sp.edit {
+    putString(KEY_SCREEN_FORMAT, FORMAT_WIDESCREEN)
+    putString(NativeCoreActivity.PREF_ASPECT, NativeCoreActivity.ASPECT_AUTO)
+  }
+
   var video480p: Boolean
     get() = sp.getBoolean(KEY_480P, true)
     set(value) = sp.edit { putBoolean(KEY_480P, value) }

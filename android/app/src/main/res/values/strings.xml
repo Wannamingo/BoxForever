@@ -232,12 +232,13 @@
   <string name="settings_prebuild_shaders_desc">Build the shaders a game used before, before it starts, so they are ready when it needs them.</string>
   <string name="shader_build_progress">Building shaders %1$d / %2$d</string>
   <string name="settings_applies_next_start">Takes effect at the next game start.</string>
-  <string name="settings_aspect">Aspect ratio</string>
+  <string name="settings_aspect">Output aspect ratio</string>
   <string name="settings_aspect_auto">Auto (the game\'s own; 16:9 when the console is widescreen)</string>
   <string name="settings_aspect_4_3">4:3</string>
   <string name="settings_aspect_3_2" translatable="false">3:2</string>
   <string name="settings_aspect_16_10" translatable="false">16:10</string>
-  <string name="settings_aspect_16_9">16:9 (widescreen games)</string>
+  <string name="settings_aspect_16_9">16:9 (force output)</string>
+  <string name="settings_enable_xbox_widescreen">Enable Xbox widescreen</string>
   <string name="settings_aspect_20_9" translatable="false">20:9</string>
   <string name="settings_aspect_21_9" translatable="false">21:9</string>
   <string name="settings_aspect_fill">Fill screen while keeping proportions</string>

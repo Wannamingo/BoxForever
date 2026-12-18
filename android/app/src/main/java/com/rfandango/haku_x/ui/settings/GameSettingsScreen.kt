@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.rfandango.haku_x.GpuDriverHelper
+import com.rfandango.haku_x.NativeCoreActivity
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.GameOverrides
@@ -556,6 +557,19 @@ fun GameSettingsScreen(
         current = item.ownValue(values[item.setting]),
         onPick = save,
         onDismiss = { editing = null },
+        confirmButton = {
+          if (item.setting == GameSetting.ASPECT) {
+            TextButton(onClick = {
+              if (overrides.enableXboxWidescreen()) {
+                values[GameSetting.ASPECT] = NativeCoreActivity.ASPECT_AUTO
+                values[GameSetting.SCREEN_FORMAT] = AppPrefs.FORMAT_WIDESCREEN
+                editing = null
+              } else {
+                android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
+              }
+            }) { Text(stringResource(R.string.settings_enable_xbox_widescreen)) }
+          }
+        },
       )
     }
   }

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -781,6 +782,14 @@ fun SettingsScreen(
       current = aspect,
       onPick = { aspect = it; prefs.aspectRatio = it; aspectDialog = false },
       onDismiss = { aspectDialog = false },
+      confirmButton = {
+        TextButton(onClick = {
+          prefs.enableXboxWidescreen()
+          aspect = prefs.aspectRatio
+          format = prefs.screenFormat
+          aspectDialog = false
+        }) { Text(stringResource(R.string.settings_enable_xbox_widescreen)) }
+      },
     )
   }
   if (upscaleDialog) {

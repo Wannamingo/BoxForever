@@ -1810,15 +1810,24 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun showPauseAspect() {
     val game = gameKey()
     val selected = GameSettingsProvider.aspect(this, game)
-    showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.settings_aspect)
+    fun finishSelection(dialog: android.content.DialogInterface, saved: Boolean) {
+      if (saved) {
+        Toast.makeText(this, R.string.settings_applies_next_start, Toast.LENGTH_SHORT).show()
+        dialog.dismiss()
+        showMenu()
+      } else {
+        Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
+      }
+    }
+    val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.settings_aspect)
       .setSingleChoiceItems(AppPrefs.ASPECTS.map { getString(com.rfandango.haku_x.ui.settings.aspectLabel(it)) }.toTypedArray(),
-        AppPrefs.ASPECTS.indexOf(selected)) { dialog, index ->
-        if (GameSettingsProvider.saveAspect(this, game, AppPrefs.ASPECTS[index])) {
-          Toast.makeText(this, R.string.settings_applies_next_start, Toast.LENGTH_SHORT).show()
-          dialog.dismiss()
-          showMenu()
-        } else Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
-      }.setNegativeButton(android.R.string.cancel, null))
+        AppPrefs.ASPECTS.indexOf(selected)) { choiceDialog, index ->
+        finishSelection(choiceDialog, GameSettingsProvider.saveAspect(this, game, AppPrefs.ASPECTS[index]))
+      }.setNeutralButton(R.string.settings_enable_xbox_widescreen, null)
+      .setNegativeButton(android.R.string.cancel, null))
+    dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+      finishSelection(dialog, GameSettingsProvider.enableXboxWidescreen(this, game))
+    }
   }
 
   private fun showPauseVolume() {
