@@ -1,9 +1,16 @@
 /* BoxForever: reuse the renderer's device, queue and in-flight command buffers. */
 #include "framegen.h"
+#include "framegen_guard_shader.h"
+
+extern "C" {
+#include <glib.h>
+#include "hw/xbox/hle/shader/glsl_compile.h"
+}
 
 #include <android/log.h>
 #include <memory>
 #include <new>
+#include <vector>
 #include <zerofg/zerofg.h>
 
 namespace {
@@ -33,6 +40,16 @@ struct HleFrameGen {
     bool history_layout_set = false;
     bool generated_layout_set = false;
     uint64_t history_sequence = 0;
+    VkDescriptorSetLayout guard_descriptors{};
+    VkPipelineLayout guard_layout{};
+    VkPipeline guard_pipeline{};
+    VkSampler guard_sampler{};
+    VkBuffer guard_flags{};
+    VkDeviceMemory guard_memory{};
+    VkDescriptorPool guard_pool{};
+    const uint32_t *guard_results = nullptr;
+    std::vector<VkDescriptorSet> guard_sets;
+    std::vector<uint8_t> guard_pending;
 
     HleFrameGen(const VolkDeviceTable *table, VkDevice logical, uint32_t width, uint32_t height)
         : vk(table), device(logical), size{width, height, 1} {}
@@ -40,6 +57,14 @@ struct HleFrameGen {
     ~HleFrameGen()
     {
         engine.reset();
+        if (guard_results) vk->vkUnmapMemory(device, guard_memory);
+        if (guard_pool) vk->vkDestroyDescriptorPool(device, guard_pool, nullptr);
+        if (guard_flags) vk->vkDestroyBuffer(device, guard_flags, nullptr);
+        if (guard_memory) vk->vkFreeMemory(device, guard_memory, nullptr);
+        if (guard_sampler) vk->vkDestroySampler(device, guard_sampler, nullptr);
+        if (guard_pipeline) vk->vkDestroyPipeline(device, guard_pipeline, nullptr);
+        if (guard_layout) vk->vkDestroyPipelineLayout(device, guard_layout, nullptr);
+        if (guard_descriptors) vk->vkDestroyDescriptorSetLayout(device, guard_descriptors, nullptr);
         destroy(history);
         destroy(generated);
     }
@@ -64,22 +89,19 @@ struct HleFrameGen {
         if (vk->vkCreateImage(device, &image, nullptr, &picture.image) != VK_SUCCESS) return false;
         VkMemoryRequirements requirements{};
         vk->vkGetImageMemoryRequirements(device, picture.image, &requirements);
-        for (uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
-            if (!(requirements.memoryTypeBits & (1u << i)) ||
-                !(memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) continue;
-            const VkMemoryAllocateInfo allocation{
-                .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-                .allocationSize = requirements.size, .memoryTypeIndex = i,
-            };
-            if (vk->vkAllocateMemory(device, &allocation, nullptr, &picture.memory) != VK_SUCCESS ||
-                vk->vkBindImageMemory(device, picture.image, picture.memory, 0) != VK_SUCCESS) return false;
-            const VkImageViewCreateInfo view{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = picture.image,
-                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format, .subresourceRange = ColorRange,
-            };
-            return vk->vkCreateImageView(device, &view, nullptr, &picture.view) == VK_SUCCESS;
-        }
-        return false;
+        const int type = memoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (type < 0) return false;
+        const VkMemoryAllocateInfo allocation{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = requirements.size, .memoryTypeIndex = static_cast<uint32_t>(type),
+        };
+        if (vk->vkAllocateMemory(device, &allocation, nullptr, &picture.memory) != VK_SUCCESS ||
+            vk->vkBindImageMemory(device, picture.image, picture.memory, 0) != VK_SUCCESS) return false;
+        const VkImageViewCreateInfo view{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = picture.image,
+            .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format, .subresourceRange = ColorRange,
+        };
+        return vk->vkCreateImageView(device, &view, nullptr, &picture.view) == VK_SUCCESS;
     }
 
     void barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout old_layout, VkImageLayout new_layout,
@@ -94,6 +116,170 @@ struct HleFrameGen {
             .image = image, .subresourceRange = ColorRange,
         };
         vk->vkCmdPipelineBarrier(cmd, src, dst, 0, 0, nullptr, 0, nullptr, 1, &change);
+    }
+
+
+    int memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const
+    {
+        for (uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+            if ((bits & (1u << i)) && (memory.memoryTypes[i].propertyFlags & flags) == flags)
+                return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    bool initGuard(unsigned contexts)
+    {
+        const VkDescriptorSetLayoutBinding bindings[] = {
+            {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+        };
+        const VkDescriptorSetLayoutCreateInfo descriptors{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = 4, .pBindings = bindings,
+        };
+        if (vk->vkCreateDescriptorSetLayout(device, &descriptors, nullptr, &guard_descriptors) != VK_SUCCESS)
+            return false;
+        const VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT, 0, 2 * sizeof(uint32_t)};
+        const VkPipelineLayoutCreateInfo layout{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            .setLayoutCount = 1, .pSetLayouts = &guard_descriptors,
+            .pushConstantRangeCount = 1, .pPushConstantRanges = &constants,
+        };
+        if (vk->vkCreatePipelineLayout(device, &layout, nullptr, &guard_layout) != VK_SUCCESS)
+            return false;
+
+        size_t words = 0;
+        std::unique_ptr<uint32_t, decltype(&g_free)> code(
+            hle_glsl_compile(HLE_SHADER_COMPUTE, HleFrameGenGuardSource, &words), g_free);
+        if (!code) return false;
+        const VkShaderModuleCreateInfo shader_info{
+            .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = words * sizeof(uint32_t), .pCode = code.get(),
+        };
+        VkShaderModule shader = VK_NULL_HANDLE;
+        if (vk->vkCreateShaderModule(device, &shader_info, nullptr, &shader) != VK_SUCCESS)
+            return false;
+        const VkComputePipelineCreateInfo pipeline{
+            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                      .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = shader, .pName = "main"},
+            .layout = guard_layout,
+        };
+        const VkResult built = vk->vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &guard_pipeline);
+        vk->vkDestroyShaderModule(device, shader, nullptr);
+        if (built != VK_SUCCESS) return false;
+
+        const VkSamplerCreateInfo sampler{
+            .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+            .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST,
+            .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+            .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        };
+        if (vk->vkCreateSampler(device, &sampler, nullptr, &guard_sampler) != VK_SUCCESS)
+            return false;
+
+        const VkBufferCreateInfo buffer{
+            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = contexts * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        };
+        if (vk->vkCreateBuffer(device, &buffer, nullptr, &guard_flags) != VK_SUCCESS)
+            return false;
+        VkMemoryRequirements requirements{};
+        vk->vkGetBufferMemoryRequirements(device, guard_flags, &requirements);
+        const int type = memoryType(requirements.memoryTypeBits,
+                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (type < 0) return false;
+        const VkMemoryAllocateInfo allocation{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = requirements.size, .memoryTypeIndex = static_cast<uint32_t>(type),
+        };
+        void *mapped = nullptr;
+        if (vk->vkAllocateMemory(device, &allocation, nullptr, &guard_memory) != VK_SUCCESS ||
+            vk->vkBindBufferMemory(device, guard_flags, guard_memory, 0) != VK_SUCCESS ||
+            vk->vkMapMemory(device, guard_memory, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS)
+            return false;
+        guard_results = static_cast<const uint32_t *>(mapped);
+
+        const VkDescriptorPoolSize sizes[] = {
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * contexts},
+            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, contexts},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, contexts},
+        };
+        const VkDescriptorPoolCreateInfo pool{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+            .maxSets = contexts, .poolSizeCount = 3, .pPoolSizes = sizes,
+        };
+        if (vk->vkCreateDescriptorPool(device, &pool, nullptr, &guard_pool) != VK_SUCCESS)
+            return false;
+        std::vector<VkDescriptorSetLayout> layouts(contexts, guard_descriptors);
+        guard_sets.resize(contexts);
+        guard_pending.resize(contexts);
+        const VkDescriptorSetAllocateInfo sets{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = guard_pool, .descriptorSetCount = contexts, .pSetLayouts = layouts.data(),
+        };
+        return vk->vkAllocateDescriptorSets(device, &sets, guard_sets.data()) == VK_SUCCESS;
+    }
+
+    bool takeGuardResult(unsigned slot)
+    {
+        // The presenter waited for this frame slot's previous submission.
+        const bool fallback = guard_pending[slot] && guard_results[slot] != 0;
+        guard_pending[slot] = false;
+        return fallback;
+    }
+
+    void guard(VkCommandBuffer cmd, unsigned slot, VkImageView current)
+    {
+        constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        constexpr auto write = VK_IMAGE_LAYOUT_GENERAL;
+        const VkDescriptorSet set = guard_sets[slot];
+        const VkDescriptorImageInfo pictures[] = {
+            {guard_sampler, history.view, read}, {guard_sampler, current, read},
+            {VK_NULL_HANDLE, generated.view, write},
+        };
+        const VkDescriptorBufferInfo flags{guard_flags, 0, VK_WHOLE_SIZE};
+        const VkWriteDescriptorSet writes[] = {
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 0,
+             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &pictures[0]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 1,
+             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &pictures[1]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 2,
+             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &pictures[2]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 3,
+             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &flags},
+        };
+        vk->vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
+        barrier(cmd, generated.image, read, write,
+                compute, VK_ACCESS_SHADER_WRITE_BIT, compute, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        vk->vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, guard_pipeline);
+        vk->vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, guard_layout, 0, 1, &set, 0, nullptr);
+
+        uint32_t work[] = {slot, 1};
+        vk->vkCmdPushConstants(cmd, guard_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(work), work);
+        vk->vkCmdDispatch(cmd, 1, 1, 1);
+        const VkBufferMemoryBarrier classified{
+            .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_HOST_READ_BIT,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .buffer = guard_flags, .offset = slot * sizeof(uint32_t), .size = sizeof(uint32_t),
+        };
+        vk->vkCmdPipelineBarrier(cmd, compute, compute | VK_PIPELINE_STAGE_HOST_BIT,
+                                 0, 0, nullptr, 1, &classified, 0, nullptr);
+        work[1] = 0;
+        vk->vkCmdPushConstants(cmd, guard_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(work), work);
+        vk->vkCmdDispatch(cmd, (size.width + 7) / 8, (size.height + 7) / 8, 1);
+        barrier(cmd, generated.image, write, read,
+                compute, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        guard_pending[slot] = true;
     }
 
     zerofg::Image describe(VkImage image, VkImageView view, VkFormat format, VkImageUsageFlags usage) const
@@ -179,7 +365,11 @@ HleFrameGen *hle_fg_create(const VolkDeviceTable *vk, VkInstance instance, VkPhy
         __android_log_print(ANDROID_LOG_WARN, Tag, "Could not allocate output/history at %ux%u", width, height);
         return nullptr;
     }
-    __android_log_print(ANDROID_LOG_INFO, Tag, "Ready: %ux%u, Fast, half=%d", width, height,
+    if (!fg->initGuard(contexts)) {
+        __android_log_print(ANDROID_LOG_WARN, Tag, "Motion protection unavailable, using guest frames");
+        return nullptr;
+    }
+    __android_log_print(ANDROID_LOG_INFO, Tag, "Ready: %ux%u, Fast with motion protection, half=%d", width, height,
                         fg->engine->HalfPrecision());
     return fg.release();
 }
@@ -190,8 +380,10 @@ void hle_fg_destroy(HleFrameGen *fg)
 }
 
 VkImageView hle_fg_record(HleFrameGen *fg, VkCommandBuffer cmd, unsigned slot,
-                         VkImage current, VkImageView current_view, bool interpolate)
+                         VkImage current, VkImageView current_view, bool interpolate,
+                         bool *previous_scene_fallback)
 {
+    *previous_scene_fallback = fg->takeGuardResult(slot);
     VkImageView result = VK_NULL_HANDLE;
     if (interpolate && fg->history_layout_set) {
         if (!fg->generated_layout_set) {
@@ -206,8 +398,12 @@ VkImageView hle_fg_record(HleFrameGen *fg, VkCommandBuffer cmd, unsigned slot,
         next.sequence = previous.sequence + 1;
         const auto output = fg->describe(fg->generated.image, fg->generated.view, GeneratedFormat, GeneratedUsage);
         const auto status = fg->engine->Interpolate(cmd, slot, previous, next, 0.5f, output);
-        if (status == zerofg::Status::kSuccess) result = output.view;
-        else __android_log_print(ANDROID_LOG_WARN, Tag, "Interpolation failed: ZeroFG status %d", static_cast<int>(status));
+        if (status == zerofg::Status::kSuccess) {
+            fg->guard(cmd, slot, current_view);
+            result = output.view;
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, Tag, "Interpolation failed: ZeroFG status %d", static_cast<int>(status));
+        }
     }
     // A non-interpolated copy starts a fresh sequence after a gap, pause or format change.
     fg->history_sequence += result ? 1 : 2;

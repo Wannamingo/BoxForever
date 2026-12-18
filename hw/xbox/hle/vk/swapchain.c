@@ -130,7 +130,7 @@ static struct {
     HleFrameGen *engine;
     uint32_t width, height, display_gen, title_epoch;
     uint64_t source_ns, key, serial, report_ns;
-    unsigned stable, real, generated;
+    unsigned stable, real, generated, scene_fallbacks;
     bool enabled, have_history, show_real, synthetic;
 } g_fg;
 
@@ -150,7 +150,7 @@ bool hle_present_framegen_enable(bool enable)
         reset_framegen_history();
         g_fg.enabled = enable;
         g_fg.report_ns = 0;
-        g_fg.real = g_fg.generated = 0;
+        g_fg.real = g_fg.generated = g_fg.scene_fallbacks = 0;
         hle_log("BoxForever-ZeroFG", "Presenter %s", enable ? "enabled" : "bypassed");
     }
     return enable && g_fg.engine && g_fg.stable >= 3;
@@ -1146,11 +1146,11 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
             else if (g_ps.have && (g_ps.f.gen != g_presented_gen || g_ps.f.swap_id != g_presented_swap)) ++g_fg.real;
             const uint64_t sample = (uint64_t)start - g_fg.report_ns;
             if (sample >= 1000000000ull) {
-                hle_log("BoxForever-ZeroFG", "queued: real=%.1f generated=%.1f total=%.1f fps",
+                hle_log("BoxForever-ZeroFG", "queued: real=%.1f midpoints=%.1f total=%.1f fps, scene-fallbacks=%u",
                         g_fg.real * 1e9 / sample, g_fg.generated * 1e9 / sample,
-                        (g_fg.real + g_fg.generated) * 1e9 / sample);
+                        (g_fg.real + g_fg.generated) * 1e9 / sample, g_fg.scene_fallbacks);
                 g_fg.report_ns = (uint64_t)start;
-                g_fg.real = g_fg.generated = 0;
+                g_fg.real = g_fg.generated = g_fg.scene_fallbacks = 0;
             }
         }
 #endif
@@ -1612,7 +1612,10 @@ static VkImageView framegen_source(VkCommandBuffer cmd, uint64_t key, bool eligi
     }
     if (!g_fg.engine) return VK_NULL_HANDLE;
 
-    VkImageView midpoint = hle_fg_record(g_fg.engine, cmd, g_ps.cur, f->img, f->view, g_fg.have_history);
+    bool previous_scene_fallback;
+    VkImageView midpoint = hle_fg_record(g_fg.engine, cmd, g_ps.cur, f->img, f->view,
+                                         g_fg.have_history, &previous_scene_fallback);
+    g_fg.scene_fallbacks += previous_scene_fallback;
     g_fg.have_history = true;
     g_fg.synthetic = g_fg.show_real = midpoint != VK_NULL_HANDLE;
     return midpoint;

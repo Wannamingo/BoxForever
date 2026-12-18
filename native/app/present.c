@@ -20,6 +20,7 @@
 #include "native/core/movie.h"
 #ifdef HAKUX_FRAME_GENERATION_QA
 #include "native/core/irq.h"
+#include "native/dev/usb.h"
 #include "native/kernel/kernel.h"
 #endif
 
@@ -69,6 +70,20 @@ static bool g_shown;
 static uint64_t g_present_interval, g_next_present, g_panel_slot, g_panel_period;
 #ifdef HAKUX_FRAME_GENERATION_QA
 static bool g_framegen_requested;
+
+static bool framegen_turning(bool enabled, uint64_t now)
+{
+    static uint64_t hold_until;
+    static bool was_turning;
+    if (!enabled) hold_until = 0;
+    else if (nc_pad_large_right_stick()) hold_until = now + 80000000ull;
+    const bool turning = now < hold_until;
+    if (turning != was_turning) {
+        nc_log("BoxForever-ZeroFG", "Turn guard: %s", turning ? "guest frames" : "released");
+        was_turning = turning;
+    }
+    return turning;
+}
 
 void nc_present_request_framegen(bool enabled)
 {
@@ -419,7 +434,8 @@ bool nc_present_frame(struct ANativeWindow *win)
 #ifdef HAKUX_FRAME_GENERATION_QA
     framegen = request_fg && ((panel >= 7900000 && panel <= 8800000) ||
                               (panel >= 15900000 && panel <= 17400000));
-    framegen = hle_present_framegen_enable(framegen);
+    const bool turning = framegen_turning(framegen, now);
+    framegen = hle_present_framegen_enable(framegen && !turning);
     if (framegen) output_interval = 1000000000ull / 60;
 #endif
     const unsigned divisor = win ? nc_present_panel_divisor(output_interval, panel) : 0;

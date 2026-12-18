@@ -101,6 +101,9 @@ typedef struct NcPadState {
 #define NC_PAD_LTHUMB     0x0040
 #define NC_PAD_RTHUMB     0x0080
 void nc_pad_set(unsigned player, const NcPadState *s);
+#ifdef HAKUX_FRAME_GENERATION_QA
+bool nc_pad_large_right_stick(void);
+#endif
 /* The last rumble strengths the title sent. */
 void nc_pad_rumble(unsigned player, uint16_t *left, uint16_t *right);
 

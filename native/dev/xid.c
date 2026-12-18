@@ -349,6 +349,22 @@ void nc_pad_set(unsigned player, const NcPadState *s)
     }
 }
 
+#ifdef HAKUX_FRAME_GENERATION_QA
+bool nc_pad_large_right_stick(void)
+{
+    // Use the merged touch/gamepad state actually sent to the guest.
+    const int64_t threshold = 16000;
+    bool turning = false;
+    pthread_mutex_lock(&g_lock);
+    for (unsigned i = 0; i < XID_PLAYERS && !turning; ++i) {
+        const int64_t x = g_pad[i].rx, y = g_pad[i].ry;
+        turning = x * x + y * y >= threshold * threshold;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return turning;
+}
+#endif
+
 void nc_pad_rumble(unsigned player, uint16_t *left, uint16_t *right)
 {
     if (player < XID_PLAYERS) {

@@ -19,7 +19,8 @@ HleFrameGen *hle_fg_create(const struct VolkDeviceTable *vk, VkInstance instance
 void hle_fg_destroy(HleFrameGen *fg);
 
 VkImageView hle_fg_record(HleFrameGen *fg, VkCommandBuffer cmd, unsigned slot,
-                          VkImage current, VkImageView current_view, bool interpolate);
+                          VkImage current, VkImageView current_view, bool interpolate,
+                          bool *previous_scene_fallback);
 
 #ifdef __cplusplus
 }
