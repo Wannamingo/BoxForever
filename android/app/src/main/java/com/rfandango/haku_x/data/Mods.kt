@@ -2,6 +2,7 @@ package com.rfandango.haku_x.data
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
@@ -21,6 +22,8 @@ data class ModInfo(
   val author: String,
   val patches: List<Pair<String, String>>,
   val refresh: Int = 0,
+  /** The regions its "region:" line lists (ModRegions); 0: no such line, it fits every disc. */
+  val regions: Int = 0,
 )
 
 /** A cheat (mods/README.md): its name, note, once, and its code lines as written. */
@@ -34,11 +37,13 @@ class GameMods(val mods: List<ModInfo>, val cheats: List<CheatInfo>) {
 /**
  * The repository's mods/ folder, packed as the APK's assets/mods: a folder
  * per game key (GameOverrides.gameKey: title ID and certificate version,
- * 54430006.6), a cheats.txt and a folder per mod in it.
+ * 54430006.6, or a title ID alone), a cheats.txt and a folder per mod in it.
  */
 object ModCatalog {
   private const val ROOT = "mods"
   private const val TAG = "hakuX-mods"
+  /** A game key of a disc release: its title ID and its certificate version (54430006.6). */
+  private val RELEASE_KEY = Regex("[0-9A-F]{8}\\.\\d+")
   /** Game key (upper case) -> its folder's name as the repository has it. */
   @Volatile private var folders: Map<String, String>? = null
 
@@ -48,22 +53,42 @@ object ModCatalog {
     map
   }
 
-  private fun folder(context: Context, gameKey: String) = folders(context)[gameKey.uppercase(Locale.ROOT)]
+  /**
+   * The packed folders of a game key, the title's first and then the release's: 54430006 holds the
+   * title's mods that each say the regions they fit (their "region:" line), 54430006.6 what fits
+   * that release only.
+   */
+  private fun gameFolders(context: Context, gameKey: String): List<String> {
+    val key = gameKey.uppercase(Locale.ROOT)
+    val all = folders(context)
+    val title = if (RELEASE_KEY.matches(key)) all[key.substringBefore('.')] else null
+    return listOfNotNull(title, all[key])
+  }
 
-  /** Whether the disc with this game key has mods or cheats. */
-  fun has(context: Context, gameKey: String) = !load(context, gameKey).isEmpty
+  /** The packed folder that has this mod (the release's before the title's). */
+  private fun folderOf(context: Context, gameKey: String, mod: String): String? =
+    gameFolders(context, gameKey).lastOrNull { context.assets.list("$ROOT/$it").orEmpty().contains(mod) }
+
+  /** Whether the disc with this game key has mods or cheats (the disc's regions aside: not known here). */
+  fun has(context: Context, gameKey: String) = !load(context, gameKey, ModRegions.ANY).isEmpty
 
   fun userRoot(context: Context) = File(context.filesDir, "user_mods")
 
-  /** The disc's mods (by folder name) and cheats (in file order). */
-  fun load(context: Context, gameKey: String): GameMods {
-    val dir = folder(context, gameKey)
+  /**
+   * The disc's mods (the packed ones by folder name, then the user's) and cheats (in file order). A
+   * mod that lists regions is the disc's only if the disc is made for one of them: discRegions are
+   * the disc's (XboxDisc.regions, 0 when not known: only the mods that list none).
+   */
+  fun load(context: Context, gameKey: String, discRegions: Int): GameMods {
     val am = context.assets
-    val base = "$ROOT/$dir"
-    val mods = (if (dir == null) emptyList() else am.list(base).orEmpty().sorted().mapNotNull { id ->
-      text(am, "$base/$id/mod.txt")?.let { parseMod(id, it) }
-    }) + UserModPack.mods(userRoot(context), gameKey)
-    val builtInCheats = if (dir == null) emptyList() else text(am, "$base/cheats.txt")?.let { parseCheats(it) }.orEmpty()
+    val dirs = gameFolders(context, gameKey)
+    val builtIn = dirs.flatMap { dir ->
+      am.list("$ROOT/$dir").orEmpty().sorted().mapNotNull { id ->
+        text(am, "$ROOT/$dir/$id/mod.txt")?.let { parseMod(id, it) }
+      }
+    }.associateBy { it.id }.values.sortedBy { it.id }
+    val mods = (builtIn + UserModPack.mods(userRoot(context), gameKey)).filter { ModRegions.fits(it.regions, discRegions) }
+    val builtInCheats = dirs.flatMap { dir -> text(am, "$ROOT/$dir/cheats.txt")?.let { parseCheats(it) }.orEmpty() }
     val cheats = (builtInCheats + UserModPack.cheats(userRoot(context), gameKey)).associateBy { it.name }.values.toList()
     return GameMods(mods, cheats)
   }
@@ -104,6 +129,7 @@ object ModCatalog {
       author = fields["author"].orEmpty(),
       patches = patches,
       refresh = fields["refresh"]?.toIntOrNull() ?: 0,
+      regions = fields["region"]?.let { ModRegions.parse(it) } ?: 0,
     )
   }
 
@@ -141,7 +167,7 @@ object ModCatalog {
   /** A package's disc paths, without extracting APK assets for the UI. */
   fun paths(context: Context, gameKey: String, mod: String): List<String> {
     if (mod.startsWith(UserModPack.PREFIX)) return UserModPack.files(userRoot(context), gameKey, mod).map { it.first }
-    val dir = folder(context, gameKey) ?: return emptyList()
+    val dir = folderOf(context, gameKey, mod) ?: return emptyList()
     return assetPaths(context.assets, "$ROOT/$dir/$mod/files")
   }
 
@@ -161,7 +187,7 @@ object ModCatalog {
    */
   fun extract(context: Context, gameKey: String, mod: String): List<Pair<String, File>> {
     if (mod.startsWith(UserModPack.PREFIX)) return UserModPack.files(userRoot(context), gameKey, mod)
-    val dir = folder(context, gameKey) ?: return emptyList()
+    val dir = folderOf(context, gameKey, mod) ?: return emptyList()
     val am = context.assets
     val src = "$ROOT/$dir/$mod/files"
     val dst = File(context.filesDir, "mods/${gameKey.uppercase(Locale.ROOT)}/$mod")
@@ -270,23 +296,74 @@ class ModChoices(context: Context, private val game: String) {
 object ModRun {
   private const val TAG = "hakuX-mods"
 
-  /** The manifest written (null: the game has none), and the run's cheats. */
-  fun write(context: Context, gameKey: String): Pair<File, List<CheatInfo>>? {
-    val game = ModCatalog.load(context, gameKey)
+  /**
+   * The address patches of the "offset" and "search" lines of a mod, by (XBE, line): each becomes
+   * "0xADDRESS: bytes" lines that the core takes, from default.xbe as the disc has it. A line that
+   * doesn't fit the disc (a position the file doesn't have, bytes that are not there: another build
+   * of the game) is an empty list. Other lines aren't in the map.
+   */
+  private fun resolveXbePatches(context: Context, disc: Uri?, mods: List<ModInfo>): Map<Pair<String, String>, List<String>> {
+    val out = HashMap<Pair<String, String>, List<String>>()
+    val todo = LinkedHashMap<Pair<String, String>, Triple<String, String, XbePatch>>()
+    for (mod in mods) {
+      for ((xbe, line) in mod.patches) {
+        val key = xbe to line
+        if (key in out || key in todo) continue
+        val patch = XbePatch.parse(line) ?: continue
+        if (xbe.equals("default.xbe", ignoreCase = true)) {
+          todo[key] = Triple(mod.id, line, patch)
+        } else {
+          Log.w(TAG, "${mod.id}: [$xbe] offset and search lines work in [default.xbe] only")
+          out[key] = emptyList()
+        }
+      }
+    }
+    if (todo.isEmpty()) return out
+    val image = disc?.let { XboxDisc.open(context, it) { d -> d.xbeImage() } }
+    if (image == null) Log.w(TAG, "default.xbe can't be read from the disc: its offset and search lines are skipped")
+    for ((key, v) in todo) {
+      val (id, line, patch) = v
+      val lines = image?.let { patch.resolve(it) }.orEmpty()
+      if (image != null && lines.isEmpty()) {
+        val why = if (patch is XbePatch.Search) "no match on this disc" else "not in this disc's XBE file"
+        Log.w(TAG, "$id: \"${line.take(60)}\": $why")
+      }
+      out[key] = lines
+    }
+    return out
+  }
+
+  /**
+   * The manifest written (null: the game has none), and the run's cheats. disc is the game's image:
+   * its regions say which mods are the game's, and its default.xbe is where the "offset" and
+   * "search" lines land. A mod with one that doesn't fit the disc is left out whole (a patch made
+   * for another build of the game, half done, could break it).
+   */
+  fun write(context: Context, gameKey: String, disc: Uri? = null): Pair<File, List<CheatInfo>>? {
+    val regions = disc?.let { XboxDisc.open(context, it) { d -> d.regions } } ?: 0
+    val game = ModCatalog.load(context, gameKey, regions)
     if (game.isEmpty) return null
     val choices = ModChoices(context, gameKey).snapshot()
     val lines = mutableListOf<String>()
-    val on = game.mods.filter { choices.mod(it.id) }
+    val resolved = resolveXbePatches(context, disc, game.mods)
+    val fitting = game.mods.filter { mod ->
+      mod.patches.none { (xbe, line) -> resolved[xbe to line]?.isEmpty() == true }.also {
+        if (!it) Log.w(TAG, "${mod.id}: doesn't fit this disc, left out")
+      }
+    }
+    val on = fitting.filter { choices.mod(it.id) }
     val files = on.flatMap { mod ->
-      ModCatalog.extract(context, gameKey, mod.id).map { (disc, file) -> ModFile(mod, disc, file) }
+      ModCatalog.extract(context, gameKey, mod.id).map { (onDisc, file) -> ModFile(mod, onDisc, file) }
     }
     for (entry in ModFiles.apply(files, choices.files)) {
       lines += "file\t${entry.path.replace('/', '\\')}\t${entry.value.absolutePath}"
     }
-    for (mod in game.mods) {
+    for (mod in fitting) {
       // a mod that is off too: a savestate saved with it on gets the disc's bytes back
       val kind = if (mod in on) "patch" else "patchoff"
-      for ((xbe, line) in mod.patches) lines += "$kind\t$xbe\t${mod.id}\t$line"
+      for ((xbe, line) in mod.patches) {
+        for (p in resolved[xbe to line] ?: listOf(line)) lines += "$kind\t$xbe\t${mod.id}\t$p"
+      }
     }
     on.maxOfOrNull { it.refresh }?.takeIf { it > 0 }?.let { lines += "refresh\t$it" }
     for (c in game.cheats) {

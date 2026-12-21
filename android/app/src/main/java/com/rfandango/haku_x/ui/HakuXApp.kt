@@ -73,10 +73,11 @@ private object Routes {
   const val GAME = "game?key={key}&title={title}"
 
   fun game(key: String, title: String) = "game?key=${Uri.encode(key)}&title=${Uri.encode(title)}"
-  /** One disc's mods and cheats: its game key and title. */
-  const val MODS = "mods?key={key}&title={title}"
+  /** One disc's mods and cheats: its game key, title and regions (XboxDisc.regions). */
+  const val MODS = "mods?key={key}&title={title}&regions={regions}"
 
-  fun mods(key: String, title: String) = "mods?key=${Uri.encode(key)}&title=${Uri.encode(title)}"
+  fun mods(key: String, title: String, regions: Int) =
+    "mods?key=${Uri.encode(key)}&title=${Uri.encode(title)}&regions=$regions"
 }
 
 /**
@@ -187,7 +188,7 @@ fun HakuXApp(
           nav.navigate(Routes.game(key, selected.title))
         },
         onMods = { selected, disc ->
-          nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title))
+          nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title, disc.regions))
         },
         onConvert = { selected -> library.askConvert(selected); nav.popBackStack() },
       )
@@ -197,11 +198,13 @@ fun HakuXApp(
       arguments = listOf(
         navArgument("key") { type = NavType.StringType; defaultValue = "" },
         navArgument("title") { type = NavType.StringType; defaultValue = "" },
+        navArgument("regions") { type = NavType.IntType; defaultValue = 0 },
       ),
     ) { entry ->
       ModsScreen(
         gameKey = entry.arguments?.getString("key").orEmpty(),
         title = entry.arguments?.getString("title").orEmpty(),
+        regions = entry.arguments?.getInt("regions") ?: 0,
         onBack = { nav.popBackStack() },
       )
     }

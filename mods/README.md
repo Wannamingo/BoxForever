@@ -8,6 +8,7 @@ playing. This file is not packed.
 
 ```
 mods/
+  <TITLE ID>/              a title's mods that each list the regions they fit (54430006)
   <TITLE ID>.<VERSION>/    the disc's game key (54430006.6)
     cheats.txt             its cheats (optional)
     <mod>/                 one mod per folder (the folder name is its id)
@@ -15,10 +16,16 @@ mods/
       files/               disc files it replaces or adds (optional)
 ```
 
-A folder is one disc release: its title ID (8 hex digits) and its
-certificate version (decimal), as the app keys a game's settings and
-savestates. Dead or Alive Ultimate's two discs are 54430006.5 and
-54430006.6; a patch or a cheat's addresses hold for one release only.
+A folder named by a title ID and a version is one disc release: its title ID
+(8 hex digits) and its certificate version (decimal), as the app keys a
+game's settings and savestates. Dead or Alive Ultimate's two discs are
+54430006.5 and 54430006.6; a patch or a cheat's addresses hold for one
+release only.
+
+A folder named by the title ID alone (`54430006`) holds the title's mods that
+name the regions they are for (`region:`, below): the app offers a mod of it,
+and applies it, only on a disc made for one of those regions. The release's
+own folder is read as well, and its mod of the same name wins.
 
 Text files are UTF-8. A line whose first non-blank character is `#` is a
 comment. Numbers are hexadecimal with `0x`, else decimal.
@@ -36,6 +43,11 @@ author: someone
 ```
 
 - `name:` (the folder name if missing), `description:`, `author:`.
+- `region:` lists the regions the mod is for: `NTSC` (North America), `NTSC-J`
+  (Japan), `PAL` (the rest of the world), apart by commas (`region: NTSC, PAL`).
+  The disc's region is the one its certificate says. A mod without a `region:`
+  line fits every disc of its folder; one that names none of the three fits no
+  disc.
 - `refresh: 120` runs the console's vblank at that rate (for a 60 Hz video
   mode; a 50 Hz one scales with it): a game paced by vblanks presents that
   many frames a second. A frame-locked game then runs that much faster
@@ -46,6 +58,22 @@ author: someone
   checks the bytes first: a patch whose bytes differ is skipped and logged
   (the wrong disc or another mod's patch). Patches change the XBE as it is
   read, so sections the game loads later are patched too.
+- `offset 0x713B: D0 02 00 00` writes the bytes at a position of the XBE
+  *file* (`default.xbe`), not at an address: when the game starts, the app
+  turns the position into the address the file's headers or sections give it
+  (bytes that cross two sections become two patches). `search 80 02 -> 00 05`
+  has no address either: the app looks for the first bytes in the sections of
+  the disc's `default.xbe` and writes the second ones (the same length) over
+  the first place they are, in file order. Spaces between the hex pairs are
+  free; there are no wildcards. They work in `[default.xbe]` only. A mod with
+  one that doesn't fit the disc (a position the file doesn't have, bytes that
+  are not there: another build of the game) is left out whole and logged, so
+  half a patch never runs. Only the bytes a `search` changes are written.
+  ```
+  [default.xbe]
+  offset 0x00713B: D0 02 00 00 68 00 05
+  search DB442468 85C97D06 D805BC44 -> DB442468 90909090 D80D7444
+  ```
 - `[$u\default.xbe]` starts the patches of the game's Xbox Live title
   update (`E:\TDATA\<title ID>\$u\default.xbe`, which boots instead of the
   disc's once installed), in the same mod: its addresses differ from the
@@ -58,6 +86,11 @@ author: someone
 - Mods apply when the game starts (a change in the menu takes the next
   start). Enabled mods apply in folder-name order; when two replace the same
   file or patch the same bytes, the later one wins.
+- A mod can also be added in the app, without a new build: a game's
+  **Mods & cheats** screen, **Add a mod**, takes patch lines pasted in
+  (addresses, `offset` or `search` lines; or a whole `mod.txt`). It is kept
+  in the app's storage with the imported packs (`user_mods/<GAME KEY>/<mod>/`)
+  and is off until the player turns it on.
 - A mod with injected code is better generated than written by hand:
   `tools/mods/` holds the generators (`doa2_120fps.py` writes
   `54430006.6/120fps/mod.txt` from the game's XBE).
