@@ -45,21 +45,24 @@ class ModsViewModel(private val app: Application) : AndroidViewModel(app) {
   private val _notice = MutableStateFlow<String?>(null)
   val notice = _notice.asStateFlow()
   private var index: Index? = null
+  /** The regions the disc is made for (XboxDisc.regions): which of the region-tagged mods are its. */
+  private var regions = 0
   private var request = 0
   private var writing = false
 
   fun clearNotice() { _notice.value = null }
 
   private fun readIndex(key: String): Index {
-    val game = ModCatalog.load(app, key)
+    val game = ModCatalog.load(app, key, regions)
     val hasUserContent = game.mods.any { it.id.startsWith(UserModPack.PREFIX) } ||
       UserModPack.cheats(ModCatalog.userRoot(app), key).isNotEmpty()
     val files = game.mods.flatMap { mod -> ModCatalog.paths(app, key, mod.id).map { ModFile(mod, it, Unit) } }
     return Index(game, hasUserContent, files)
   }
 
-  fun load(key: String) {
+  fun load(key: String, discRegions: Int) {
     val token = ++request
+    regions = discRegions
     index = null
     if (_page.value.key != key) _page.value = Page()
     viewModelScope.launch {
@@ -124,12 +127,18 @@ class ModsViewModel(private val app: Application) : AndroidViewModel(app) {
 
   fun addCheat(key: String, name: String, code: String, once: Boolean) = change(key) { choices ->
     val cleanName = name.trim()
-    val existing = ModCatalog.load(app, key).cheats
+    val existing = ModCatalog.load(app, key, regions).cheats
     require(existing.size < 256 && existing.none { it.name.equals(cleanName, ignoreCase = true) }) {
       app.getString(R.string.cheat_name_or_limit)
     }
     UserModPack.addCheat(ModCatalog.userRoot(app), key, cleanName, code, once)
     choices.setCheat(cleanName, false)
+  }
+
+  /** Patch lines the user typed (a whole mod.txt works too): a mod of their own, off until they turn it on. */
+  fun addMod(key: String, name: String, patches: String) = change(key) { choices ->
+    val id = UserModPack.addMod(ModCatalog.userRoot(app), key, name, patches)
+    choices.setMod(id, false)
   }
 
   fun removeUserContent(key: String) = change(key) { choices ->

@@ -82,4 +82,58 @@ class UserModPackTest {
       assertEquals(1, UserModPack.cheats(root, key).size)
     } finally { root.deleteRecursively() }
   }
+
+  @Test fun addsPastedPatchLinesAsAModOfTheirOwn() {
+    val root = Files.createTempDirectory("user-add-mod").toFile()
+    try {
+      val id = UserModPack.addMod(root, key, "  Wide screen ", "# 16:9\n0x00010000: 00 00\noffset 0x713B: D0 02 -> 90 90\nsearch DB44 85C9 -> DB44 9090\n")
+      assertEquals("user:wide-screen", id)
+      val mod = UserModPack.mods(root, key).single()
+      assertEquals(id, mod.id)
+      assertEquals("Wide screen", mod.name)
+      assertEquals(listOf("default.xbe"), mod.patches.map { it.first }.distinct())
+      assertEquals(listOf("0x00010000: 00 00", "offset 0x713B: D0 02 -> 90 90", "search DB44 85C9 -> DB44 9090"), mod.patches.map { it.second })
+      // a second one with the same name gets a folder of its own
+      assertEquals("user:wide-screen-2", UserModPack.addMod(root, key, "Wide screen", "0x00010004: 90"))
+      assertEquals(2, UserModPack.mods(root, key).size)
+      // nothing but the mod folders is left in the pack (no staging folder)
+      assertEquals(setOf(key), root.list()!!.toSet())
+      assertEquals(setOf("wide-screen", "wide-screen-2"), File(root, key).list()!!.toSet())
+    } finally { root.deleteRecursively() }
+  }
+
+  @Test fun keepsAPastedWholeModTxtAsItIs() {
+    val root = Files.createTempDirectory("user-add-whole").toFile()
+    try {
+      val text = "name: Region free\nregion: NTSC, PAL\n[default.xbe]\noffset 0x20: 01 -> 02\n"
+      val id = UserModPack.addMod(root, key, "", text)
+      assertEquals("user:region-free", id)
+      val mod = UserModPack.mods(root, key).single()
+      assertEquals("Region free", mod.name)
+      assertEquals(ModRegions.NTSC or ModRegions.PAL, mod.regions)
+      assertEquals(1, mod.patches.size)
+    } finally { root.deleteRecursively() }
+  }
+
+  @Test fun rejectsBadPastedLinesWithoutLeavingAnything() {
+    val root = Files.createTempDirectory("user-add-bad").toFile()
+    try {
+      for (bad in listOf("", "   \n", "not a patch", "0x1: ZZ", "search AA -> BBCC", "offset 0x10:", "offset 0x10: 90", "offset 0x10: 90 -> 91 92", "0x10: 00\n[../evil.xbe]\n0x1: 00")) {
+        assertThrows(IllegalArgumentException::class.java) { UserModPack.addMod(root, key, "Bad", bad) }
+      }
+      assertThrows(IllegalArgumentException::class.java) { UserModPack.addMod(root, key, "A\nB", "0x10: 00") }
+      assertThrows(IllegalArgumentException::class.java) { UserModPack.addMod(root, "not-a-key", "Mod", "0x10: 00") }
+      assertTrue(UserModPack.mods(root, key).isEmpty())
+      assertTrue(root.walkTopDown().none { it.isFile })
+      assertTrue(root.list().orEmpty().none { it.startsWith(".mod-") })
+    } finally { root.deleteRecursively() }
+  }
+
+  @Test fun acceptsOffsetAndSearchLinesInAnImportedPack() {
+    val root = Files.createTempDirectory("user-import-offset").toFile()
+    try {
+      install(root, "$key/patched/mod.txt" to "name: Patched\n[default.xbe]\noffset 0x713B: D0 02 -> 90 90\nsearch DB44 85C9 -> DB44 9090\n")
+      assertEquals(2, UserModPack.mods(root, key).single().patches.size)
+    } finally { root.deleteRecursively() }
+  }
 }
