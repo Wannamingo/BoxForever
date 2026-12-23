@@ -53,8 +53,8 @@ object PostShaders {
     if (followsPreset(options, field)) presetValue(field, options[ExperienceSetting.POST_SHADER]) else options[field]
 
   /** Existing JNI slots 3, 4 and 6 carry VHS color bleed, jitter and noise in VHS mode. */
-  fun controls(options: ExperienceOptions): IntArray {
-    val mode = options[ExperienceSetting.POST_SHADER]
+  fun controls(options: ExperienceOptions, fastForwardVhs: Boolean = false): IntArray {
+    val mode = if (fastForwardVhs) VHS else options[ExperienceSetting.POST_SHADER]
     if (mode == VHS) return intArrayOf(mode, 0, 1, value(options, ExperienceSetting.VHS_COLOR_BLEED),
       value(options, ExperienceSetting.VHS_LINE_JITTER), 0, value(options, ExperienceSetting.VHS_TAPE_NOISE), 0)
     return intArrayOf(mode, *fields.map { value(options, it) }.toIntArray())

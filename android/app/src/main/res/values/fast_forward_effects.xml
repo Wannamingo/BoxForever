@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fast_forward_sound">Fast-forward audio</string>
+  <string name="fast_forward_sound_game">Game audio</string>
+  <string name="fast_forward_sound_silence">Silence</string>
+  <string name="fast_forward_sound_music">Custom track</string>
+  <string name="fast_forward_track">Fast-forward track</string>
+  <string name="fast_forward_track_choose">Choose an MP3</string>
+  <string name="fast_forward_track_hint">Import an MP3 in Audio → Menu audio.</string>
+  <string name="fast_forward_vhs">VHS during fast-forward</string>
+</resources>

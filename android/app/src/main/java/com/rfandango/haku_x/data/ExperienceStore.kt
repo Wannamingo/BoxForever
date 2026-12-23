@@ -68,6 +68,22 @@ class ExperienceStore(context: Context) {
 
   fun set(setting: ExperienceSetting, value: Int?, game: String? = null) = setAll(mapOf(setting to value), game)
 
+  internal fun fastForwardEffects(): FastForwardEffects {
+    val effects = read().optJSONObject("fast_forward_effects") ?: return FastForwardEffects()
+    return FastForwardEffects(
+      sound = FastForwardSound.entries.firstOrNull { it.id == effects.optString("sound") } ?: FastForwardSound.GAME,
+      track = effects.optString("track").takeUnless { it.isBlank() },
+      vhs = effects.optBoolean("vhs"),
+    )
+  }
+
+  internal fun setFastForwardEffects(effects: FastForwardEffects) = update { json ->
+    json.put("fast_forward_effects", JSONObject()
+      .put("sound", effects.sound.id)
+      .put("track", effects.track)
+      .put("vhs", effects.vhs))
+  }
+
   /** A shader dialog commits once, after Apply; Cancel performs no file writes. */
   fun setAll(values: Map<ExperienceSetting, Int?>, game: String? = null) {
     if (values.isEmpty()) return

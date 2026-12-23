@@ -22,6 +22,13 @@ class PostShadersTest {
     assertArrayEquals(intArrayOf(2, 0, 1, 0, 0, 0, 0, 0), result)
   }
 
+  @Test fun fastForwardVhsUsesVhsControlsAndRestoresTheSelectedPreset() {
+    val base = options(2, ExperienceSetting.POST_BLUR to 27, ExperienceSetting.VHS_LINE_JITTER to 60)
+    assertArrayEquals(intArrayOf(5, 0, 1, 55, 60, 0, 25, 0), PostShaders.controls(base, fastForwardVhs = true))
+    assertArrayEquals(intArrayOf(2, 1, 1, 18, 30, 12, 27, 6), PostShaders.controls(base, fastForwardVhs = false))
+    assertEquals("postshader=2,1,1,18,30,12,27,6", PostShaders.argument(base))
+  }
+
   @Test fun everyMaskAndSizeSurvivesWithoutChangingOtherControls() {
     for (mask in 0..5) for (size in 1..8) {
       val controls = PostShaders.controls(options(1, ExperienceSetting.POST_MASK to mask,

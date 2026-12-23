@@ -178,6 +178,7 @@ internal fun ColumnScope.ExperienceSettingsSection(category: SettingsCategory, g
           supportingContent = { Text(current) }, modifier = Modifier.settingsActionFocus(focus, change).clickable(onClick = change))
       }
       Hint(stringResource(R.string.fast_forward_hint))
+      if (gameKey == null) FastForwardEffectsSettings(store)
     }
   }
   if (panel == Panel.KEYS && gameKey == null) HotkeysSection(store)

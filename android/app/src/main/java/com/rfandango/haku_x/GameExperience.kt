@@ -11,6 +11,7 @@ import android.widget.Toast
 import com.rfandango.haku_x.data.*
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Running-game conveniences, kept separate from emulation/pause ownership. */
 class GameExperience(private val activity: NativeCoreActivity, private val gameKey: String, private val capture: ((Bitmap?) -> Unit) -> Unit,
@@ -18,6 +19,13 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
   var options = ExperienceOptions(); private set
   private var sessionVolume: Int? = null
   val volume get() = sessionVolume ?: options[ExperienceSetting.VOLUME]
+  private var fastForwardEffects = FastForwardEffects()
+  private var fastForwardVhs = false
+  private var fastForwardGameGain = 1f
+  private val fastForwardAudio = FastForwardAudio(MenuAudioStore(activity)) { gain ->
+    fastForwardGameGain = gain
+    applyOutputVolume()
+  }
   private var bindings = emptyMap<HotkeyAction, Int>()
   private class Keys { val gate = HotkeyGate(); var modifier: KeyEvent? = null; var forwarded = false }
   private val keys = mutableMapOf<Int, Keys>()
@@ -27,8 +35,9 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
   fun reload(game: String) {
     val store = ExperienceStore(activity)
     options = store.effective(game); bindings = store.hotkeys()
-    NativeCoreActivity.nativeSetOutputVolume(volume, options.enabled(ExperienceSetting.MUTE))
-    NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(options))
+    fastForwardEffects = store.fastForwardEffects()
+    applyOutputVolume()
+    NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(options, fastForwardVhs))
     if (BuildConfig.SLANG_PRESETS) {
       NativeCoreActivity.nativeSetSlangPreset(SlangPresets(activity).find(store.slangPreset(game))?.file?.path)
     }
@@ -55,7 +64,27 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
 
   fun setSessionVolume(percent: Int) {
     sessionVolume = percent
-    NativeCoreActivity.nativeSetOutputVolume(volume, options.enabled(ExperienceSetting.MUTE))
+    applyOutputVolume()
+  }
+
+  private fun applyOutputVolume() {
+    NativeCoreActivity.nativeSetOutputVolume(
+      (volume * fastForwardGameGain).roundToInt(), options.enabled(ExperienceSetting.MUTE))
+  }
+
+  fun syncFastForwardEffects(active: Boolean) {
+    val vhs = active && fastForwardEffects.vhs
+    if (fastForwardVhs != vhs) {
+      fastForwardVhs = vhs
+      // The presenter can layer this preset over the current Slang output.
+      val shaderOptions = ExperienceStore(activity).effective(gameKey)
+      NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(shaderOptions, vhs))
+    }
+    fastForwardAudio.sync(if (active) fastForwardEffects.sound else FastForwardSound.GAME, fastForwardEffects.track)
+  }
+
+  fun stopFastForwardAudio() {
+    fastForwardAudio.stop()
   }
 
   fun directShortcutKey(event: KeyEvent, gamepad: Boolean, rewindOnly: Boolean = false): Int? =

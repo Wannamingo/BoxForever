@@ -29,8 +29,13 @@ internal class MenuAudioStore(private val context: Context) {
     .map { it.name }
     .sortedBy { it.lowercase() }
 
-  fun selectedFile(): File? = selected?.let { name ->
-    File(directory, name).takeIf { it.parentFile == directory && it.isFile }
+  fun selectedFile(): File? = fileForTrack(selected)
+
+  fun fileForTrack(name: String?): File? = name?.let {
+    File(directory, it).takeIf { file ->
+      file.name == it && file.parentFile == directory &&
+        file.extension.equals("mp3", ignoreCase = true) && file.isFile
+    }
   }
 
   @Synchronized

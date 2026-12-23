@@ -74,7 +74,7 @@ internal fun panelFor(category: SettingsCategory, title: Int): Panel = when (cat
     R.string.controllers_title, R.string.game_pad_profiles -> Panel.PAD
     R.string.settings_overlay, R.string.game_touch_profile, R.string.game_light_gun -> Panel.TOUCH
     R.string.game_gyro_mode, R.string.game_gyro_sensitivity -> Panel.GYRO
-    R.string.fast_forward_speed -> Panel.SPEED
+    R.string.fast_forward_speed, R.string.fast_forward_sound, R.string.fast_forward_vhs -> Panel.SPEED
     else -> Panel.KEYS
   }
   SettingsCategory.AUDIO -> when (title) {

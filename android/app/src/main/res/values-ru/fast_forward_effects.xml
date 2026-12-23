@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fast_forward_sound">Звук при ускорении</string>
+  <string name="fast_forward_sound_game">Звук игры</string>
+  <string name="fast_forward_sound_silence">Тишина</string>
+  <string name="fast_forward_sound_music">Своя мелодия</string>
+  <string name="fast_forward_track">Мелодия для ускорения</string>
+  <string name="fast_forward_track_choose">Выберите MP3</string>
+  <string name="fast_forward_track_hint">Добавьте MP3 в разделе «Звук» → «Звук меню».</string>
+  <string name="fast_forward_vhs">VHS при ускорении</string>
+</resources>

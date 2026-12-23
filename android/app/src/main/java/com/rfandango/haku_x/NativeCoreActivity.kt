@@ -844,7 +844,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   private fun syncGameSpeed() {
     val speed = when {
-      xboxNetworkEnabled || !hasWindowFocus() || !replayPlaying() || pausePending || calibration.active -> 100
+      xboxNetworkEnabled || activityPaused || !hasWindowFocus() || !replayPlaying() || pausePending || calibration.active -> 100
       fastForwardOwner != null -> experience.options[com.rfandango.haku_x.data.ExperienceSetting.FAST_FORWARD_SPEED]
       else -> menuGameSpeed
     }
@@ -852,6 +852,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       requestedGameSpeed = speed
       nativeSetGameSpeed(speed)
     }
+    experience.syncFastForwardEffects(speed > 100)
     syncVideoReplay()
   }
 
@@ -1183,6 +1184,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     router?.stopRumble()
     activityPaused = true
     syncPause() /* the emulation stops (the device suspends, another app in front) */
+    experience.stopFastForwardAudio()
     super.onPause()
   }
 
@@ -1204,6 +1206,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     activeSettings.clear()
     menuGameSpeed = 100
     stopFastForward()
+    experience.stopFastForwardAudio()
     stopLoupe()
     rewind?.close(keepHistory = relaunchStarted)
     rewind = null
