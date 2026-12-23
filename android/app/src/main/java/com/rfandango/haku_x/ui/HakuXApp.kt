@@ -49,6 +49,12 @@ import com.rfandango.haku_x.ui.update.shouldShowReleaseNotes
 import com.rfandango.haku_x.ui.update.updatedInPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.rfandango.haku_x.online.RoomConnection
+import com.rfandango.haku_x.online.RoomMembership
+import com.rfandango.haku_x.online.RoomPanel
+import com.rfandango.haku_x.online.RoomPanelRequest
+import com.rfandango.haku_x.online.RoomRun
+import com.rfandango.haku_x.online.RoomVoice
 
 private object Routes {
   const val MIGRATE = "migrate"
@@ -86,7 +92,7 @@ private object Routes {
  * over), first-run setup, the game library, the settings, a game's settings.
  */
 @Composable
-fun HakuXApp(
+internal fun HakuXApp(
   initialSettingsGameKey: String? = null,
   initialSettingsGameTitle: String? = null,
   initialSettingsGameSection: String? = null,
@@ -104,10 +110,27 @@ fun HakuXApp(
   /** Insignia's setup started a game that has closed: the setup opens again, over the library. */
   openInsignia: Boolean = false,
   announceRelease: Boolean = true,
+  incomingRoom: RoomPanelRequest? = null,
+  roomMembership: RoomMembership? = null,
+  roomVoice: RoomVoice? = null,
+  onRoomDismiss: () -> Unit = {},
+  onLaunchOnline: (Game, RoomRun) -> Unit = { _, _ -> },
 ) {
   val nav = rememberNavController()
   val library: LibraryViewModel = viewModel()
   val libraryState by library.state.collectAsStateWithLifecycle()
+  var roomPanel by remember { mutableStateOf<RoomPanelRequest?>(null) }
+  val onlineEnabled = roomMembership != null
+  val roomStatus = roomMembership?.state?.collectAsStateWithLifecycle()?.value
+  val activeRoomLabel = when {
+    roomStatus == null -> null
+    roomStatus.connection == RoomConnection.ENDED -> R.string.online_room_membership_ended
+    roomStatus.room == null -> null
+    roomStatus.connection == RoomConnection.RECOVERING -> R.string.online_room_recovering
+    roomStatus.room.listed && roomStatus.room.members.size > 1 -> R.string.online_catalog_player_arrived
+    roomStatus.room.listed -> R.string.online_catalog_waiting
+    else -> R.string.online_room_active
+  }
   var settingsGameKey by rememberSaveable { mutableStateOf("") }
   var settingsGameTitle by rememberSaveable { mutableStateOf("") }
   var settingsGameSection by rememberSaveable { mutableStateOf(SettingsCategory.GRAPHICS.name) }
@@ -200,12 +223,15 @@ fun HakuXApp(
         onOpenGame = { game, _ -> nav.navigate(Routes.details(game)) },
         initialReturnGame = initialReturnGame,
         vm = library,
+        onOnline = if (onlineEnabled) {{ roomPanel = RoomPanelRequest() }} else null,
+        activeRoomLabel = activeRoomLabel,
       )
     }
     composable(Routes.DETAILS, arguments = listOf(navArgument("uri") { type = NavType.StringType })) { entry ->
       val game = libraryState.games.firstOrNull { it.uri.toString() == entry.arguments?.getString("uri") }
+      val details = libraryState.info[game?.uri]
       LaunchedEffect(Unit) { library.onResume() }
-      GameDetailsScreen(game, libraryState.info[game?.uri], libraryState.icons[game?.uri], libraryState.loading,
+      GameDetailsScreen(game, details, libraryState.icons[game?.uri], libraryState.loading,
         organization = library.organization,
         onBack = { nav.popBackStack() }, onLaunch = onLaunchGame, onLoadState = onLaunchState,
         onSettings = { selected, disc, section ->
@@ -219,6 +245,10 @@ fun HakuXApp(
           nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title))
         },
         onConvert = { selected -> library.askConvert(selected); nav.popBackStack() },
+        onlineUnverified = onlineEnabled && details != null && details.titleId != RoomRun.HALO_ID,
+        onOnline = if (onlineEnabled && game != null && details?.titleId == RoomRun.HALO_ID) {
+          { roomPanel = RoomPanelRequest(game) }
+        } else null,
       )
     }
     composable(
@@ -301,5 +331,9 @@ fun HakuXApp(
         },
       )
     }
+  }
+  if (roomMembership != null) (incomingRoom ?: roomPanel)?.let { room ->
+    RoomPanel(room, roomMembership, roomVoice, libraryState.games.filter { libraryState.info[it.uri]?.titleId == RoomRun.HALO_ID },
+      onDismiss = { roomPanel = null; onRoomDismiss() }, launch = onLaunchOnline)
   }
 }

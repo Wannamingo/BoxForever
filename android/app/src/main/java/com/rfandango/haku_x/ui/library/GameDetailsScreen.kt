@@ -5,10 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -44,7 +46,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
   organization: LibraryOrganization,
   onBack: () -> Unit, onLaunch: (Game) -> Unit, onLoadState: (Game, SaveStateStore, Int) -> Unit,
   onSettings: (Game, DiscInfo?, SettingsCategory) -> Unit, onMods: (Game, DiscInfo) -> Unit, onConvert: (Game) -> Unit,
-  data: GameDataViewModel = viewModel()) {
+  data: GameDataViewModel = viewModel(), onOnline: (() -> Unit)? = null, onlineUnverified: Boolean = false) {
   if (game == null) {
     SubScreen(title = stringResource(R.string.game_details_title), onBack = onBack) { padding ->
       Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -201,6 +203,14 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       ActionItem(stringResource(R.string.game_details_play), null, Icons.Filled.PlayArrow) {
         if (presentation.launchMode == LibraryLaunchMode.START) onLaunch(game) else launch = true
       }
+      if (onOnline != null) ListItem(
+        headlineContent = { Text(stringResource(R.string.online_game_entry)) },
+        supportingContent = { Text(stringResource(R.string.online_room_title)) },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+        modifier = Modifier.clickable(onClick = onOnline),
+      )
+      if (onlineUnverified) Text(stringResource(R.string.online_game_unverified),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       ActionItem(stringResource(R.string.interface_graphics), stringResource(R.string.game_details_settings_desc), Icons.Filled.Settings,
         enabled = !loading || disc != null) { onSettings(game, disc, SettingsCategory.GRAPHICS) }
       ActionItem(stringResource(R.string.game_compatibility_section), null, null, enabled = !loading || disc != null) {

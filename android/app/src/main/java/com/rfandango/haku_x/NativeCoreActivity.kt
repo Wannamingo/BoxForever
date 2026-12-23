@@ -14,7 +14,15 @@ import com.rfandango.haku_x.data.NetworkImageChanged
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import com.rfandango.haku_x.online.GameRoomVoice
+import com.rfandango.haku_x.online.showGameDiagnostics
+import com.rfandango.haku_x.online.RoomClient
+import com.rfandango.haku_x.online.RoomControlService
+import com.rfandango.haku_x.online.RoomRun
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -101,6 +109,35 @@ import org.libsdl.app.SDLActivity
  * through SDL3.
  */
 class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
+  private var roomBound = false
+  private var gameRoomVoice: GameRoomVoice? = null
+  private var roomDiagnostics: AlertDialog? = null
+  private var activeRoomRun: RoomRun? = null
+  private var roomGuide: View? = null
+  private var initialRoomGuide = false
+  private val dismissRoomGuide = Runnable { hideRoomGuide() }
+  private val waitForRoomGuide = object : Runnable {
+    override fun run() {
+      val run = activeRoomRun ?: return
+      if (initialRoomGuide || fatalShown || activityPaused) return
+      if (!nativeGetFrameShown()) {
+        fpsHandler.postDelayed(this, 750)
+      } else {
+        initialRoomGuide = true
+        showRoomGuide(run)
+      }
+    }
+  }
+  private val roomLaunchAt = android.os.SystemClock.elapsedRealtime()
+  private val roomControl = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName, service: IBinder) {
+      gameRoomVoice?.bind(service)
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+      gameRoomVoice?.disconnected()
+    }
+  }
   override fun attachBaseContext(base: Context) {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
@@ -403,6 +440,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   /** The game from its start again, in a new core process (RelaunchActivity, no frame held). */
   private fun restartGame() {
+    if (intent.hasExtra(RoomRun.EXTRA)) {
+      requestExitGame(ExitDestination.LIBRARY)
+      return
+    }
     if (relaunchStarted) return
     relaunchStarted = true
     Log.i(TAG, "restart: cold start of the current disc with current settings; no savestate")
@@ -577,7 +618,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
      * through an XLink Kai engine; the Internet through NAT, Insignia's DNS
      * server given by DHCP (Xbox Live); off, no cable. */
     val prefs = AppPrefs(this)
-    when (prefs.networkMode) {
+    val roomRequested = intent.hasExtra(RoomRun.EXTRA)
+    if (!roomRequested) when (prefs.networkMode) {
       AppPrefs.NET_LAN -> {
         args += "net=lan"
         Network.broadcastAddress(this)?.let { args += "lanbcast=$it" }
@@ -594,8 +636,22 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     /* The game's mods (their files and XBE patches) and cheats (mods/):
      * the manifest the core reads as the disc opens. */
-    modsArg()?.let { args += it }
-    trainersArg()?.let { args += it }
+    val onlineDirectory = if (state == null && !relaunch) {
+      if (roomRequested && RoomClient.origin.isNotEmpty())
+        RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.directory
+      else stagedOnlineM0()
+    } else null
+    if (onlineDirectory != null) {
+      // The staged test always uses an unmodified disc. The normal mod
+      // manifest can be present even when all of the bundled mods are off.
+      args += "online-m0=${onlineDirectory.absolutePath}"
+      Log.i(TAG, "Online: private Halo 2 transport selected")
+    } else if (roomRequested) {
+      args += "net=off"
+    } else {
+      modsArg()?.let { args += it }
+      trainersArg()?.let { args += it }
+    }
     /* The players with a controller plugged in at boot: player 1 and those a
      * connected controller plays as (later ones: syncPads). */
     plugged = Controllers.load(this).padMask(Controllers.connected())
@@ -689,6 +745,21 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       else -> "started"
     }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
+    if (RoomClient.origin.isNotEmpty()) RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.let { run ->
+      activeRoomRun = run
+      if (BuildConfig.ONLINE_VOICE) {
+        gameRoomVoice = GameRoomVoice(this).also { voice ->
+          mLayout?.addView(voice.view, RelativeLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            addRule(RelativeLayout.ALIGN_PARENT_TOP)
+            addRule(RelativeLayout.CENTER_HORIZONTAL)
+            topMargin = (36 * resources.displayMetrics.density).toInt()
+          })
+        }
+      }
+      roomBound = bindService(Intent(this, RoomControlService::class.java)
+        .setData(Uri.parse("boxforever-private://run/${run.id}")), roomControl, Context.BIND_AUTO_CREATE)
+    }
     xboxNetworkEnabled = AppPrefs(this).networkMode != AppPrefs.NET_OFF
     if (networkBoot == null && !xboxNetworkEnabled) {
       rewind = GameRewind(this, fpsHandler, intent.getStringExtra(EXTRA_REWIND_SESSION),
@@ -969,6 +1040,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   internal fun checkCoreState(path: String): String? = synchronized(stateLock) { nativeStateCheck(path) }
 
   fun restartInto(path: String, memory: Int? = null, rewindSession: String? = null) {
+    if (intent.hasExtra(RoomRun.EXTRA)) {
+      android.widget.Toast.makeText(this, R.string.online_room_state_unavailable, android.widget.Toast.LENGTH_LONG).show()
+      return
+    }
     if (relaunchStarted) return
     relaunchStarted = true
     Log.i(TAG, "savestate: starting the core again into $path")
@@ -999,6 +1074,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     router?.reloadKeyboard()
     com.rfandango.haku_x.data.UiLanguage.refresh(this)
     super.onResume()
+    if (activeRoomRun != null && !initialRoomGuide) fpsHandler.post(waitForRoomGuide)
     experience.reload(gameKey())
     com.rfandango.haku_x.data.CalibrationStore.active(this,gameKey())
     val key = gameKey()
@@ -1066,6 +1142,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) hideSystemBars() else {
+      gameRoomVoice?.releaseHold()
       fastForwardOwner = null
       stopLoupe()
       onScreenController?.resetAllInputs()
@@ -1089,6 +1166,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onPause() {
+    fpsHandler.removeCallbacks(waitForRoomGuide)
+    hideRoomGuide()
+    gameRoomVoice?.stopTalking()
     fpsHandler.removeCallbacks(calibrationPrompt)
     calibration.pause()
     experience.clearKeys { router?.onKey(it) }
@@ -1103,7 +1183,20 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     super.onPause()
   }
 
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+    if (requestCode == GameRoomVoice.MIC_PERMISSION) {
+      gameRoomVoice?.permissionResult(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+      return
+    }
+    super.onRequestPermissionsResult(requestCode, permissions, results)
+  }
+
   override fun onDestroy() {
+    fpsHandler.removeCallbacks(waitForRoomGuide)
+    hideRoomGuide()
+    roomDiagnostics?.dismiss()
+    gameRoomVoice?.stopTalking()
+    if (roomBound) unbindService(roomControl)
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
     menuGameSpeed = 100
@@ -1253,6 +1346,17 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   @Volatile private var runKey = ""
 
   /** "mods=<manifest>" when the disc's title has mods or cheats (SDL's thread: may extract a mod's files). */
+  private fun stagedOnlineM0(): File? {
+    if (!BuildConfig.DEBUG || !BuildConfig.ONLINE_M0 ||
+      gameKey() != GameOverrides.gameKey(0x4D530064L, 3L, null)) return null
+    val root = File(noBackupFilesDir, "online-m0")
+    val selector = File(root, "active")
+    if (selector.length() != 32L) return null
+    val session = runCatching { selector.readText(Charsets.US_ASCII) }.getOrNull()
+    if (session?.matches(Regex("[0-9a-f]{32}")) != true) return null
+    return File(root, session).takeIf { it.isDirectory }
+  }
+
   private fun modsArg(): String? {
     val source = discUri ?: return null
     val key = gameKey()
@@ -1636,6 +1740,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     item(PauseActionId.EXIT, exit) { requestExitGame() }
     item(PauseActionId.RESUME, R.string.overlay_menu_resume) {}
+    gameRoomVoice?.takeIf { it.available }?.let { voice ->
+      item(PauseActionId.ROOM_VOICE, R.string.room_voice_title, voice::expand)
+    }
+    activeRoomRun?.let { run ->
+      item(PauseActionId.ROOM_GUIDE, R.string.online_room_guide_title) { showRoomGuide(run) }
+      item(PauseActionId.ROOM_DIAGNOSTICS, R.string.online_diagnostics_title) {
+        roomDiagnostics?.dismiss()
+        roomDiagnostics = showGameDiagnostics(this, run.directory, roomLaunchAt)
+      }
+    }
     item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
     if (states) {
       item(PauseActionId.SAVE, R.string.overlay_menu_save_state) { saveStates.showSlots(save = true) }
@@ -1708,6 +1822,42 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }
     }
     panel.attach(dialog)
+  }
+
+  private fun showRoomGuide(run: RoomRun) {
+    val parent = mLayout ?: return
+    hideRoomGuide()
+    val density = resources.displayMetrics.density
+    val padding = (12 * density).toInt()
+    val hint = TextView(this).apply {
+      setText(if (run.recommendHosting) R.string.online_room_host_guide else R.string.online_room_guest_guide)
+      setTextColor(android.graphics.Color.WHITE)
+      textSize = 14f
+      maxWidth = ((resources.configuration.screenWidthDp - 48).coerceAtLeast(160) * density).toInt()
+      setPadding(padding, padding, padding, padding)
+      background = android.graphics.drawable.GradientDrawable().apply {
+        setColor(0xED222826.toInt())
+        cornerRadius = 12 * density
+      }
+      contentDescription = getString(R.string.online_room_guide_a11y, text)
+      setOnClickListener { hideRoomGuide() }
+      isFocusable = false
+      elevation = 8 * density
+    }
+    parent.addView(hint, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+      addRule(RelativeLayout.CENTER_HORIZONTAL)
+      bottomMargin = (48 * density).toInt()
+    })
+    roomGuide = hint
+    fpsHandler.postDelayed(dismissRoomGuide, 12_000)
+  }
+
+  private fun hideRoomGuide() {
+    fpsHandler.removeCallbacks(dismissRoomGuide)
+    roomGuide?.let { guide -> (guide.parent as? ViewGroup)?.removeView(guide) }
+    roomGuide = null
   }
 
   private fun showGameSpeed() {
@@ -2510,6 +2660,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       return true
     }
     val padRouter = router
+    if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
+      gameRoomVoice?.handleController(event) == true) return true
     if (editorBar == null && menuDialogs == 0) {
       if (padRouter?.opensKeyboardMenu(event) == true) {
         if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) showMenu()
@@ -2542,7 +2694,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     if (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE && Controllers.isGameController(event.device)) {
       if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-        showMenu()
+        val voice = gameRoomVoice?.takeIf { it.available }
+        if (voice != null && event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
+          voice.toggle()
+        } else {
+          showMenu()
+        }
       }
       return true
     }
@@ -2552,6 +2709,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /* A controller's sticks, triggers and hat, likewise. */
   override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
     if(calibration.trial) return true
+    if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
+      gameRoomVoice?.handleHat(event) == true) return true
     if (editorBar == null && router?.onMotion(event, if (menuDialogs == 0) ::showMenu else null) == true) {
       return true
     }
@@ -2560,6 +2719,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   override fun onInputDeviceAdded(deviceId: Int) = onControllersChanged()
   override fun onInputDeviceRemoved(deviceId: Int) {
+    gameRoomVoice?.controllerRemoved(deviceId)
     if (loupe.owner == deviceId) stopLoupe()
     if (fastForwardOwner == deviceId) stopFastForward()
     experience.forgetKeys(deviceId)

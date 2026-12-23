@@ -1,12 +1,15 @@
 package com.rfandango.haku_x
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.SharedPreferences
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.IBinder
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -65,6 +68,13 @@ import com.rfandango.haku_x.data.Storage
 import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.input.InputCapture
+import com.rfandango.haku_x.online.RoomClient
+import com.rfandango.haku_x.online.RoomControlService
+import com.rfandango.haku_x.online.RoomMembership
+import com.rfandango.haku_x.online.RoomInviteLinks
+import com.rfandango.haku_x.online.RoomPanelRequest
+import com.rfandango.haku_x.online.RoomRun
+import com.rfandango.haku_x.online.RoomVoice
 import com.rfandango.haku_x.ui.HakuXApp
 import com.rfandango.haku_x.ui.theme.AppTheme
 import com.rfandango.haku_x.ui.theme.HakuXTheme
@@ -93,13 +103,30 @@ class LauncherActivity : ComponentActivity() {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
   private data class Launch(val uri: Uri, val path: String?, val title: String?, val external: Boolean,
-    val state: String? = null, val ramMb: Int? = null, val expectedGameKey: String? = null, val thumbnail: File? = null)
+    val state: String? = null, val ramMb: Int? = null, val expectedGameKey: String? = null, val thumbnail: File? = null,
+    val online: RoomRun? = null)
   private data class MemoryMismatch(val game: Game, val store: SaveStateStore, val slot: Int,
     val current: Int, val required: Int)
   private data class ShortcutLaunch(val game: Game, val disc: DiscInfo, val mode: LibraryLaunchMode)
   private var memoryMismatch by mutableStateOf<MemoryMismatch?>(null)
   private var shortcutLaunch by mutableStateOf<ShortcutLaunch?>(null)
   private var shortcutJob: Job? = null
+  private var incomingRoom by mutableStateOf<RoomPanelRequest?>(null)
+  private var roomMembership by mutableStateOf<RoomMembership?>(null)
+  private var roomVoice by mutableStateOf<RoomVoice?>(null)
+  private var roomBound = false
+  private val roomConnection = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+      val binding = binder as RoomControlService.LibraryBinding
+      roomMembership = binding.rooms
+      roomVoice = binding.roomVoice
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+      roomMembership = null
+      roomVoice = null
+    }
+  }
   private var preparing by mutableStateOf<GameSources.Progress?>(null)
   private var choices by mutableStateOf<List<GameSources.Choice>?>(null)
   private var preparationError by mutableStateOf<String?>(null)
@@ -112,7 +139,10 @@ class LauncherActivity : ComponentActivity() {
   }
 
   private fun prepareLaunch(request: Launch, selection: String? = null) {
-    if (preparationJob?.isActive == true) return
+    if (preparationJob?.isActive == true) {
+      request.online?.done()
+      return
+    }
     pending = request
     choices = null
     preparationError = null
@@ -153,7 +183,8 @@ class LauncherActivity : ComponentActivity() {
               val libraryCover = transition?.let { withContext(Dispatchers.IO) { it.encodeCover() } }
               transition?.finish(keepCover = libraryCover != null)
               opened = startCore(request.uri, request.path, request.title, request.external, request.state,
-                request.ramMb, result.networkDisc, animatedLaunch = transition != null, libraryCover = libraryCover)
+                request.ramMb, result.networkDisc, animatedLaunch = transition != null, libraryCover = libraryCover,
+                online = request.online)
             }
           }
         }
@@ -166,6 +197,7 @@ class LauncherActivity : ComponentActivity() {
           preparationError = e.message ?: e.toString()
         }
       } finally {
+        if (!opened && choices == null) request.online?.done()
         if (!opened) libraryLaunch.clear(transition)
       }
     }
@@ -173,6 +205,14 @@ class LauncherActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (RoomClient.origin.isNotEmpty()) {
+      roomBound = bindService(Intent(this, RoomControlService::class.java).setAction(RoomControlService.LIBRARY),
+        roomConnection, BIND_AUTO_CREATE)
+      savedInstanceState?.getString(STATE_ROOM_INVITE)?.takeIf(RoomInviteLinks::validToken)?.let {
+        incomingRoom = RoomPanelRequest(token = it)
+      }
+    }
+    val roomOpened = openOnlineInvite() || incomingRoom != null
     runCatching { com.rfandango.haku_x.data.CompatibilityReportJob.schedule(this) }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -259,7 +299,15 @@ class LauncherActivity : ComponentActivity() {
                 finish()
               },
               openInsignia = openInsignia,
-              announceRelease = !openInsignia && intent.action != GameShortcuts.ACTION &&
+              incomingRoom = incomingRoom,
+              roomMembership = roomMembership,
+              roomVoice = roomVoice,
+              onRoomDismiss = { incomingRoom = null },
+              onLaunchOnline = { game, run ->
+                Storage.persistPermission(this@LauncherActivity, game.uri)
+                prepareLaunch(Launch(game.uri, game.relativePath, game.title, false, online = run))
+              },
+              announceRelease = !roomOpened && !openInsignia && intent.action != GameShortcuts.ACTION &&
                 intent.data == null && !intent.hasExtra("rom_path") &&
                 intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank(),
             )
@@ -320,7 +368,12 @@ class LauncherActivity : ComponentActivity() {
         }
       }
     }
-    if (!launchPinned() && folderReady) launchExternal()
+    if (!roomOpened && !launchPinned() && folderReady) launchExternal()
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    incomingRoom?.token?.let { outState.putString(STATE_ROOM_INVITE, it) }
   }
 
   override fun onStart() {
@@ -340,8 +393,14 @@ class LauncherActivity : ComponentActivity() {
   }
 
   override fun onStop() {
+    roomVoice?.talk(false)
     getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(fullscreenListener)
     super.onStop()
+  }
+
+  override fun onDestroy() {
+    if (roomBound) unbindService(roomConnection)
+    super.onDestroy()
   }
 
   private fun applyFullscreen() {
@@ -400,6 +459,7 @@ class LauncherActivity : ComponentActivity() {
     networkDisc: String? = null,
     animatedLaunch: Boolean = false,
     libraryCover: ByteArray? = null,
+    online: RoomRun? = null,
   ): Boolean {
     if (com.rfandango.haku_x.data.LegacyMigration.pending(this)) {
       android.widget.Toast.makeText(this, R.string.migration_recovery_before_game, android.widget.Toast.LENGTH_LONG).show()
@@ -411,6 +471,7 @@ class LauncherActivity : ComponentActivity() {
       putExtra(NativeCoreActivity.EXTRA_DVD_URI, uri.toString())
       putExtra(EXTRA_LAUNCHED_EXTERNALLY, launchedExternally)
       networkDisc?.let { putExtra(NativeCoreActivity.EXTRA_NETWORK_DISC, it) }
+      online?.let { putExtra(RoomRun.EXTRA, it.id) }
       if (state != null) putExtra(NativeCoreActivity.EXTRA_LOADSTATE, state)
       if (memory != null) putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, memory)
       if (animatedLaunch) putExtra(NativeCoreActivity.EXTRA_ANIMATED_LIBRARY_LAUNCH, true)
@@ -441,9 +502,24 @@ class LauncherActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    if (!launchPinned() && (AppPrefs(this).gamesFolders.any { Storage.hasReadPermission(this, it) } || hasNetworkSources())) {
+    if (!openOnlineInvite() && !launchPinned() &&
+      (AppPrefs(this).gamesFolders.any { Storage.hasReadPermission(this, it) } || hasNetworkSources())) {
       launchExternal()
     }
+  }
+
+  private fun openOnlineInvite(): Boolean {
+    val data = intent.data ?: return false
+    if (RoomClient.origin.isEmpty() || intent.action != Intent.ACTION_VIEW) return false
+    val token = RoomInviteLinks.token(data.toString(), RoomClient.origin)
+    if (token != null) {
+      incomingRoom = RoomPanelRequest(token = token)
+    } else if (data.scheme != "boxforever-online-qa" &&
+      !(data.scheme.equals("https", ignoreCase = true) && data.encodedPath?.startsWith("/online/invite/") == true)) {
+      return false
+    }
+    intent.data = null
+    return true
   }
 
   private fun hasNetworkSources() = runCatching { NetworkFolders(this).list().isNotEmpty() }.getOrDefault(false)
@@ -517,6 +593,7 @@ class LauncherActivity : ComponentActivity() {
     const val EXTRA_SETTINGS_GAME_SECTION = "settings_game_section"
     internal const val EXTRA_RETURN_GAME = "return_game"
     private const val TAG = "hakuX-library"
+    private const val STATE_ROOM_INVITE = "state_room_invite"
     /** The dark theme's background (ui/theme Theme.kt), behind Compose. */
     private const val DARK_WINDOW = 0xFF121212.toInt()
     /** Set when a frontend launched the game (no library to go back to). */

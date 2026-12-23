@@ -117,6 +117,39 @@ target_compile_definitions(hakux_native PRIVATE HLE_HOST_TEST)
 target_link_libraries(hakux_native PUBLIC nc_fex hakux_hle hakux_apu nc_slirp log z)
 target_compile_options(hakux_native PRIVATE -Wall -Wno-unused-parameter)
 
+set(HAKUX_ONLINE_M0 "" CACHE PATH "Path to libdatachannel v0.25.0 for the isolated System Link prototype")
+if(HAKUX_ONLINE_M0)
+  find_package(MbedTLS 3 CONFIG REQUIRED)
+  if(NOT TARGET MbedTLS::MbedTLS)
+    add_library(MbedTLS::MbedTLS ALIAS MbedTLS::mbedtls)
+  endif()
+  function(nc_add_m0_datachannel)
+    set(BUILD_SHARED_LIBS ON)
+    set(BUILD_SHARED_DEPS_LIBS OFF)
+    set(NO_MEDIA ON)
+    set(NO_WEBSOCKET ON)
+    set(NO_EXAMPLES ON)
+    set(NO_TESTS ON)
+    set(USE_MBEDTLS ON)
+    add_subdirectory("${HAKUX_ONLINE_M0}" "${CMAKE_BINARY_DIR}/datachannel-m0" EXCLUDE_FROM_ALL)
+  endfunction()
+  nc_add_m0_datachannel()
+  # libslirp and usrsctp carry overlapping BSD socket helpers. Keep usrsctp
+  # private to datachannel and use the unversioned Android library name.
+  set_property(TARGET datachannel PROPERTY VERSION)
+  set_property(TARGET datachannel PROPERTY SOVERSION)
+  target_link_options(datachannel PRIVATE "LINKER:--exclude-libs,ALL")
+  target_sources(hakux_native PRIVATE net/online_m0.c)
+  target_compile_definitions(hakux_native PRIVATE NC_ONLINE_M0)
+  target_link_libraries(hakux_native PRIVATE datachannel)
+  add_executable(online_m0_smoke EXCLUDE_FROM_ALL net/online_m0.c
+    "${NC_REPO}/tools/native/tests/online_m0_smoke.c")
+  target_include_directories(online_m0_smoke PRIVATE "${NC_REPO}")
+  target_compile_definitions(online_m0_smoke PRIVATE NC_ONLINE_M0)
+  target_link_options(online_m0_smoke PRIVATE "LINKER:--wrap=sendto")
+  target_link_libraries(online_m0_smoke PRIVATE datachannel-static juice-static)
+endif()
+
 # xboxrun's custom Vulkan driver ("vkdriver="): the app's code for it
 # (native/app/vkdriver.c, vklayer.c), through adrenotools when NC_DEPS has it
 # (cmake/app.cmake).

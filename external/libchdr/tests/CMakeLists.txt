@@ -1,6 +1,9 @@
 add_executable(chdr-benchmark benchmark.c)
 target_link_libraries(chdr-benchmark PRIVATE chdr-static)
 
+add_executable(chdr-header-size-test EXCLUDE_FROM_ALL header_size.c)
+target_link_libraries(chdr-header-size-test PRIVATE chdr-static)
+
 # fuzzing
 if(BUILD_FUZZER)
   add_executable(chdr-fuzz fuzz.c)

@@ -164,7 +164,7 @@ import com.rfandango.haku_x.ui.theme.AppTheme
 import com.rfandango.haku_x.ui.update.UpdateDialog
 
 private enum class LibraryFilter { ALL, RECENT, FAVORITES, COLLECTION, NETWORK }
-private enum class LibraryAction { DASHBOARD, SEARCH, REFRESH, THEME, FILTER, OPTIONS, SETTINGS, UPDATE }
+private enum class LibraryAction { DASHBOARD, SEARCH, REFRESH, THEME, FILTER, OPTIONS, SETTINGS, UPDATE, ONLINE }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,6 +178,8 @@ fun LibraryScreen(
   onDashboard: () -> Unit,
   initialReturnGame: String? = null,
   vm: LibraryViewModel = viewModel(),
+  onOnline: (() -> Unit)? = null,
+  activeRoomLabel: Int? = null,
 ) {
   val state by vm.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
@@ -410,6 +412,8 @@ fun LibraryScreen(
           Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_library_options))
         }
         DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
+          if (onOnline != null) DropdownMenuItem(text = { Text(stringResource(R.string.online_room_title)) },
+            onClick = { libraryMenu = false; onOnline() })
           if (compactBar) DropdownMenuItem(
             text = { Text(stringResource(R.string.library_refresh)) },
             leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
@@ -690,6 +694,11 @@ fun LibraryScreen(
           FilterChip(selected = activeFilter == LibraryFilter.NETWORK, onClick = { selectFilter(LibraryFilter.NETWORK) },
             label = { Text(stringResource(R.string.library_filter_network)) })
         }
+      }
+      if (activeRoomLabel != null && onOnline != null) {
+        FilterChip(selected = false, onClick = onOnline,
+          modifier = Modifier.padding(horizontal = 16.dp).then(toolbarTarget(LibraryAction.ONLINE, onOnline)),
+          label = { Text(stringResource(activeRoomLabel)) })
       }
       val scan = state
       // Never change a populated grid's constraints when scanning starts or finishes.
