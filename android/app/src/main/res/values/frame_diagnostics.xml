@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_diag_title">Frame diagnostics</string>
+    <string name="frame_diag_live">Show graph during gameplay</string>
+    <string name="frame_diag_guest">Xbox</string>
+    <string name="frame_diag_queued">Queue</string>
+    <string name="frame_diag_displayed">Screen</string>
+    <string name="frame_diag_scale">Frame time · 0–%1$d ms</string>
+    <string name="frame_diag_axis">−%1$d s → Now</string>
+    <string name="frame_diag_value">%1$s %2$.1f ms</string>
+    <string name="frame_diag_unavailable">%1$s —</string>
+    <string name="frame_diag_incident">%1$.0f ms · Likely %2$s</string>
+    <string name="frame_diag_no_incidents">No recorded hitches in this window</string>
+    <string name="frame_diag_waiting">Waiting for frame timings</string>
+    <string name="frame_diag_unknown">cause unclear</string>
+    <string name="frame_diag_pipeline">shader pipeline compilation</string>
+    <string name="frame_diag_gpu">GPU wait</string>
+    <string name="frame_diag_renderer">rendering delay</string>
+    <string name="frame_diag_disc">disc image reads</string>
+    <string name="frame_diag_jit">JIT activity</string>
+    <string name="frame_diag_guest_cpu">guest CPU delay</string>
+    <string name="frame_diag_presentation">frame presentation delay</string>
+    <string name="frame_diag_scheduling">vCPU scheduling delay</string>
+    <string name="frame_diag_private">The JSON file contains only timings, statistics and cause categories.</string>
+    <string name="frame_diag_export">Export JSON</string>
+    <string name="frame_diag_export_saved">Frame report saved</string>
+    <string name="frame_diag_export_failed">Could not save frame report</string>
+</resources>

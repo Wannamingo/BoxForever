@@ -24,6 +24,64 @@ bool g_hitch_on;
 #define TICK_IDLE_US 10000
 #define TICK_SMP_US  1000
 
+/* The export keeps only relative event times, durations and a fixed enum. */
+static pthread_mutex_t capture_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool capture_on;
+static HleHitchEvent capture_events[HLE_DIAG_EVENTS];
+static uint32_t capture_ids[HLE_DIAG_EVENTS];
+static int64_t capture_started_us;
+static unsigned capture_next, capture_count;
+
+void hle_hitch_capture(bool enabled)
+{
+    pthread_mutex_lock(&capture_lock);
+    if (enabled && !__atomic_load_n(&capture_on, __ATOMIC_RELAXED)) {
+        capture_next = capture_count = 0;
+        capture_started_us = g_get_monotonic_time();
+    }
+    __atomic_store_n(&capture_on, enabled, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&capture_lock);
+}
+
+static void record_hitch(uint32_t id, int64_t end_us, double ms, HleHitchCause cause)
+{
+    if (!__atomic_load_n(&capture_on, __ATOMIC_RELAXED) || end_us <= 0 || !(ms > 0)) return;
+    pthread_mutex_lock(&capture_lock);
+    if (__atomic_load_n(&capture_on, __ATOMIC_RELAXED) && end_us >= capture_started_us) {
+        const uint32_t duration = (uint32_t)MIN(ms * 1000.0, INT32_MAX);
+        for (unsigned i = 0; i < capture_count; i++) {
+            HleHitchEvent *previous = &capture_events[i];
+            if (capture_ids[i] == id && (uint64_t)end_us >= previous->end_us &&
+                (uint64_t)end_us - previous->end_us < 2000000) {
+                previous->end_us = (uint64_t)end_us;
+                previous->duration_us = MAX(previous->duration_us, duration);
+                if (cause != HLE_DIAG_UNKNOWN) previous->cause = cause;
+                pthread_mutex_unlock(&capture_lock);
+                return;
+            }
+        }
+        capture_ids[capture_next] = id;
+        capture_events[capture_next] = (HleHitchEvent){(uint64_t)end_us, duration, cause};
+        capture_next = (capture_next + 1) % HLE_DIAG_EVENTS;
+        if (capture_count < HLE_DIAG_EVENTS) capture_count++;
+    }
+    pthread_mutex_unlock(&capture_lock);
+}
+
+unsigned hle_hitch_events(uint64_t from_us, uint64_t to_us, HleHitchEvent out[HLE_DIAG_EVENTS])
+{
+    unsigned count = 0;
+    if (!from_us) return 0;
+    pthread_mutex_lock(&capture_lock);
+    const unsigned oldest = (capture_next + HLE_DIAG_EVENTS - capture_count) % HLE_DIAG_EVENTS;
+    for (unsigned i = 0; i < capture_count; i++) {
+        const HleHitchEvent *event = &capture_events[(oldest + i) % HLE_DIAG_EVENTS];
+        if (event->end_us >= from_us && event->end_us <= to_us) out[count++] = *event;
+    }
+    pthread_mutex_unlock(&capture_lock);
+    return count;
+}
+
 /* Everything a frame window is measured against: taken at each flip. */
 typedef struct Snap {
     int64_t t;                          /* counter ticks */
@@ -61,6 +119,7 @@ typedef struct FrameT {
 typedef struct GuestWin {
     uint32_t id;
     float ms;
+    HleHitchCause cause;
     char reason[96];
     char det[960];
 } GuestWin;
@@ -255,7 +314,7 @@ static void eip_top3(const Eip *e, uint32_t eip[3], uint32_t cnt[3])
 
 /* The reason (short, for the overlay) and the full breakdown (log) of the
  * window a -> b of w ms. */
-static void explain(const Snap *a, const Snap *b, const Eip *e, double w, char *r, size_t rn,
+static HleHitchCause explain(const Snap *a, const Snap *b, const Eip *e, double w, char *r, size_t rn,
                     char *d, size_t dn)
 {
 #define D(k, act) t2ms(b->acc[k][act] - a->acc[k][act])
@@ -283,32 +342,44 @@ static void explain(const Snap *a, const Snap *b, const Eip *e, double w, char *
     uint32_t e0 = ev[0], e1 = ev[1], e2 = ev[2], c0 = ec[0], c1 = ec[1], c2 = ec[2];
 
     double lim = 0.4 * w;
+    HleHitchCause cause = HLE_DIAG_UNKNOWN;
     if (gpu_stuck && rgpu >= lim) {
+        cause = HLE_DIAG_GPU;
         snprintf(r, rn, "GPU stalled: no progress for %.0f ms (%llu submits pending)",
                  since_done, (unsigned long long)(b->tl_sub - b->tl_done));
     } else if (comp >= lim) {
+        cause = HLE_DIAG_PIPELINE;
         snprintf(r, rn, "pipeline compiles %.0f ms (%u)", comp, ncomp);
     } else if (dring + darena + dgpu >= lim) {
+        cause = dring >= darena && dring >= dgpu ? HLE_DIAG_RENDER : HLE_DIAG_GPU;
         const char *who = dring >= darena && dring >= dgpu ? "command ring full (render thread)" :
                           darena >= dgpu ? "upload arena full (GPU)" : "waiting for the GPU";
         snprintf(r, rn, "decoder blocked %.0f ms: %s", dring + darena + dgpu, who);
     } else if (dflip >= lim) {
+        cause = HLE_DIAG_PRESENTATION;
         snprintf(r, rn, "decoder waited %.0f ms for the flip (display)", dflip);
     } else if (dtrap >= lim) {
+        cause = HLE_DIAG_GUEST;
         snprintf(r, rn, "decoder waited %.0f ms on the guest's GPU interrupt handler", dtrap);
     } else if (dcpu >= 0.6 * w && didle < 0.2 * w) {
+        cause = HLE_DIAG_RENDER;
         snprintf(r, rn, "decoder busy: %.0f ms CPU decoding the push buffer", dcpu);
     } else if (dops && (dms >= 0.25 * w || (halted >= 40.0))) {
+        cause = HLE_DIAG_DISC;
         snprintf(r, rn, "disc reads: %u, %.1f MB, %.0f ms", dops, dmb, dms);
     } else if (jit) {
+        cause = HLE_DIAG_JIT;
         snprintf(r, rn, "JIT cache flush (%u)", jit);
     } else if (halted >= 50.0) {
         snprintf(r, rn, "guest idle: vCPU halted %.0f%%", halted);
     } else if (vcpu > 0 && vcpu < 0.5 * w) {
+        cause = HLE_DIAG_SCHEDULING;
         snprintf(r, rn, "vCPU starved: %.0f ms CPU of %.0f (host)", vcpu, w);
     } else if (e->n >= 8 && e->host_jit * 100 >= 40u * e->n) {
+        cause = HLE_DIAG_JIT;
         snprintf(r, rn, "JIT compiling: %u%% of the vCPU in FEX", 100 * e->host_jit / e->n);
     } else if (e0) {
+        if (!is_host(e0)) cause = HLE_DIAG_GUEST;
         snprintf(r, rn, "%s: %s %08x (%u%%)", is_host(e0) ? "vCPU in host code" : "guest CPU-bound",
                  region(e0), shown(e0), e->n ? 100 * c0 / e->n : 0);
     } else {
@@ -329,6 +400,7 @@ static void explain(const Snap *a, const Snap *b, const Eip *e, double w, char *
              (unsigned long long)(b->draws - a->draws), dops, dmb, dms, jit, shown(e0),
              region(e0), c0, shown(e1), c1, shown(e2), c2, e->n, e->host_jit, e->host_call,
              dcpu, didle, dflip, dtrap, dring, darena, dgpu);
+    return cause;
 }
 
 static void init_once(void)
@@ -567,7 +639,7 @@ static void window(uint32_t id)
     bool hang = ms >= g_h.hang_ms;
     GuestWin *gw = &g_h.gw_ring[g_h.gw_next++ % GW_RING];
     char *reason = gw->reason, *det = gw->det;
-    explain(&prev, &now, &eip, ms, gw->reason, sizeof(gw->reason), gw->det, sizeof(gw->det));
+    gw->cause = explain(&prev, &now, &eip, ms, gw->reason, sizeof(gw->reason), gw->det, sizeof(gw->det));
     gw->ms = ms;
     __atomic_store_n(&gw->id, id, __ATOMIC_RELEASE);
     if (!hang && disp) {
@@ -580,10 +652,12 @@ static void window(uint32_t id)
     l->start_us = prev.us;
     l->ms = ms;
     hle_strlcpy(l->reason, sizeof(l->reason), reason);
+    const HleHitchCause cause = gw->cause;
     char r2[96], d2[960];
     hle_strlcpy(r2, sizeof(r2), reason);
     hle_strlcpy(d2, sizeof(d2), det);
     hle_mutex_unlock(&g_h.mx);
+    record_hitch(id, now.us, ms, cause);
     hle_log(TAG, "%s #%u frame %llu: %.1f ms (expected %.1f%s): %s | %s",
             hang ? "HANG" : "stutter", no, (unsigned long long)now.swaps, ms, expected_ms(),
             live ? ", reported live" : "", r2, d2);
@@ -669,24 +743,30 @@ static void display_eval(uint32_t id, const FrameT *f)
     double target = exp;                /* its vblank, ms after the previous front */
     const GuestWin *g = guest_win(id);
     char reason[96];
+    HleHitchCause cause = HLE_DIAG_UNKNOWN;
     if (!late) {
+        cause = HLE_DIAG_PRESENTATION;
         snprintf(reason, sizeof(reason), "%u frame%s dropped: shown %.0f ms after front",
                  skipped, skipped > 1 ? "s" : "", tu - tf);
     } else if (!hr || tr > target + 1.0) {
         /* not ready by its vblank: the guest frame ran long, or the render
          * thread or the GPU took long, or the swap came in just too late */
         if (g) {
+            cause = g->cause;
             snprintf(reason, sizeof(reason), "guest %.0f ms: %s", g->ms, g->reason);
         } else if (!hw || tw - ts > vb) {
             double cms = pcomp ? t2ms(comp - pcomp) : 0.0;
             if (cms >= 0.5 * (tw - ts)) {
+                if (cms > 0) cause = HLE_DIAG_PIPELINE;
                 snprintf(reason, sizeof(reason), "render thread late: pipeline compiles %.0f ms "
                          "(slot written %.0f ms after the swap)", cms, tw - ts);
             } else {
+                cause = HLE_DIAG_RENDER;
                 snprintf(reason, sizeof(reason), "render thread late: slot written %.0f ms "
                          "after the swap", tw - ts);
             }
         } else if (tr - tw > 0.5 * exp) {
+            cause = HLE_DIAG_GPU;
             snprintf(reason, sizeof(reason), "GPU late: done %.0f ms after the write",
                      tr - tw);
         } else {
@@ -697,13 +777,16 @@ static void display_eval(uint32_t id, const FrameT *f)
         /* push-buffer mode: the guest's vblank handler (or display start)
          * shows a frame, not the presentation interval */
         if (g) {
+            cause = g->cause;
             snprintf(reason, sizeof(reason), "guest flipped %.0f ms late (guest %.0f ms: %s)",
                      tl - target, g->ms, g->reason);
         } else {
+            cause = HLE_DIAG_GUEST;
             snprintf(reason, sizeof(reason), "guest flipped %.0f ms after its vblank, ready "
                      "%.0f ms before", tl - target, target - tr);
         }
     } else {
+        cause = HLE_DIAG_PRESENTATION;
         snprintf(reason, sizeof(reason), "presentation late: ready %.0f ms before its vblank, "
                  "front %.0f ms after", target - tr, tf - target);
     }
@@ -730,12 +813,15 @@ static void display_eval(uint32_t id, const FrameT *f)
                  "gap %.0f ms), UI pickups %.0f ms apart", nw, nr, nf,
                  MAX(fgap, g_h.shown_front / 1000.0 - plast), (f->t[HLE_FR_SHOWN] - pshown) / 1000.0);
         if (nf && nf == skipped) {
+            cause = HLE_DIAG_PRESENTATION;
             snprintf(reason, sizeof(reason), "UI missed %u front frame%s (pickups %.0f ms apart)",
                      nf, nf > 1 ? "s" : "", (f->t[HLE_FR_SHOWN] - pshown) / 1000.0);
         } else if (nw < skipped) {
+            cause = HLE_DIAG_RENDER;
             snprintf(reason, sizeof(reason), "%u frame%s got no display slot (slots full)",
                      skipped - nw, skipped - nw > 1 ? "s" : "");
         } else if (nf < skipped) {
+            cause = HLE_DIAG_PRESENTATION;
             snprintf(reason, sizeof(reason), "%u written frame%s never made front",
                      skipped - nf, skipped - nf > 1 ? "s" : "");
         }
@@ -748,6 +834,7 @@ static void display_eval(uint32_t id, const FrameT *f)
     l->ms = fint;
     hle_strlcpy(l->reason, sizeof(l->reason), reason);
     hle_mutex_unlock(&g_h.mx);
+    record_hitch(id, f->t[HLE_FR_SHOWN], fint, cause);
     char fl[24] = "";
     if (hl) {
         snprintf(fl, sizeof(fl), " flip %+.1f", tl);

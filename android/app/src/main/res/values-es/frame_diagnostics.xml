@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_diag_title">Diagnóstico de fotogramas</string>
+    <string name="frame_diag_live">Mostrar gráfico durante el juego</string>
+    <string name="frame_diag_guest">Xbox</string>
+    <string name="frame_diag_queued">Cola</string>
+    <string name="frame_diag_displayed">Pantalla</string>
+    <string name="frame_diag_scale">Tiempo de fotograma · 0–%1$d ms</string>
+    <string name="frame_diag_axis">−%1$d s → Ahora</string>
+    <string name="frame_diag_value">%1$s %2$.1f ms</string>
+    <string name="frame_diag_unavailable">%1$s —</string>
+    <string name="frame_diag_incident">%1$.0f ms · Posible causa: %2$s</string>
+    <string name="frame_diag_no_incidents">Sin tirones registrados en este intervalo</string>
+    <string name="frame_diag_waiting">Esperando mediciones de fotogramas</string>
+    <string name="frame_diag_unknown">causa desconocida</string>
+    <string name="frame_diag_pipeline">compilación de la canalización gráfica</string>
+    <string name="frame_diag_gpu">espera de la GPU</string>
+    <string name="frame_diag_renderer">retraso de renderizado</string>
+    <string name="frame_diag_disc">lectura de la imagen de disco</string>
+    <string name="frame_diag_jit">actividad del JIT</string>
+    <string name="frame_diag_guest_cpu">retraso de la CPU de Xbox</string>
+    <string name="frame_diag_presentation">retraso al mostrar el fotograma</string>
+    <string name="frame_diag_scheduling">retraso en la planificación de la vCPU</string>
+    <string name="frame_diag_private">El archivo JSON solo contiene mediciones, estadísticas y categorías de causas.</string>
+    <string name="frame_diag_export">Exportar JSON</string>
+    <string name="frame_diag_export_saved">Informe de fotogramas guardado</string>
+    <string name="frame_diag_export_failed">No se pudo guardar el informe de fotogramas</string>
+</resources>

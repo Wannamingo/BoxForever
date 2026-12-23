@@ -51,6 +51,7 @@
 #include <time.h>
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/frame_metrics.h"
+#include "hw/xbox/hle/hitch.h"
 #include "hw/xbox/hle/util/thread.h"
 #include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/back.h"
@@ -320,6 +321,38 @@ EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivit
                        (jlong)callbacks, (jlong)samples };
     jlongArray result = (*env)->NewLongArray(env, 5);
     if (result) (*env)->SetLongArrayRegion(env, result, 0, 5, fields);
+    return result;
+}
+
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetFrameDiagnostics(
+    JNIEnv *env, jclass cls, jboolean enabled)
+{
+    hle_hitch_capture(enabled != JNI_FALSE);
+}
+
+/* Version, bucket duration, bucket count, event count, three series, then event triples. */
+EXPORT JNIEXPORT jintArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetFrameDiagnostics(
+    JNIEnv *env, jclass cls)
+{
+    HleFrameGraph graph;
+    hle_frames_graph(hle_now_ns(), &graph);
+    HleHitchEvent events[HLE_DIAG_EVENTS];
+    const uint64_t end_us = graph.end_ns / 1000;
+    const unsigned count = hle_hitch_events(graph.first_ns / 1000, end_us, events);
+    jint fields[4 + HLE_FRAMES_SERIES * HLE_FRAME_GRAPH_BUCKETS + 3 * HLE_DIAG_EVENTS] = {
+        1, HLE_FRAME_GRAPH_BUCKET_US, HLE_FRAME_GRAPH_BUCKETS, (jint)count,
+    };
+    jsize i = 4;
+    for (unsigned s = 0; s < HLE_FRAMES_SERIES; s++) {
+        for (unsigned b = 0; b < HLE_FRAME_GRAPH_BUCKETS; b++) fields[i++] = (jint)graph.peak_us[s][b];
+    }
+    for (unsigned e = 0; e < count; e++) {
+        fields[i++] = (jint)(end_us - events[e].end_us);
+        fields[i++] = (jint)events[e].duration_us;
+        fields[i++] = (jint)events[e].cause;
+    }
+    jintArray result = (*env)->NewIntArray(env, i);
+    if (result) (*env)->SetIntArrayRegion(env, result, 0, i, fields);
     return result;
 }
 
@@ -622,8 +655,6 @@ EXPORT JNIEXPORT jint JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 /* The HLE GPU's stutter and hang monitor for the overlay, under the FPS line
  * (as the xemu-based app shows it): counts, the ongoing or last hang, the
  * last stutter; "" with nothing to show. */
-bool hle_hitch_overlay(char *buf, size_t n);
-
 EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetHleHitches(JNIEnv *env,
                                                                                               jclass cls)
 {

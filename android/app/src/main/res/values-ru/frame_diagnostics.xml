@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_diag_title">Диагностика кадров</string>
+    <string name="frame_diag_live">Показывать график в игре</string>
+    <string name="frame_diag_guest">Xbox</string>
+    <string name="frame_diag_queued">Очередь</string>
+    <string name="frame_diag_displayed">Экран</string>
+    <string name="frame_diag_scale">Время кадра · 0–%1$d мс</string>
+    <string name="frame_diag_axis">−%1$d с → Сейчас</string>
+    <string name="frame_diag_value">%1$s %2$.1f мс</string>
+    <string name="frame_diag_unavailable">%1$s —</string>
+    <string name="frame_diag_incident">%1$.0f мс · Вероятно, %2$s</string>
+    <string name="frame_diag_no_incidents">В этом окне нет записанных рывков</string>
+    <string name="frame_diag_waiting">Ожидание замеров времени кадра</string>
+    <string name="frame_diag_unknown">причина неясна</string>
+    <string name="frame_diag_pipeline">компиляция графического конвейера</string>
+    <string name="frame_diag_gpu">ожидание GPU</string>
+    <string name="frame_diag_renderer">задержка рендера</string>
+    <string name="frame_diag_disc">чтение образа</string>
+    <string name="frame_diag_jit">работа JIT</string>
+    <string name="frame_diag_guest_cpu">задержка процессора Xbox</string>
+    <string name="frame_diag_presentation">задержка вывода кадра</string>
+    <string name="frame_diag_scheduling">задержка планирования vCPU</string>
+    <string name="frame_diag_private">В JSON сохраняются только замеры, статистика и категории причин.</string>
+    <string name="frame_diag_export">Экспорт JSON</string>
+    <string name="frame_diag_export_saved">Отчёт о кадрах сохранён</string>
+    <string name="frame_diag_export_failed">Не удалось сохранить отчёт о кадрах</string>
+</resources>

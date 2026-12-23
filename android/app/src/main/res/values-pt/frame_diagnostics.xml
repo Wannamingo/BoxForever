@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_diag_title">Diagnóstico de quadros</string>
+    <string name="frame_diag_live">Mostrar gráfico durante o jogo</string>
+    <string name="frame_diag_guest">Xbox</string>
+    <string name="frame_diag_queued">Fila</string>
+    <string name="frame_diag_displayed">Tela</string>
+    <string name="frame_diag_scale">Tempo de quadro · 0–%1$d ms</string>
+    <string name="frame_diag_axis">−%1$d s → Agora</string>
+    <string name="frame_diag_value">%1$s %2$.1f ms</string>
+    <string name="frame_diag_unavailable">%1$s —</string>
+    <string name="frame_diag_incident">%1$.0f ms · Provável causa: %2$s</string>
+    <string name="frame_diag_no_incidents">Sem travadas registradas neste intervalo</string>
+    <string name="frame_diag_waiting">Aguardando medições dos quadros</string>
+    <string name="frame_diag_unknown">causa desconhecida</string>
+    <string name="frame_diag_pipeline">compilação do pipeline gráfico</string>
+    <string name="frame_diag_gpu">espera da GPU</string>
+    <string name="frame_diag_renderer">atraso na renderização</string>
+    <string name="frame_diag_disc">leitura da imagem de disco</string>
+    <string name="frame_diag_jit">atividade do JIT</string>
+    <string name="frame_diag_guest_cpu">atraso da CPU do Xbox</string>
+    <string name="frame_diag_presentation">atraso na exibição do quadro</string>
+    <string name="frame_diag_scheduling">atraso no agendamento da vCPU</string>
+    <string name="frame_diag_private">O arquivo JSON contém apenas medições, estatísticas e categorias de causas.</string>
+    <string name="frame_diag_export">Exportar JSON</string>
+    <string name="frame_diag_export_saved">Relatório de quadros salvo</string>
+    <string name="frame_diag_export_failed">Não foi possível salvar o relatório de quadros</string>
+</resources>

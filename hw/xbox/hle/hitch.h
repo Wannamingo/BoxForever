@@ -110,6 +110,29 @@ void hle_hitch_gpu_done(void);
 /* overlay text (lines separated by '\n'); false = nothing to show */
 bool hle_hitch_overlay(char *buf, size_t n);
 
+/* Values are shared with the Android diagnostics report schema. */
+typedef enum HleHitchCause {
+    HLE_DIAG_UNKNOWN = 0,
+    HLE_DIAG_PIPELINE = 1,
+    HLE_DIAG_GPU = 2,
+    HLE_DIAG_RENDER = 3,
+    HLE_DIAG_DISC = 4,
+    HLE_DIAG_JIT = 5,
+    HLE_DIAG_GUEST = 6,
+    HLE_DIAG_PRESENTATION = 7,
+    HLE_DIAG_SCHEDULING = 8,
+} HleHitchCause;
+
+enum { HLE_DIAG_EVENTS = 16 };
+typedef struct HleHitchEvent {
+    uint64_t end_us;
+    uint32_t duration_us;
+    HleHitchCause cause;
+} HleHitchEvent;
+
+void hle_hitch_capture(bool enabled);
+unsigned hle_hitch_events(uint64_t from_us, uint64_t to_us, HleHitchEvent out[HLE_DIAG_EVENTS]);
+
 /* The vCPU's PC for the samplers (stalls here, the perf capture in hle.c),
  * from a front end whose vCPU state is not first_cpu's env (the native core:
  * env only changes at hooks and kernel calls). True with *pc the guest EIP,

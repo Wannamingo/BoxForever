@@ -216,6 +216,35 @@ static void report_preserves_intervals_at_pause(void)
     puts("PASS report preserves pre-pause intervals without adding pause time or crossing epochs");
 }
 
+static void graph_retains_a_spike_at_pause(void)
+{
+    start();
+    const unsigned at[] = {100, 133, 166, 299, 332};
+    for (unsigned i = 0; i < sizeof(at) / sizeof(*at); i++) {
+        const uint64_t now = at[i] * MS;
+        HleFrameId id = front(i + 1, HLE_FRAME_GUEST, now);
+        queue(id, i + 1, now + MS);
+    }
+    HleFrameGraph graph;
+    hle_frames_graph(350 * MS, &graph);
+    CHECK(graph.first_ns == 100 * MS);
+    const unsigned last = HLE_FRAME_GRAPH_BUCKETS - 1;
+    CHECK(graph.peak_us[HLE_FRAMES_GUEST][last] == 133000);
+    CHECK(graph.peak_us[HLE_FRAMES_QUEUED][last - 2] == 33000);
+    CHECK(graph.peak_us[HLE_FRAMES_DISPLAYED][last] == 0);
+
+    hle_frames_pause(true, 350 * MS);
+    hle_frames_surface(false);
+    hle_frames_graph(10000 * MS, &graph);
+    CHECK(graph.end_ns == 350 * MS && graph.peak_us[HLE_FRAMES_GUEST][last] == 133000);
+    hle_frames_pause(false, 10000 * MS);
+    hle_frames_surface(true);
+    front(6, HLE_FRAME_GUEST, 10010 * MS);
+    hle_frames_graph(10020 * MS, &graph);
+    CHECK(graph.peak_us[HLE_FRAMES_GUEST][last] == 0);
+    puts("PASS graph keeps the worst interval in each bin, freezes at pause and excludes missing timings");
+}
+
 int main(void)
 {
     sixty_to_fifty();
@@ -226,5 +255,6 @@ int main(void)
     resets_and_age();
     sparse_hitch();
     report_preserves_intervals_at_pause();
+    graph_retains_a_spike_at_pause();
     return 0;
 }

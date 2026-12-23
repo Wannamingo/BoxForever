@@ -87,6 +87,8 @@ import com.rfandango.haku_x.data.PostShaders
 import com.rfandango.haku_x.data.SlangPresets
 import com.rfandango.haku_x.data.ProblemReport
 import com.rfandango.haku_x.data.PresentationMetrics
+import com.rfandango.haku_x.data.FrameDiagnostics
+import com.rfandango.haku_x.ui.FrameDiagnosticsGraph
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.XboxDisc
@@ -147,6 +149,17 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var gyroscope: GameGyroscope? = null
   private var fpsView: TextView? = null
   private var hitchView: TextView? = null
+  private var frameDiagnosticsEnabled = false
+  private var frameDiagnosticsGraph: FrameDiagnosticsGraph? = null
+  private var pendingFrameDiagnostics: ByteArray? = null
+  private val frameDiagnosticsPoll = object : Runnable {
+    override fun run() {
+      val graph = frameDiagnosticsGraph ?: return
+      if (graph.visibility != View.VISIBLE) return
+      graph.render(FrameDiagnostics.from(nativeGetFrameDiagnostics()))
+      fpsHandler.postDelayed(this, 250L)
+    }
+  }
   /* the settings' overlays, read as the game comes back (onResume) */
   private var fpsOn = false
   private var hudOptions = com.rfandango.haku_x.data.HudOptions()
@@ -909,6 +922,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       pausePending = false
     }
     rewind?.setPlaying(!want && !fatalShown && !relaunchStarted)
+    syncFrameDiagnostics()
     syncGyroscope()
     syncGameSpeed()
   }
@@ -1202,6 +1216,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     roomDiagnostics?.dismiss()
     gameRoomVoice?.stopTalking()
     if (roomBound) unbindService(roomControl)
+    setFrameDiagnostics(false)
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
     menuGameSpeed = 100
@@ -1474,6 +1489,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   @Suppress("DEPRECATION")
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == EXPORT_FRAME_DIAGNOSTICS) {
+      finishFrameDiagnosticsExport(resultCode, data)
+      return
+    }
     if (requestCode != PICK_TRAINER || resultCode != RESULT_OK) return
     val source = data?.data ?: return
     val release = trainerRelease ?: return
@@ -1785,6 +1804,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val pins = getSharedPreferences("pause_pins", MODE_PRIVATE).getStringSet("pins", emptySet()).orEmpty()
     val quick = pauseSettings()
     item(PauseActionId.QUICK_SETTINGS, R.string.interface_quick_settings) {}
+    item(PauseActionId.FRAME_DIAGNOSTICS, R.string.frame_diag_title, ::showFrameDiagnostics)
     items += quick.map {
       PauseMenu.Action(it.id, it.label, it.open, it.id == PauseActionId.TOUCH_PROFILE || it.key in pins)
     }
@@ -1874,6 +1894,121 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     fpsHandler.removeCallbacks(dismissRoomGuide)
     roomGuide?.let { guide -> (guide.parent as? ViewGroup)?.removeView(guide) }
     roomGuide = null
+  }
+
+  private fun setFrameDiagnostics(enabled: Boolean) {
+    if (frameDiagnosticsEnabled == enabled) return
+    frameDiagnosticsEnabled = enabled
+    nativeSetFrameDiagnostics(enabled)
+    syncFrameDiagnostics()
+  }
+
+  private fun syncFrameDiagnostics() {
+    val show = frameDiagnosticsEnabled && nativePaused != true && !fatalShown && !relaunchStarted
+    if (!show) {
+      fpsHandler.removeCallbacks(frameDiagnosticsPoll)
+      frameDiagnosticsGraph?.visibility = View.GONE
+      return
+    }
+    val layout = mLayout ?: return
+    val existing = frameDiagnosticsGraph
+    if (existing?.visibility == View.VISIBLE) return
+    val graph = existing ?: FrameDiagnosticsGraph(this).also {
+      frameDiagnosticsGraph = it
+      val dm = resources.displayMetrics
+      val width = minOf((320 * dm.density).toInt(), dm.widthPixels * 54 / 100)
+      val height = (FrameDiagnosticsGraph.heightDp(this) * dm.density).toInt()
+      val params = RelativeLayout.LayoutParams(width, height).apply {
+        addRule(RelativeLayout.ALIGN_PARENT_TOP)
+        addRule(RelativeLayout.ALIGN_PARENT_END)
+        topMargin = (36 * dm.density).toInt()
+        marginEnd = (8 * dm.density).toInt()
+      }
+      layout.addView(it, params)
+    }
+    graph.visibility = View.VISIBLE
+    fpsHandler.removeCallbacks(frameDiagnosticsPoll)
+    fpsHandler.post(frameDiagnosticsPoll)
+  }
+
+  private fun showFrameDiagnostics() {
+    val wasEnabled = frameDiagnosticsEnabled
+    val snapshot = FrameDiagnostics.from(nativeGetFrameDiagnostics())
+    val d = resources.displayMetrics.density
+    val panel = android.widget.LinearLayout(this).apply {
+      orientation = android.widget.LinearLayout.VERTICAL
+      val pad = (18 * d).toInt()
+      setPadding(pad, (8 * d).toInt(), pad, (8 * d).toInt())
+      addView(android.widget.Switch(this@NativeCoreActivity).apply {
+        setText(R.string.frame_diag_live)
+        isChecked = frameDiagnosticsEnabled
+        setOnCheckedChangeListener { _, checked -> setFrameDiagnostics(checked) }
+      }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      addView(FrameDiagnosticsGraph(this@NativeCoreActivity).apply { render(snapshot) },
+        ViewGroup.LayoutParams.MATCH_PARENT, (FrameDiagnosticsGraph.heightDp(this@NativeCoreActivity) * d).toInt())
+      addView(TextView(this@NativeCoreActivity).apply {
+        setText(R.string.frame_diag_private)
+        setPadding(0, (8 * d).toInt(), 0, 0)
+      }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+    val body = android.widget.ScrollView(this).apply { addView(panel) }
+    val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.frame_diag_title).setView(body)
+      .setNegativeButton(android.R.string.cancel, null)
+      .setPositiveButton(R.string.frame_diag_export, null))
+    dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply {
+      isEnabled = snapshot?.hasSamples == true
+      setOnClickListener {
+        if (snapshot != null) {
+          val metrics = PresentationMetrics.from(nativeGetPresentationStats(true))
+          exportFrameDiagnostics(snapshot.export(metrics, wasEnabled))
+        }
+      }
+    }
+    dialog.setOnKeyListener { _, key, event ->
+      when (key) {
+        KeyEvent.KEYCODE_BUTTON_A -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.currentFocus?.performClick()
+          true
+        }
+        KeyEvent.KEYCODE_BUTTON_B -> {
+          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.dismiss()
+          true
+        }
+        else -> false
+      }
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun exportFrameDiagnostics(report: ByteArray) {
+    if (pendingFrameDiagnostics != null) return
+    pendingFrameDiagnostics = report
+    runCatching {
+      startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "BoxForever-FRAME-DIAGNOSTICS.json"),
+        EXPORT_FRAME_DIAGNOSTICS)
+    }.onFailure {
+      pendingFrameDiagnostics = null
+      Toast.makeText(this, R.string.frame_diag_export_failed, Toast.LENGTH_LONG).show()
+    }
+  }
+
+  private fun finishFrameDiagnosticsExport(resultCode: Int, data: Intent?) {
+    val report = pendingFrameDiagnostics
+    pendingFrameDiagnostics = null
+    if (resultCode != RESULT_OK || report == null) return
+    val target = data?.data ?: return
+    Thread {
+      val saved = runCatching {
+        requireNotNull(contentResolver.openOutputStream(target, "wt")).use { it.write(report) }
+      }.isSuccess
+      runOnUiThread {
+        if (!isFinishing && !isDestroyed) {
+          Toast.makeText(this, if (saved) R.string.frame_diag_export_saved else R.string.frame_diag_export_failed,
+            Toast.LENGTH_LONG).show()
+        }
+      }
+    }.start()
   }
 
   private fun showGameSpeed() {
@@ -2842,6 +2977,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     internal const val EXTRA_SESSION_READ_TIMING = "session_read_timing"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */
     private const val PICK_TRAINER = 0x422
+    private const val EXPORT_FRAME_DIAGNOSTICS = 0x423
     const val EXTRA_RESTART = "restart"
     /** The dashboard's title ID (xboxdash.xbe's certificate): its settings and savestates' key. */
     private const val DASHBOARD_TITLE_ID = 0xFFFE0000L
@@ -2885,6 +3021,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     external fun nativeGetFrameStats(): FloatArray?
     @JvmStatic external fun nativeGetProblemStats(): LongArray?
     @JvmStatic external fun nativeGetPresentationStats(forReport: Boolean): LongArray?
+    @JvmStatic private external fun nativeGetFrameDiagnostics(): IntArray?
+    @JvmStatic private external fun nativeSetFrameDiagnostics(enabled: Boolean)
 
     @JvmStatic external fun nativeMeasureStart()
     @JvmStatic external fun nativeMeasureEnd(): DoubleArray

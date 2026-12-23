@@ -41,4 +41,14 @@ HleFrameSnapshot hle_frames_snapshot(uint64_t now);
 /* Report intervals are measured at the pause boundary until emulation resumes. */
 HleFrameSnapshot hle_frames_report_snapshot(uint64_t now);
 
+enum { HLE_FRAME_GRAPH_BUCKETS = 100, HLE_FRAME_GRAPH_BUCKET_US = 80000 };
+
+typedef struct HleFrameGraph {
+    uint64_t end_ns, first_ns;
+    uint32_t peak_us[HLE_FRAMES_SERIES][HLE_FRAME_GRAPH_BUCKETS];
+} HleFrameGraph;
+
+/* Recent per-bucket maxima on a shared time axis; zero means no sample. */
+void hle_frames_graph(uint64_t now, HleFrameGraph *out);
+
 #endif

@@ -375,3 +375,37 @@ HleFrameSnapshot hle_frames_report_snapshot(uint64_t now)
 {
     return snapshot(now, true);
 }
+
+void hle_frames_graph(uint64_t now, HleFrameGraph *out)
+{
+    Series copy[HLE_FRAMES_SERIES];
+    pthread_mutex_lock(&lock);
+    const bool paused = m.paused && m.paused_totals.sampled_ns;
+    memcpy(copy, paused ? m.paused_series : m.series, sizeof(copy));
+    if (paused) now = m.paused_totals.sampled_ns;
+    pthread_mutex_unlock(&lock);
+
+    const uint64_t width_ns = HLE_FRAME_GRAPH_BUCKET_US * 1000ull;
+    const uint64_t window_ns = HLE_FRAME_GRAPH_BUCKETS * width_ns;
+    *out = (HleFrameGraph){.end_ns = now};
+    for (unsigned j = 0; j < HLE_FRAMES_SERIES; j++) {
+        const Series *s = &copy[j];
+        const unsigned oldest = (s->next + HISTORY - s->count) % HISTORY;
+        uint64_t last = 0;
+        for (unsigned i = 0; i < s->count; i++) {
+            const uint64_t t = s->time[(oldest + i) % HISTORY];
+            if (t > now) break;
+            const uint64_t age = now - t;
+            if (age < window_ns) {
+                if (!out->first_ns || t < out->first_ns) out->first_ns = t;
+                if (last) {
+                    const unsigned bucket = HLE_FRAME_GRAPH_BUCKETS - 1 - age / width_ns;
+                    const uint64_t duration = (t - last + 999) / 1000;
+                    const uint32_t us = duration > INT32_MAX ? INT32_MAX : (uint32_t)duration;
+                    if (us > out->peak_us[j][bucket]) out->peak_us[j][bucket] = us;
+                }
+            }
+            last = t;
+        }
+    }
+}
