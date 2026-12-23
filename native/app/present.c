@@ -423,8 +423,8 @@ bool nc_present_frame(struct ANativeWindow *win)
     uint64_t output_interval = g_present_interval;
     bool framegen = false;
 #ifdef HAKUX_FRAME_GENERATION_QA
-    const bool request_fg = __atomic_load_n(&g_framegen_requested, __ATOMIC_RELAXED) &&
-        win && (!g_fps_limit || g_fps_limit >= 60) && !nc_paused() && nc_ke_speed() == 100 &&
+    const bool want_fg = __atomic_load_n(&g_framegen_requested, __ATOMIC_RELAXED);
+    const bool request_fg = want_fg && win && (!g_fps_limit || g_fps_limit >= 60) && !nc_paused() && nc_ke_speed() == 100 &&
         !fxaa && !shader && !(loupe & LOUPE_ACTIVE) && upscale != HLE_UPSCALE_FSR;
 #else
     const bool request_fg = false;
@@ -432,11 +432,13 @@ bool nc_present_frame(struct ANativeWindow *win)
     const uint64_t tick = ((output_interval || request_fg) && win) || tracing ?
         nc_dev_nv2a_next_vsync(now, &panel) : 0;
 #ifdef HAKUX_FRAME_GENERATION_QA
-    framegen = request_fg && ((panel >= 7900000 && panel <= 8800000) ||
-                              (panel >= 15900000 && panel <= 17400000));
-    const bool turning = framegen_turning(framegen, now);
-    framegen = hle_present_framegen_enable(framegen && !turning);
-    if (framegen) output_interval = 1000000000ull / 60;
+    const uint64_t slot_ns = panel >= 7900000 && panel <= 8800000 ? 2 * panel :
+                             panel >= 15900000 && panel <= 17400000 ? panel : 0;
+    const bool eligible = request_fg && slot_ns;
+    const bool turning = framegen_turning(eligible, now);
+    const HleFgState bypass = !want_fg ? HLE_FG_OFF : turning ? HLE_FG_TURNING : HLE_FG_UNAVAILABLE;
+    framegen = hle_present_framegen_enable(eligible && !turning, slot_ns, bypass);
+    if (framegen && slot_ns) output_interval = slot_ns;
 #endif
     const unsigned divisor = win ? nc_present_panel_divisor(output_interval, panel) : 0;
     if (divisor != g_panel_divisor || panel > g_panel_period + 500000 ||

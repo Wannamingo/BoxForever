@@ -348,8 +348,14 @@ EXPORT JNIEXPORT jintArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity
     HleHitchEvent events[HLE_DIAG_EVENTS];
     const uint64_t end_us = graph.end_ns / 1000;
     const unsigned count = hle_hitch_events(graph.first_ns / 1000, end_us, events);
-    jint fields[4 + HLE_FRAMES_SERIES * HLE_FRAME_GRAPH_BUCKETS + 3 * HLE_DIAG_EVENTS] = {
-        1, HLE_FRAME_GRAPH_BUCKET_US, HLE_FRAME_GRAPH_BUCKETS, (jint)count,
+#ifdef HAKUX_FRAME_GENERATION_QA
+    const HleFgWindow fg = hle_frames_fg_window(graph.end_ns);
+    enum { SCHEMA = 2, FG_FIELDS = 13 };
+#else
+    enum { SCHEMA = 1, FG_FIELDS = 0 };
+#endif
+    jint fields[4 + HLE_FRAMES_SERIES * HLE_FRAME_GRAPH_BUCKETS + 3 * HLE_DIAG_EVENTS + FG_FIELDS] = {
+        SCHEMA, HLE_FRAME_GRAPH_BUCKET_US, HLE_FRAME_GRAPH_BUCKETS, (jint)count,
     };
     jsize i = 4;
     for (unsigned s = 0; s < HLE_FRAMES_SERIES; s++) {
@@ -360,6 +366,17 @@ EXPORT JNIEXPORT jintArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity
         fields[i++] = (jint)events[e].duration_us;
         fields[i++] = (jint)events[e].cause;
     }
+#ifdef HAKUX_FRAME_GENERATION_QA
+    fields[i++] = (jint)fg.state;
+    fields[i++] = fg.timing_supported;
+    fields[i++] = (jint)fg.guest_queued;
+    fields[i++] = (jint)fg.guest_shown;
+    for (unsigned k = 0; k < HLE_FG_KINDS; k++) fields[i++] = (jint)fg.queued[k];
+    for (unsigned k = 0; k < HLE_FG_KINDS; k++) fields[i++] = (jint)fg.shown[k];
+    fields[i++] = (jint)fg.gpu_samples;
+    fields[i++] = (jint)fg.gpu_mean_us;
+    fields[i++] = (jint)fg.gpu_max_us;
+#endif
     jintArray result = (*env)->NewIntArray(env, i);
     if (result) (*env)->SetIntArrayRegion(env, result, 0, i, fields);
     return result;

@@ -36,4 +36,21 @@ class FrameDiagnosticsTest {
     assertFalse(frame.hasSamples)
     assertTrue(frame.incidents.isEmpty())
   }
+
+  @Test fun generationCountsKeepFallbacksAndMissingDisplayTelemetrySeparate() {
+    val prefix = intArrayOf(2, 80_000, 1, 0, 33_100, 33_300, 0)
+    val fg = intArrayOf(4, 0, 5, 0, 4, 1, 2, 0, 0, 0, 3, 5400, 7000)
+    val frame = requireNotNull(FrameDiagnostics.from(prefix + fg))
+    val report = JSONObject(frame.export(null, liveEnabled = true).decodeToString())
+    assertEquals(2, report.getInt("schema_version"))
+    val section = report.getJSONObject("zerofg")
+    val queued = section.getJSONObject("queued")
+    assertEquals(5, queued.getInt("original"))
+    assertEquals(4, queued.getInt("generated"))
+    assertEquals(1, queued.getInt("fallback"))
+    assertEquals(2, queued.getInt("unresolved"))
+    assertTrue(section.isNull("shown"))
+    assertEquals(5400, section.getInt("gpu_mean_us"))
+    assertNull(FrameDiagnostics.from(prefix + fg.dropLast(1).toIntArray()))
+  }
 }

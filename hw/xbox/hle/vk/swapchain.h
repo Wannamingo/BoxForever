@@ -44,7 +44,8 @@ uint64_t hle_last_window_present_ns(void);
  * it, the panel keeping the image. A 30 fps title on a 120 Hz panel drew,
  * submitted and presented each frame four times. */
 #ifdef HAKUX_FRAME_GENERATION_QA
-bool hle_present_framegen_enable(bool enable);
+#include "hw/xbox/hle/vk/frame_metrics.h"
+bool hle_present_framegen_enable(bool enable, uint64_t slot_ns, HleFgState bypass);
 #endif
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key);
 /* After an unchanged check, wake when the guest front moves or the deadline expires. */

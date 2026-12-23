@@ -25,4 +25,13 @@
     <string name="frame_diag_export">Экспорт JSON</string>
     <string name="frame_diag_export_saved">Отчёт о кадрах сохранён</string>
     <string name="frame_diag_export_failed">Не удалось сохранить отчёт о кадрах</string>
+    <string name="fg_diag_off">ZeroFG выключен</string>
+    <string name="fg_diag_warming">Ожидание стабильных 30 FPS</string>
+    <string name="fg_diag_budget">Не хватает времени · исходные кадры</string>
+    <string name="fg_diag_turning">Резкое движение · исходные кадры</string>
+    <string name="fg_diag_active">ZeroFG работает</string>
+    <string name="fg_diag_unavailable">Генерация сейчас недоступна</string>
+    <string name="fg_diag_dash">—</string>
+    <string name="fg_diag_counts">%1$d исх. · %2$d ген. · %3$s показ.</string>
+    <string name="fg_diag_cost">%1$s · GPU %2$.1f мс</string>
 </resources>

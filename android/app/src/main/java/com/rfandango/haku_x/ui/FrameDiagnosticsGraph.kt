@@ -6,7 +6,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.text.TextPaint
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.View
+import com.rfandango.haku_x.BuildConfig
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.FrameDiagnostics
 import kotlin.math.ceil
@@ -18,7 +20,7 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
   private val density = resources.displayMetrics.density
   private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.WHITE
-    textSize = 11 * resources.displayMetrics.scaledDensity
+    textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics)
   }
   private val strokes = Paint(Paint.ANTI_ALIAS_FLAG)
   private val labels = intArrayOf(R.string.frame_diag_guest, R.string.frame_diag_queued, R.string.frame_diag_displayed)
@@ -29,6 +31,8 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
   private var scale = ""
   private var footer = ""
   private var axis = ""
+  private var generationCounts = ""
+  private var generationStatus = ""
   private var sample: FrameDiagnostics? = null
 
   init {
@@ -54,7 +58,18 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
       snapshot?.hasSamples == true -> context.getString(R.string.frame_diag_no_incidents)
       else -> context.getString(R.string.frame_diag_waiting)
     }
-    contentDescription = context.getString(R.string.frame_diag_title) + ". " + lastValues.joinToString(". ") + ". " + footer
+    val fg = snapshot?.generation
+    generationCounts = fg?.let {
+      val shown = it.shown?.total?.toString() ?: context.getString(R.string.fg_diag_dash)
+      context.getString(R.string.fg_diag_counts, it.queued.originals, it.queued.generated, shown)
+    }.orEmpty()
+    generationStatus = fg?.let {
+      val state = context.getString(it.state.label)
+      if (it.gpuSamples > 0) context.getString(R.string.fg_diag_cost, state, it.gpuMeanUs / 1000.0)
+      else state
+    }.orEmpty()
+    contentDescription = (listOf(context.getString(R.string.frame_diag_title)) + lastValues +
+      listOf(footer, generationCounts, generationStatus)).filter { it.isNotBlank() }.joinToString(". ")
     invalidate()
   }
 
@@ -65,7 +80,8 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
     val right = width - left
     if (right <= left) return
     val gap = maxOf(14 * d, text.textSize * 1.15f)
-    val top = gap + 3 * d
+    val fgLines = if (BuildConfig.FRAME_GENERATION_QA) 2 else 0
+    val top = gap * (1 + fgLines) + 3 * d
     val bottom = height - 2 * gap - 5 * d
     val row = (bottom - top) / names.size
     if (row <= 0) return
@@ -73,6 +89,10 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
     val plotLeft = left + labelWidth
     text.color = Color.WHITE
     label(canvas, scale, left, gap, right - left)
+    if (fgLines > 0) {
+      label(canvas, generationCounts, left, 2 * gap, right - left)
+      label(canvas, generationStatus, left, 3 * gap, right - left)
+    }
     for (lane in names.indices) {
       val rowTop = top + row * lane
       val base = rowTop + row - 4 * d
@@ -122,6 +142,7 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
 
   companion object {
     fun heightDp(context: Context): Int =
-      (148 * maxOf(1f, context.resources.configuration.fontScale)).roundToInt()
+      ((if (BuildConfig.FRAME_GENERATION_QA) 182 else 148) *
+        maxOf(1f, context.resources.configuration.fontScale)).roundToInt()
   }
 }

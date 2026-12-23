@@ -40,6 +40,9 @@ struct HleFrameGen {
     bool history_layout_set = false;
     bool generated_layout_set = false;
     uint64_t history_sequence = 0;
+    VkQueryPool timestamps{};
+    uint64_t timestamp_mask{};
+    double timestamp_period{};
     VkDescriptorSetLayout guard_descriptors{};
     VkPipelineLayout guard_layout{};
     VkPipeline guard_pipeline{};
@@ -57,6 +60,7 @@ struct HleFrameGen {
     ~HleFrameGen()
     {
         engine.reset();
+        if (timestamps) vk->vkDestroyQueryPool(device, timestamps, nullptr);
         if (guard_results) vk->vkUnmapMemory(device, guard_memory);
         if (guard_pool) vk->vkDestroyDescriptorPool(device, guard_pool, nullptr);
         if (guard_flags) vk->vkDestroyBuffer(device, guard_flags, nullptr);
@@ -126,6 +130,27 @@ struct HleFrameGen {
                 return static_cast<int>(i);
         }
         return -1;
+    }
+
+    bool initTiming(VkPhysicalDevice physical, uint32_t family, unsigned contexts)
+    {
+        uint32_t count = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
+        if (family >= count) return false;
+        std::vector<VkQueueFamilyProperties> families(count);
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families.data());
+        const unsigned bits = families[family].timestampValidBits;
+        if (!bits || bits > 64) return false;
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physical, &properties);
+        timestamp_period = properties.limits.timestampPeriod;
+        if (!(timestamp_period > 0)) return false;
+        timestamp_mask = bits == 64 ? UINT64_MAX : (1ull << bits) - 1;
+        const VkQueryPoolCreateInfo info{
+            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+            .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = contexts * 2,
+        };
+        return vk->vkCreateQueryPool(device, &info, nullptr, &timestamps) == VK_SUCCESS;
     }
 
     bool initGuard(unsigned contexts)
@@ -227,12 +252,20 @@ struct HleFrameGen {
         return vk->vkAllocateDescriptorSets(device, &sets, guard_sets.data()) == VK_SUCCESS;
     }
 
-    bool takeGuardResult(unsigned slot)
+    bool takeResult(unsigned slot, bool *fallback, uint64_t *gpu_ns)
     {
-        // The presenter waited for this frame slot's previous submission.
-        const bool fallback = guard_pending[slot] && guard_results[slot] != 0;
+        if (!guard_pending[slot]) return false;
         guard_pending[slot] = false;
-        return fallback;
+        *fallback = guard_results[slot] != 0;
+        *gpu_ns = 0;
+        uint64_t times[2]{};
+        if (vk->vkGetQueryPoolResults(device, timestamps, slot * 2, 2, sizeof(times),
+                                      times, sizeof(times[0]), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+            const uint64_t ticks = (times[1] - times[0]) & timestamp_mask;
+            const double ns = ticks * timestamp_period;
+            if (ns > 0 && ns < 1000000000.0) *gpu_ns = static_cast<uint64_t>(ns);
+        }
+        return true;
     }
 
     void guard(VkCommandBuffer cmd, unsigned slot, VkImageView current)
@@ -323,7 +356,7 @@ struct HleFrameGen {
 };
 
 HleFrameGen *hle_fg_create(const VolkDeviceTable *vk, VkInstance instance, VkPhysicalDevice physical,
-                          VkDevice device, uint32_t api, bool sync2, bool fp16,
+                          VkDevice device, uint32_t api, uint32_t queue_family, bool sync2, bool fp16,
                           uint32_t width, uint32_t height, unsigned contexts)
 {
     VkFormatProperties format{};
@@ -336,6 +369,10 @@ HleFrameGen *hle_fg_create(const VolkDeviceTable *vk, VkInstance instance, VkPhy
     }
     std::unique_ptr<HleFrameGen> fg(new (std::nothrow) HleFrameGen(vk, device, width, height));
     if (!fg) return nullptr;
+    if (!fg->initTiming(physical, queue_family, contexts)) {
+        __android_log_print(ANDROID_LOG_WARN, Tag, "GPU timestamps unavailable, using guest frames");
+        return nullptr;
+    }
 
     zerofg::CreateInfo info;
     info.vulkan.instance = instance;
@@ -380,10 +417,8 @@ void hle_fg_destroy(HleFrameGen *fg)
 }
 
 VkImageView hle_fg_record(HleFrameGen *fg, VkCommandBuffer cmd, unsigned slot,
-                         VkImage current, VkImageView current_view, bool interpolate,
-                         bool *previous_scene_fallback)
+                         VkImage current, VkImageView current_view, bool interpolate)
 {
-    *previous_scene_fallback = fg->takeGuardResult(slot);
     VkImageView result = VK_NULL_HANDLE;
     if (interpolate && fg->history_layout_set) {
         if (!fg->generated_layout_set) {
@@ -397,9 +432,12 @@ VkImageView hle_fg_record(HleFrameGen *fg, VkCommandBuffer cmd, unsigned slot,
         previous.sequence = fg->history_sequence;
         next.sequence = previous.sequence + 1;
         const auto output = fg->describe(fg->generated.image, fg->generated.view, GeneratedFormat, GeneratedUsage);
+        fg->vk->vkCmdResetQueryPool(cmd, fg->timestamps, slot * 2, 2);
+        fg->vk->vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, fg->timestamps, slot * 2);
         const auto status = fg->engine->Interpolate(cmd, slot, previous, next, 0.5f, output);
         if (status == zerofg::Status::kSuccess) {
             fg->guard(cmd, slot, current_view);
+            fg->vk->vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fg->timestamps, slot * 2 + 1);
             result = output.view;
         } else {
             __android_log_print(ANDROID_LOG_WARN, Tag, "Interpolation failed: ZeroFG status %d", static_cast<int>(status));
@@ -409,4 +447,9 @@ VkImageView hle_fg_record(HleFrameGen *fg, VkCommandBuffer cmd, unsigned slot,
     fg->history_sequence += result ? 1 : 2;
     fg->remember(cmd, current);
     return result;
+}
+
+bool hle_fg_result(HleFrameGen *fg, unsigned slot, bool *scene_fallback, uint64_t *gpu_ns)
+{
+    return fg->takeResult(slot, scene_fallback, gpu_ns);
 }

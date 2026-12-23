@@ -25,4 +25,15 @@
     <string name="frame_diag_export">Exportar JSON</string>
     <string name="frame_diag_export_saved">Informe de fotogramas guardado</string>
     <string name="frame_diag_export_failed">No se pudo guardar el informe de fotogramas</string>
+    <string name="fg_diag_off">ZeroFG desactivado</string>
+    <string name="fg_diag_warming">Esperando 30 FPS estables</string>
+    <string name="fg_diag_budget">Sin margen de tiempo · fotogramas originales</string>
+    <string name="fg_diag_turning">Movimiento rápido · fotogramas originales</string>
+    <string name="fg_diag_active">ZeroFG activo</string>
+    <string name="fg_diag_unavailable">La generación no está disponible</string>
+    <string name="fg_diag_dash">—</string>
+    <string name="fg_diag_counts">%1$d orig. · %2$d gen. · %3$s mostr.</string>
+    <string name="fg_diag_cost">%1$s · GPU %2$.1f ms</string>
+    <string name="pause_frame_generation_off">Adaptativo 30→60 · Desactivado</string>
+    <string name="pause_frame_generation_on">Adaptativo 30→60 · Activado</string>
 </resources>

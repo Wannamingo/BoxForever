@@ -1,3 +1,4 @@
+#include "hw/xbox/hle/vk/framegen_policy.h"
 #include "hw/xbox/hle/vk/frame_metrics.h"
 
 #include <stdio.h>
@@ -245,6 +246,62 @@ static void graph_retains_a_spike_at_pause(void)
     puts("PASS graph keeps the worst interval in each bin, freezes at pause and excludes missing timings");
 }
 
+static void adaptive_frame_budget(void)
+{
+    HleFgBudget budget = {.slot_ns = 16666667};
+    for (unsigned i = 1; i < HLE_FG_STABLE_INTERVALS; i++) {
+        CHECK(!hle_fg_cadence(&budget, 33333333));
+    }
+    CHECK(hle_fg_cadence(&budget, 33333333));
+    CHECK(!hle_fg_cadence(&budget, 40000000));
+    CHECK(!hle_fg_cadence(&budget, 16666667));
+
+    uint64_t now = 100 * MS;
+    CHECK(hle_fg_has_budget(&budget, now, now - 19 * MS, now + 17 * MS, false));
+    CHECK(!hle_fg_has_budget(&budget, now, now - 19 * MS, now + 10 * MS, false));
+    CHECK(!hle_fg_has_budget(&budget, now, now - 19 * MS, now + 17 * MS, true));
+    CHECK(!hle_fg_has_budget(&budget, now, now - 38 * MS, now + 17 * MS, false));
+    hle_fg_cost(&budget, now, 15 * MS);
+    CHECK(!hle_fg_has_budget(&budget, now + 500 * MS, now + 480 * MS, 0, false));
+    now += HLE_FG_COOLDOWN_MS * MS;
+    CHECK(hle_fg_has_budget(&budget, now, now - 19 * MS, 0, false));
+    hle_fg_cost(&budget, now, 4 * MS);
+    CHECK(hle_fg_has_budget(&budget, now, now - 19 * MS, now + 10 * MS, false));
+    puts("PASS adaptive midpoint cadence, deadline, in-flight work and over-budget cooldown");
+}
+
+static void generated_frames_are_classified_after_gpu_completion(void)
+{
+    start();
+    hle_frames_fg_state(HLE_FG_ACTIVE);
+    hle_frames_fg_timing(true);
+    HleFrameId original = front(1, HLE_FRAME_GUEST, 100 * MS);
+    queue(original, 1, 101 * MS);
+    hle_frames_displayed(vk_epoch, 1, 116 * MS);
+    hle_frames_fg_queued(1, vk_epoch, 2, 117 * MS);
+    hle_frames_fg_queued(2, vk_epoch, 3, 134 * MS);
+    hle_frames_fg_queued(3, vk_epoch, 4, 150 * MS);
+    hle_frames_displayed(vk_epoch, 2, 132 * MS);
+    hle_frames_displayed(vk_epoch, 3, 149 * MS);
+    HleFgWindow fg = hle_frames_fg_window(152 * MS);
+    CHECK(fg.guest_queued == 1 && fg.guest_shown == 1);
+    CHECK(fg.queued[HLE_FG_UNRESOLVED] == 3 && fg.shown[HLE_FG_UNRESOLVED] == 2);
+    hle_frames_fg_result(1, false, 5 * MS);
+    hle_frames_fg_result(2, true, 7 * MS);
+    hle_frames_fg_result(3, false, 6 * MS);
+    hle_frames_pause(true, 165 * MS);
+    hle_frames_fg_state(HLE_FG_OFF);
+    fg = hle_frames_fg_window(20000 * MS);
+    CHECK(fg.state == HLE_FG_ACTIVE && fg.timing_supported);
+    CHECK(fg.queued[HLE_FG_GENERATED] == 2 && fg.shown[HLE_FG_GENERATED] == 1);
+    CHECK(fg.queued[HLE_FG_FALLBACK] == 1 && fg.shown[HLE_FG_FALLBACK] == 1);
+    CHECK(fg.gpu_samples == 3 && fg.gpu_mean_us == 6000 && fg.gpu_max_us == 7000);
+    hle_frames_pause(false, 20000 * MS);
+    fg = hle_frames_fg_window(20001 * MS);
+    CHECK(fg.queued[HLE_FG_GENERATED] == 0 && fg.gpu_samples == 0);
+    puts("PASS presentation counts split original, generated, fallback and unresolved frames");
+}
+
 int main(void)
 {
     sixty_to_fifty();
@@ -256,5 +313,7 @@ int main(void)
     sparse_hitch();
     report_preserves_intervals_at_pause();
     graph_retains_a_spike_at_pause();
+    adaptive_frame_budget();
+    generated_frames_are_classified_after_gpu_completion();
     return 0;
 }

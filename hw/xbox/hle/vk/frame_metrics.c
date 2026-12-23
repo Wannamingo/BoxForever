@@ -7,6 +7,7 @@
 #define HISTORY 1024
 #define FRAME_SLOTS 2048
 #define PRESENT_SLOTS 256
+#define MIDPOINT_HISTORY 512
 #define WINDOW_NS 8000000000ull
 #define RATE_NS 1000000000ull
 
@@ -26,7 +27,13 @@ typedef struct Presentation {
     HleFrameId id;
     uint32_t vk_epoch, present_id;
     bool first;
+    uint64_t midpoint;
 } Presentation;
+
+typedef struct Midpoint {
+    uint64_t token, queued_ns, shown_ns, gpu_ns;
+    unsigned kind;
+} Midpoint;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
@@ -37,6 +44,10 @@ static struct {
     Presentation presents[PRESENT_SLOTS];
     Series series[HLE_FRAMES_SERIES];
     HleFrameSnapshot totals;
+    Midpoint midpoints[MIDPOINT_HISTORY];
+    HleFgState fg_state, paused_fg_state;
+    bool fg_timing, paused_fg_timing;
+    uint64_t fg_since_ns;
     HleFrameSnapshot paused_totals;
     Series paused_series[HLE_FRAMES_SERIES];
 } m = {.epoch = 1};
@@ -123,6 +134,8 @@ void hle_frames_new_epoch(void)
     reset_intervals();
     memset(m.frames, 0, sizeof(m.frames));
     memset(&m.totals, 0, sizeof(m.totals));
+    memset(m.midpoints, 0, sizeof(m.midpoints));
+    m.fg_since_ns = 0;
     m.paused_totals.sampled_ns = 0;
     pthread_mutex_unlock(&lock);
 }
@@ -134,7 +147,13 @@ void hle_frames_pause(bool paused, uint64_t now)
         if (paused) memcpy(m.paused_series, m.series, sizeof(m.paused_series));
         m.paused = paused;
         reset_intervals();
-        if (paused) m.paused_totals = m.totals;
+        if (paused) {
+            m.paused_totals = m.totals;
+            m.paused_fg_state = m.fg_state;
+            m.paused_fg_timing = m.fg_timing;
+        } else {
+            m.fg_since_ns = now;
+        }
         m.paused_totals.sampled_ns = paused ? now : 0;
     }
     pthread_mutex_unlock(&lock);
@@ -274,7 +293,7 @@ void hle_frames_queued(HleFrameId id, bool shader, uint32_t vk_epoch, uint32_t p
         if (present_id && vk_epoch == m.vk_epoch && f && f->source == HLE_FRAME_GUEST && f->accepted) {
             Presentation *p = &m.presents[present_id % PRESENT_SLOTS];
             if (p->first) m.totals.untimed++;
-            *p = (Presentation){id, vk_epoch, present_id, first};
+            *p = (Presentation){.id = id, .vk_epoch = vk_epoch, .present_id = present_id, .first = first};
         }
     }
     pthread_mutex_unlock(&lock);
@@ -291,11 +310,16 @@ void hle_frames_displayed(uint32_t vk_epoch, uint32_t present_id, uint64_t actua
     pthread_mutex_lock(&lock);
     Presentation *p = presentation(vk_epoch, present_id);
     if (p && actual_ns && active()) {
-        Frame *f = find(p->id);
-        if (f && !f->displayed) {
-            f->displayed = true;
-            m.totals.displayed++;
-            append(&m.series[HLE_FRAMES_DISPLAYED], actual_ns);
+        if (p->midpoint) {
+            Midpoint *entry = &m.midpoints[p->midpoint % MIDPOINT_HISTORY];
+            if (entry->token == p->midpoint) entry->shown_ns = actual_ns;
+        } else {
+            Frame *f = find(p->id);
+            if (f && !f->displayed) {
+                f->displayed = true;
+                m.totals.displayed++;
+                append(&m.series[HLE_FRAMES_DISPLAYED], actual_ns);
+            }
         }
         *p = (Presentation){0};
     }
@@ -312,6 +336,92 @@ void hle_frames_compositor_drop(uint32_t vk_epoch, uint32_t present_id)
         *p = (Presentation){0};
     }
     pthread_mutex_unlock(&lock);
+}
+
+void hle_frames_fg_state(HleFgState state)
+{
+    pthread_mutex_lock(&lock);
+    m.fg_state = state;
+    pthread_mutex_unlock(&lock);
+}
+
+void hle_frames_fg_timing(bool supported)
+{
+    pthread_mutex_lock(&lock);
+    m.fg_timing = supported;
+    pthread_mutex_unlock(&lock);
+}
+
+void hle_frames_fg_queued(uint64_t token, uint32_t vk_epoch, uint32_t present_id, uint64_t now)
+{
+    pthread_mutex_lock(&lock);
+    if (token && active()) {
+        Midpoint *entry = &m.midpoints[token % MIDPOINT_HISTORY];
+        *entry = (Midpoint){.token = token, .queued_ns = now, .kind = HLE_FG_UNRESOLVED};
+        if (present_id && vk_epoch == m.vk_epoch) {
+            Presentation *present = &m.presents[present_id % PRESENT_SLOTS];
+            if (present->first) m.totals.untimed++;
+            *present = (Presentation){.vk_epoch = vk_epoch, .present_id = present_id, .midpoint = token};
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+void hle_frames_fg_result(uint64_t token, bool fallback, uint64_t gpu_ns)
+{
+    pthread_mutex_lock(&lock);
+    Midpoint *entry = &m.midpoints[token % MIDPOINT_HISTORY];
+    if (token && token == entry->token) {
+        entry->kind = fallback ? HLE_FG_FALLBACK : HLE_FG_GENERATED;
+        entry->gpu_ns = gpu_ns;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static unsigned recent_frames(const Series *series, uint64_t from, uint64_t to)
+{
+    unsigned count = 0;
+    for (unsigned i = 0; i < series->count; i++) {
+        const uint64_t time = series->time[(series->next + HISTORY - 1 - i) % HISTORY];
+        if (time < from) break;
+        if (time <= to) count++;
+    }
+    return count;
+}
+
+HleFgWindow hle_frames_fg_window(uint64_t now)
+{
+    pthread_mutex_lock(&lock);
+    const bool paused = m.paused && m.paused_totals.sampled_ns;
+    if (paused) now = m.paused_totals.sampled_ns;
+    uint64_t from = now > WINDOW_NS ? now - WINDOW_NS : 0;
+    if (from < m.fg_since_ns) from = m.fg_since_ns;
+    const Series *series = paused ? m.paused_series : m.series;
+    HleFgWindow result = {
+        .state = paused ? m.paused_fg_state : m.fg_state,
+        .timing_supported = paused ? m.paused_fg_timing : m.fg_timing,
+        .guest_queued = recent_frames(&series[HLE_FRAMES_QUEUED], from, now),
+        .guest_shown = recent_frames(&series[HLE_FRAMES_DISPLAYED], from, now),
+    };
+    uint64_t gpu_total_ns = 0;
+    for (unsigned i = 0; i < MIDPOINT_HISTORY; i++) {
+        const Midpoint *entry = &m.midpoints[i];
+        if (!entry->token) continue;
+        if (entry->queued_ns >= from && entry->queued_ns <= now) {
+            result.queued[entry->kind]++;
+            if (entry->gpu_ns) {
+                gpu_total_ns += entry->gpu_ns;
+                result.gpu_samples++;
+                if (entry->gpu_ns / 1000 > result.gpu_max_us) result.gpu_max_us = entry->gpu_ns / 1000;
+            }
+        }
+        if (entry->shown_ns && entry->shown_ns >= from && entry->shown_ns <= now) {
+            result.shown[entry->kind]++;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    if (result.gpu_samples) result.gpu_mean_us = gpu_total_ns / result.gpu_samples / 1000;
+    return result;
 }
 
 static int order(const void *a, const void *b)

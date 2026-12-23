@@ -54,6 +54,27 @@ bool stableEdgeNear(ivec2 p, ivec2 size, vec3 current)
     return false;
 }
 
+// A thin bright stroke anchored to the same pixels in both source frames
+// is a better HUD candidate than a large or moving highlight.
+bool stableHudStroke(ivec2 p, ivec2 size, vec3 current, vec3 previous)
+{
+    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float bright = max(max(current.r, current.g), current.b);
+    if (bright < 0.60 || colorDistance(current, previous) > 0.055) return false;
+    float center = dot(current, luma);
+    float oldCenter = dot(previous, luma);
+    const ivec2 axes[2] = ivec2[](ivec2(2, 0), ivec2(0, 2));
+    for (int i = 0; i < 2; ++i) {
+        ivec2 a = p - axes[i], b = p + axes[i];
+        if (any(lessThan(a, ivec2(0))) || any(greaterThanEqual(b, size))) continue;
+        float surround = max(dot(currentAt(a), luma), dot(currentAt(b), luma));
+        if (center - surround < 0.14) continue;
+        float oldSurround = max(dot(previousAt(a), luma), dot(previousAt(b), luma));
+        if (oldCenter - oldSurround >= 0.14) return true;
+    }
+    return false;
+}
+
 void main()
 {
     ivec2 size = textureSize(currentPicture, 0);
@@ -72,9 +93,11 @@ void main()
 
     // Preserve screen-space details present at the same location in both guest frames.
     // Nearby stable edges also cover the fringes of a displaced or split HUD element.
-    float motion = colorDistance(current, previousAt(p));
+    vec3 previous = previousAt(p);
+    float motion = colorDistance(current, previous);
     float error = colorDistance(current, imageLoad(midpoint, p).rgb);
     if ((motion < 0.085 && error > max(0.032, motion * 1.15)) ||
+        (error > 0.022 && stableHudStroke(p, size, current, previous)) ||
         (error > 0.10 && stableEdgeNear(p, size, current))) {
         imageStore(midpoint, p, vec4(current, 1));
     }

@@ -712,6 +712,6 @@
     <string name="hud_guest_fps">Guest %1$.1f FPS</string>
     <string name="hud_queued_fps">Queued %1$.1f FPS</string>
     <string name="hud_displayed_fps">Displayed %1$.1f FPS</string>
-  <string name="pause_frame_generation_off">Frame generation 30→60 · Off</string>
-  <string name="pause_frame_generation_on">Frame generation 30→60 · On</string>
+  <string name="pause_frame_generation_off">Adaptive 30→60 · Off</string>
+  <string name="pause_frame_generation_on">Adaptive 30→60 · On</string>
 </resources>

@@ -25,4 +25,13 @@
     <string name="frame_diag_export">Export JSON</string>
     <string name="frame_diag_export_saved">Frame report saved</string>
     <string name="frame_diag_export_failed">Could not save frame report</string>
+    <string name="fg_diag_off">ZeroFG off</string>
+    <string name="fg_diag_warming">Waiting for steady 30 FPS</string>
+    <string name="fg_diag_budget">No time for a midpoint · originals</string>
+    <string name="fg_diag_turning">Fast motion · original frames</string>
+    <string name="fg_diag_active">ZeroFG active</string>
+    <string name="fg_diag_unavailable">Generation unavailable here</string>
+    <string name="fg_diag_dash">—</string>
+    <string name="fg_diag_counts">%1$d original · %2$d gen · %3$s shown</string>
+    <string name="fg_diag_cost">%1$s · GPU %2$.1f ms</string>
 </resources>

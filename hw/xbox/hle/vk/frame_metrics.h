@@ -51,4 +51,24 @@ typedef struct HleFrameGraph {
 /* Recent per-bucket maxima on a shared time axis; zero means no sample. */
 void hle_frames_graph(uint64_t now, HleFrameGraph *out);
 
+typedef enum HleFgState {
+    HLE_FG_OFF, HLE_FG_WARMING_UP, HLE_FG_BUDGET, HLE_FG_TURNING, HLE_FG_ACTIVE, HLE_FG_UNAVAILABLE
+} HleFgState;
+
+enum { HLE_FG_GENERATED, HLE_FG_FALLBACK, HLE_FG_UNRESOLVED, HLE_FG_KINDS };
+
+typedef struct HleFgWindow {
+    HleFgState state;
+    bool timing_supported;
+    uint32_t guest_queued, guest_shown;
+    uint32_t queued[HLE_FG_KINDS], shown[HLE_FG_KINDS];
+    uint32_t gpu_samples, gpu_mean_us, gpu_max_us;
+} HleFgWindow;
+
+void hle_frames_fg_state(HleFgState state);
+void hle_frames_fg_timing(bool supported);
+void hle_frames_fg_queued(uint64_t token, uint32_t vk_epoch, uint32_t present_id, uint64_t now);
+void hle_frames_fg_result(uint64_t token, bool fallback, uint64_t gpu_ns);
+HleFgWindow hle_frames_fg_window(uint64_t now);
+
 #endif

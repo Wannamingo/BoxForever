@@ -25,8 +25,9 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val frameGenerationQa = providers.gradleProperty("boxForeverFrameGenerationQa").orNull == "true"
-require(!frameGenerationQa || providers.gradleProperty("hakuxApplicationId").orNull ==
-  "io.github.wannamingo.boxforever.zerofg") { "ZeroFG requires its isolated QA package" }
+require(!frameGenerationQa || providers.gradleProperty("hakuxApplicationId").orNull in setOf(
+  "io.github.wannamingo.boxforever.zerofg", "io.github.wannamingo.boxforever.zerofgadaptive",
+)) { "ZeroFG requires its isolated QA package" }
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
 val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
 val onlineOrigin = providers.gradleProperty("boxForeverOnlineOrigin").getOrElse("")
