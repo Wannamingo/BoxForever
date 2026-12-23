@@ -108,7 +108,8 @@ class HotkeyGate {
   private val actions = mutableMapOf<Int, HotkeyAction>()
   private val held = mutableMapOf<Int, Held>()
 
-  fun event(code: Int, down: Boolean, repeat: Boolean, bindings: Map<HotkeyAction, Int>): Result {
+  fun event(code: Int, down: Boolean, repeat: Boolean, bindings: Map<HotkeyAction, Int>,
+    modifierTapFallback: HotkeyAction? = null): Result {
     if (code in consumed) {
       if (down && repeat) return Result(true)
       consumed.remove(code)
@@ -117,7 +118,7 @@ class HotkeyGate {
       if (!down) return Result(true, action, held = old?.let { mapOf(it.action to false) }.orEmpty())
       // A fresh down can follow a release delivered to a different window.
     }
-    val modifierBinding = bindings.entries.firstOrNull { it.value == -MODIFIER }?.key
+    val modifierBinding = bindings.entries.firstOrNull { it.value == -MODIFIER }?.key ?: modifierTapFallback
     if (code == MODIFIER) {
       if (down) {
         if (!modifierDown || !repeat) {

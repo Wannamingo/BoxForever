@@ -65,18 +65,20 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
 
   /** Every prefix is delayed separately per device. Other input devices can only send a bound extra key. */
   fun onKey(event: KeyEvent, rewindOnly: Boolean = false, directKey: Int? = null,
-    gamepad: Boolean = true, allowStandalone: Boolean = true, forward: (KeyEvent) -> Unit): Boolean {
+    gamepad: Boolean = true, allowStandalone: Boolean = true, selectOpensMenu: Boolean = false,
+    forward: (KeyEvent) -> Unit): Boolean {
     val active = if (!gamepad || rewindOnly || !allowStandalone) bindings.filter { (action, code) ->
       (gamepad || code < 0) && (!rewindOnly || action.rewind) && (allowStandalone || code >= 0)
     } else bindings
-    if (active.values.none { it != 0 }) return false
+    val selectFallback = HotkeyAction.MENU.takeIf { selectOpensMenu && gamepad && allowStandalone && !rewindOnly }
+    if (selectFallback == null && active.values.none { it != 0 }) return false
     if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
     val session = keys.getOrPut(event.deviceId) { Keys() }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
       session.modifier = KeyEvent(event); session.forwarded = false
     }
     val result = session.gate.event(directKey ?: event.keyCode, event.action == KeyEvent.ACTION_DOWN,
-      event.repeatCount != 0, active)
+      event.repeatCount != 0, active, selectFallback)
     if (result.flushModifier) { session.modifier?.let(forward); session.forwarded = true }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_UP) {
       session.modifier = null; session.forwarded = false

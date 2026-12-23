@@ -1595,7 +1595,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     gunButtons?.visibility = if (shown) View.VISIBLE else View.GONE
     onScreenController?.visibility = if (calibration.trial) View.GONE else View.VISIBLE
     onScreenController?.minimal = !shown
-    onScreenController?.jewelHidden = !shown && hasGamepad()
   }
 
   private fun toggleControls() {
@@ -2517,12 +2516,15 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         return true
       }
       if (padRouter?.onKeyboard(event) == true) return true
-      val gamepad = Controllers.isGameController(event.device)
+      val selectOpensMenu = padRouter?.menuOnSelect(event) == true
+      val gamepad = Controllers.isGameController(event.device) || selectOpensMenu
       val direct = experience.directShortcutKey(event, gamepad)
       if (direct != null &&
-        experience.onKey(event, directKey = direct, gamepad = gamepad) { padRouter?.onKey(it) }) return true
+        experience.onKey(event, directKey = direct, gamepad = gamepad, selectOpensMenu = selectOpensMenu) {
+          padRouter?.onKey(it)
+        }) return true
       if (padRouter?.bindsMacroKey(event) == true && padRouter.onKey(event)) return true
-      if (gamepad && experience.onKey(event) { padRouter?.onKey(it) }) return true
+      if (gamepad && experience.onKey(event, selectOpensMenu = selectOpensMenu) { padRouter?.onKey(it) }) return true
     }
     if (event.keyCode == KeyEvent.KEYCODE_BACK && router?.bindsKey(event) != true) {
       if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {

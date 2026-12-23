@@ -53,6 +53,31 @@ class ExperienceOptionsTest {
     val result = gate.event(109, false, false, bindings)
     assertTrue(result.flushModifier); assertFalse(result.consume)
   }
+  @Test fun selectTapOpensMenuOnPadsWithoutGuide() {
+    val gate = HotkeyGate()
+    val fallback = HotkeyAction.MENU
+    val bindings = emptyMap<HotkeyAction, Int>()
+    val select = HotkeyGate.MODIFIER
+    assertTrue(gate.event(select, true, false, bindings, fallback).consume)
+    assertNull(gate.event(select, true, true, bindings, fallback).action)
+    val result = gate.event(select, false, false, bindings, fallback)
+    assertEquals(fallback, result.action)
+    assertTrue(result.consume)
+    assertFalse(result.flushModifier)
+  }
+  @Test fun selectMenuFallbackKeepsChordsAndExplicitAssignments() {
+    val gate = HotkeyGate()
+    val fallback = HotkeyAction.MENU
+    val select = HotkeyGate.MODIFIER
+    val chord = mapOf(HotkeyAction.SCREENSHOT to KeyEvent.KEYCODE_BUTTON_X)
+    gate.event(select, true, false, chord, fallback)
+    gate.event(KeyEvent.KEYCODE_BUTTON_X, true, false, chord, fallback)
+    assertEquals(HotkeyAction.SCREENSHOT, gate.event(KeyEvent.KEYCODE_BUTTON_X, false, false, chord, fallback).action)
+    assertNull(gate.event(select, false, false, chord, fallback).action)
+    val explicit = mapOf(HotkeyAction.SCREENSHOT to -select)
+    gate.event(select, true, false, explicit, fallback)
+    assertEquals(HotkeyAction.SCREENSHOT, gate.event(select, false, false, explicit, fallback).action)
+  }
   @Test fun unboundChordFlushesSelectBeforeButton() {
     val gate = HotkeyGate(); val bindings = mapOf(HotkeyAction.MENU to 108)
     gate.event(109, true, false, bindings)

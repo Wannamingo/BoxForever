@@ -38,6 +38,7 @@ class PadRouter(
   private var gameMappings: Map<String, PadProfile> = emptyMap()
   private val states = HashMap<Int, PadState>()
   private val profiles = HashMap<Int, PadProfile>()
+  private val selectMenuDevices = HashMap<Int, Boolean>()
   /** device id -> player */
   var assignment: Map<Int, Int> = emptyMap()
     private set
@@ -119,6 +120,7 @@ class PadRouter(
     keyboard.retainConnected()
     assignment = config.assign(devices)
     profiles.clear()
+    selectMenuDevices.clear()
     motors.clear()
     val ids = devices.map { it.id }.toSet()
     states.keys.retainAll(ids)
@@ -136,6 +138,9 @@ class PadRouter(
   private fun profile(d: InputDevice) = profiles.getOrPut(d.id) {
     gameMappings[Controllers.unitKey(d)] ?: config.profileFor(d)
   }
+
+  fun menuOnSelect(event: KeyEvent): Boolean =
+    selectMenuDevices.getOrPut(event.deviceId) { Controllers.menuOnSelect(event.device) }
 
   /** The key is a controller's that its mapping binds to an Xbox button. */
   fun bindsKey(e: KeyEvent): Boolean {

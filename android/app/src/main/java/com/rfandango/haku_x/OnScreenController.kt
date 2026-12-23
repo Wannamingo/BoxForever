@@ -122,18 +122,9 @@ class OnScreenController @JvmOverloads constructor(
       }
     }
 
-  /** Hide the jewel when a gamepad is available to open the menu. */
-  var jewelHidden = false
-    set(value) {
-      if (field != value) {
-        field = value
-        resetAllInputs()
-      }
-    }
-
   /** Not drawn and not touchable while playing. */
-  private fun off(s: ControlSpec) = !s.visible || (minimal && s.id != ControlId.VISIBILITY &&
-    (s.id != ControlId.MENU || jewelHidden))
+  private fun off(s: ControlSpec) = !s.visible ||
+    (minimal && s.id != ControlId.VISIBILITY && s.id != ControlId.MENU)
 
 
   // ---------------------------------------------------------------- editing
