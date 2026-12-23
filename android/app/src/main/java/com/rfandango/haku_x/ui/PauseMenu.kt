@@ -364,11 +364,12 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     val initial = buttons[PauseActionId.RESUME]
     dialog.setOnKeyListener { _, key, event ->
       when (key) {
-        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START -> {
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE -> {
           if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
             if (editing && held != null) {
               setHeld(null)
-            } else if (key == KeyEvent.KEYCODE_BUTTON_A || !editing) {
+            } else if (key != KeyEvent.KEYCODE_BUTTON_START || !editing) {
               val clicked = dialog.currentFocus?.takeIf { it is Button }?.performClick() ?: false
               if (!clicked && !editing) initial?.performClick()
             }
@@ -382,7 +383,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
           }
           picked != null
         }
-        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
+        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
           if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
             if (drag != null) stopDrag()
             else if (held != null) setHeld(null)

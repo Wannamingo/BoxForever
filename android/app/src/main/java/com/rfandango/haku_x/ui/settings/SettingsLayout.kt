@@ -127,8 +127,10 @@ internal fun SettingsLayout(
   val colors = MaterialTheme.colorScheme
   val scrollStates = categories.map { tab -> key(tab.name) { tab to rememberScrollState() } }.toMap()
   var shoulderTab by remember { mutableStateOf<SettingsCategory?>(null) }
+  val menuTick = com.rfandango.haku_x.LocalMenuTick.current
   fun closeSearch() { searching = false; keyboard?.hide(); focus.clearFocus() }
   fun select(next: SettingsCategory, to: Panel = Panel.HOME) {
+    if (next != category || to != panel) menuTick()
     if (showBasics) onShowBasics(false)
     if (searching) closeSearch()
     menu = false

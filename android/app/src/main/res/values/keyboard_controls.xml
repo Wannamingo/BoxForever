@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keyboard_controls_title">Virtual Xbox controller</string>
+    <string name="keyboard_controls_customize">Player 1 bindings for keyboards and controllers</string>
+    <string name="keyboard_controls_press">Press a key or button, or move a stick or trigger</string>
+    <string name="keyboard_controls_pause">Pause menu</string>
+    <string name="keyboard_controls_external">External device</string>
+</resources>

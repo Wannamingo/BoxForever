@@ -88,6 +88,7 @@ import android.os.Looper
  * image, or a rom_path extra): those go straight to the core.
  */
 class LauncherActivity : ComponentActivity() {
+  private val menuAudio by lazy { MenuAudio(this) }
   override fun attachBaseContext(base: android.content.Context) {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
@@ -224,7 +225,10 @@ class LauncherActivity : ComponentActivity() {
             showProgress = true
           }
         }
-        CompositionLocalProvider(LocalLibraryLaunchTransition provides libraryLaunch) {
+        CompositionLocalProvider(
+          LocalLibraryLaunchTransition provides libraryLaunch,
+          LocalMenuTick provides menuAudio::tick,
+        ) {
           Box(Modifier.fillMaxSize()) {
             HakuXApp(
               initialSettingsGameKey = intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY),
@@ -323,6 +327,16 @@ class LauncherActivity : ComponentActivity() {
     super.onStart()
     getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(fullscreenListener)
     applyFullscreen()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    if (intent.getStringExtra(EXTRA_SETTINGS_GAME_KEY).isNullOrBlank()) menuAudio.start()
+  }
+
+  override fun onPause() {
+    menuAudio.stop()
+    super.onPause()
   }
 
   override fun onStop() {
@@ -475,9 +489,23 @@ class LauncherActivity : ComponentActivity() {
   }
 
   /* Controllers' events to the controller settings first (InputCapture). */
-  override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-    (libraryLaunch.active != null && !event.isSystem && event.keyCode != KeyEvent.KEYCODE_BACK) ||
-      InputCapture.dispatch(event) || super.dispatchKeyEvent(event)
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (libraryLaunch.active != null && !event.isSystem && event.keyCode != KeyEvent.KEYCODE_BACK) return true
+    if (InputCapture.dispatch(event)) return true
+    if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && com.rfandango.haku_x.input.KeyboardPad.isKeyboard(event)) {
+      if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+      return true
+    }
+    val handled = super.dispatchKeyEvent(event)
+    if (handled && event.action == KeyEvent.ACTION_DOWN && when (event.keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A,
+        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_TAB,
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE -> true
+        else -> false
+      }) menuAudio.tick()
+    return handled
+  }
 
   override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
     (libraryLaunch.active != null && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) ||

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keyboard_controls_title">Виртуальный геймпад Xbox</string>
+    <string name="keyboard_controls_customize">Назначения первого игрока для клавиатур и геймпадов</string>
+    <string name="keyboard_controls_press">Нажмите клавишу или кнопку, отклоните стик или нажмите курок</string>
+    <string name="keyboard_controls_pause">Меню паузы</string>
+    <string name="keyboard_controls_external">Внешнее устройство</string>
+</resources>

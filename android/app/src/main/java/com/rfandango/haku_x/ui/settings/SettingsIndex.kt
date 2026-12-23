@@ -3,6 +3,11 @@ package com.rfandango.haku_x.ui.settings
 import com.rfandango.haku_x.R
 
 internal val GlobalSettingsIndex = listOf(
+  SettingsEntry(R.string.menu_audio_music, SettingsCategory.AUDIO, "music soundtrack mp3 музыка мелодия"),
+  SettingsEntry(R.string.menu_audio_track, SettingsCategory.AUDIO, "track mp3 мелодия"),
+  SettingsEntry(R.string.menu_audio_import, SettingsCategory.AUDIO, "add import mp3 загрузить мелодию"),
+  SettingsEntry(R.string.menu_audio_sounds, SettingsCategory.AUDIO, "menu sounds click звуки меню"),
+  SettingsEntry(R.string.keyboard_controls_title, SettingsCategory.CONTROLS, "keyboard wasd controls клавиатура управление"),
   SettingsEntry(R.string.extra_profile, SettingsCategory.GRAPHICS, "performance balanced quality preset profile производительность баланс качество профиль"),
   SettingsEntry(R.string.extra_hud, SettingsCategory.DISPLAY, "hud position size opacity temperature положение размер прозрачность температура"),
   SettingsEntry(R.string.replay_duration, SettingsCategory.GAMES, "replay video clip length duration видеоповтор запись клип длина длительность"),

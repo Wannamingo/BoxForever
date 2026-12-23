@@ -26,6 +26,7 @@ internal enum class Panel(val label: Int, val artwork: Mark) {
   SPEED(R.string.fast_forward_speed, Mark.GAUGE),
   VOLUME(R.string.center_sound, Mark.AUDIO),
   SOUND(R.string.center_processing, Mark.SLIDERS),
+  MENU_AUDIO(R.string.menu_audio_title, Mark.AUDIO),
   LAUNCH(R.string.center_launch, Mark.PLAY),
   FOLDERS(R.string.center_folders, Mark.FOLDER),
   MEDIA(R.string.center_media, Mark.FRAME),
@@ -78,6 +79,8 @@ internal fun panelFor(category: SettingsCategory, title: Int): Panel = when (cat
   }
   SettingsCategory.AUDIO -> when (title) {
     R.string.exp_volume, R.string.exp_mute -> Panel.VOLUME
+    R.string.menu_audio_music, R.string.menu_audio_track, R.string.menu_audio_import,
+    R.string.menu_audio_sounds -> Panel.MENU_AUDIO
     else -> Panel.SOUND
   }
   SettingsCategory.GAMES -> when (title) {

@@ -817,6 +817,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       if (nativePaused != true) {
         onScreenController?.resetAllInputs()
         router?.releaseMacros()
+        router?.releaseKeyboard()
       }
       if (touchLightGun) {
         gunPointer = -1
@@ -995,6 +996,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onResume() {
+    router?.reloadKeyboard()
     com.rfandango.haku_x.data.UiLanguage.refresh(this)
     super.onResume()
     experience.reload(gameKey())
@@ -1068,6 +1070,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       stopLoupe()
       onScreenController?.resetAllInputs()
       router?.releaseMacros()
+      router?.releaseKeyboard()
     }
     syncGameSpeed()
     syncGyroscope()
@@ -2509,6 +2512,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     val padRouter = router
     if (editorBar == null && menuDialogs == 0) {
+      if (padRouter?.opensKeyboardMenu(event) == true) {
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) showMenu()
+        return true
+      }
+      if (padRouter?.onKeyboard(event) == true) return true
       val gamepad = Controllers.isGameController(event.device)
       val direct = experience.directShortcutKey(event, gamepad)
       if (direct != null &&
@@ -2542,7 +2550,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /* A controller's sticks, triggers and hat, likewise. */
   override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
     if(calibration.trial) return true
-    if (editorBar == null && router?.onMotion(event) == true) {
+    if (editorBar == null && router?.onMotion(event, if (menuDialogs == 0) ::showMenu else null) == true) {
       return true
     }
     return super.dispatchGenericMotionEvent(event)

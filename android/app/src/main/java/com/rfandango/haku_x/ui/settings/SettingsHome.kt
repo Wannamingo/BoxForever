@@ -30,6 +30,11 @@ import com.rfandango.haku_x.data.*
 
 internal fun Modifier.centerAction(action: () -> Unit): Modifier = composed {
   var down by remember { mutableStateOf<Long?>(null) }
+  val tick = com.rfandango.haku_x.LocalMenuTick.current
+  val activate = {
+    tick()
+    action()
+  }
   onFocusChanged { if (!it.hasFocus) down = null }.onPreviewKeyEvent { e ->
     val event = e.nativeKeyEvent
     if (event.keyCode != KeyEvent.KEYCODE_BUTTON_A) false else {
@@ -37,11 +42,11 @@ internal fun Modifier.centerAction(action: () -> Unit): Modifier = composed {
       if (event.action == KeyEvent.ACTION_UP) {
         val accept = down == event.downTime && !event.isCanceled
         down = null
-        if (accept) action()
+        if (accept) activate()
       }
       true
     }
-  }.clickable(role=Role.Button, onClick=action)
+  }.clickable(role=Role.Button, onClick=activate)
 }
 
 @Composable

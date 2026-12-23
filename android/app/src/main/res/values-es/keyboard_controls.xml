@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keyboard_controls_title">Mando Xbox virtual</string>
+    <string name="keyboard_controls_customize">Asignaciones del jugador 1 para teclados y mandos</string>
+    <string name="keyboard_controls_press">Pulsa una tecla o botón, o mueve una palanca o gatillo</string>
+    <string name="keyboard_controls_pause">Menú de pausa</string>
+    <string name="keyboard_controls_external">Dispositivo externo</string>
+</resources>

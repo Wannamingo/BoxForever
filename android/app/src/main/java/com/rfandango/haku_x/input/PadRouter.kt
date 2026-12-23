@@ -42,6 +42,10 @@ class PadRouter(
   var assignment: Map<Int, Int> = emptyMap()
     private set
   private val out = PadOut()
+  private val keyboard = KeyboardPad()
+  private val keyboardBindings = com.rfandango.haku_x.data.KeyboardBindings(context)
+  private val physicalFirst = PadOut()
+  private val combinedFirst = PadOut()
   private val loupeStick = LoupeStickCapture()
 
   fun captureLoupe(deviceId: Int): Boolean {
@@ -60,11 +64,43 @@ class PadRouter(
     state.compute(profile, out)
     if (loupeStick.owns(id)) onLoupeStick(out.lx, out.ly)
     if (loupeStick.blocks(id, out.lx, out.ly)) state.compute(profile, out, suppressLeftStick = true)
-    send(player, out)
+    publishOutput(player, out)
+  }
+
+  private fun publishOutput(player: Int, output: PadOut) {
+    if (player != 0) {
+      send(player, output)
+      return
+    }
+    physicalFirst.buttons = output.buttons
+    output.analog.copyInto(physicalFirst.analog)
+    physicalFirst.lx = output.lx
+    physicalFirst.ly = output.ly
+    physicalFirst.rx = output.rx
+    physicalFirst.ry = output.ry
+    send(0, keyboard.merge(physicalFirst, combinedFirst))
+  }
+
+  fun onKeyboard(event: KeyEvent): Boolean {
+    if (!keyboard.onKey(event)) return false
+    send(0, keyboard.merge(physicalFirst, combinedFirst))
+    return true
+  }
+
+  fun opensKeyboardMenu(event: KeyEvent): Boolean = keyboard.opensMenu(event)
+
+  fun reloadKeyboard() {
+    releaseKeyboard()
+    keyboard.reload(keyboardBindings.load())
+  }
+
+  fun releaseKeyboard() {
+    if (keyboard.clear()) send(0, physicalFirst)
   }
 
   /** The configuration again (the settings or the menu changed it). */
   fun reload() {
+    reloadKeyboard()
     config = Controllers.load(context)
     GameSettingsProvider.padProfiles(context, gameKey)?.let { gameMappings = it.activeMappings() }
     reassign()
@@ -72,12 +108,15 @@ class PadRouter(
 
   fun releaseInputs() {
     states.clear()
-    for (p in assignment.values) send(p, PadOut())
+    keyboard.clear()
+    publishOutput(0, PadOut())
+    for (p in assignment.values) if (p != 0) send(p, PadOut())
   }
 
   /** Controllers connected or gone: who plays as whom, and nothing from a player left without one. */
   fun reassign() {
     val devices = Controllers.connected()
+    keyboard.retainConnected()
     assignment = config.assign(devices)
     profiles.clear()
     motors.clear()
@@ -85,12 +124,12 @@ class PadRouter(
     states.keys.retainAll(ids)
     loupeStick.retain(assignment.keys)
     for (p in 0 until Controllers.PLAYERS) {
-      if (p !in assignment.values) send(p, PadOut())
+      if (p !in assignment.values) publishOutput(p, PadOut())
     }
     for ((id, p) in assignment) {
       val st = states[id]
       val d = InputDevice.getDevice(id)
-      if (st == null || d == null) send(p, PadOut()) else publish(id, p, st, profile(d))
+      if (st == null || d == null) publishOutput(p, PadOut()) else publish(id, p, st, profile(d))
     }
   }
 
@@ -135,12 +174,18 @@ class PadRouter(
   }
 
   /** A controller's sticks, triggers and hat. */
-  fun onMotion(e: MotionEvent): Boolean {
+  fun onMotion(e: MotionEvent, onVirtualMenu: (() -> Unit)? = null): Boolean {
     val d = e.device ?: return false
     if ((e.source and InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) return false
-    if (!Controllers.isGameController(d) || e.actionMasked != MotionEvent.ACTION_MOVE) return false
+    if (e.actionMasked != MotionEvent.ACTION_MOVE) return false
+    var openMenu = false
+    val changed = if (onVirtualMenu != null) keyboard.onMotion(e) { openMenu = true } else false
+    if (changed) send(0, keyboard.merge(physicalFirst, combinedFirst))
+    if (openMenu) onVirtualMenu?.invoke()
+    if (!Controllers.isGameController(d)) return changed
     val st = states.getOrPut(d.id) { PadState() }
     st.onMotion(e)
+    keyboard.suppressMappedAxes(e, st.axes)
     assignment[d.id]?.let { publish(d.id, it, st, profile(d)) }
     return true
   }

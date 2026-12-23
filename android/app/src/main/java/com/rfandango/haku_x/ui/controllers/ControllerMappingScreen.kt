@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 private const val TEST_IDLE_MS = 4000L
 
 /** The Duke's inputs, as the screen names them. */
-private val INPUT_NAMES = mapOf(
+internal val INPUT_NAMES = mapOf(
   XInput.A to R.string.xinput_a, XInput.B to R.string.xinput_b, XInput.X to R.string.xinput_x,
   XInput.Y to R.string.xinput_y, XInput.BLACK to R.string.xinput_black, XInput.WHITE to R.string.xinput_white,
   XInput.START to R.string.xinput_start, XInput.BACK to R.string.xinput_back,

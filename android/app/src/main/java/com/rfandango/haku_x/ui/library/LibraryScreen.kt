@@ -181,6 +181,7 @@ fun LibraryScreen(
 ) {
   val state by vm.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val menuTick = com.rfandango.haku_x.LocalMenuTick.current
   val presentation = remember { LibraryPresentation(context) }
   val inputScope = rememberCoroutineScope()
   val gamepad = remember(inputScope) { LibraryGamepad(inputScope) }
@@ -252,6 +253,7 @@ fun LibraryScreen(
   val pullToRefresh = rememberPullToRefreshState()
   fun selectFilter(next: LibraryFilter, group: String? = null) {
     if (filter != next || selectedCollection != group) {
+      menuTick()
       gamepad.cancelGrid()
       clearReturn()
       gridState.requestScrollToItem(0)
@@ -456,6 +458,7 @@ fun LibraryScreen(
               leadingIcon = { RadioButton(selected = libraryView == view, onClick = null) },
               onClick = {
                 libraryMenu = false
+                if (libraryView != view) menuTick()
                 libraryView = view
                 presentation.view = view
               },

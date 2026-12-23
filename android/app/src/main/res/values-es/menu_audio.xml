@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_audio_title">Sonido del menú</string>
+    <string name="menu_audio_music">Música de fondo</string>
+    <string name="menu_audio_track">Pista musical</string>
+    <string name="menu_audio_import">Añadir MP3</string>
+    <string name="menu_audio_sounds">Sonidos de navegación del menú</string>
+    <string name="menu_audio_builtin">Música incluida</string>
+    <string name="menu_audio_importing">Importando…</string>
+    <string name="menu_audio_import_error">No se pudo importar este MP3.</string>
+    <string name="menu_audio_remove_error">No se pudo eliminar esta pista.</string>
+</resources>

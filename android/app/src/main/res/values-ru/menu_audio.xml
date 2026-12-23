@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_audio_title">Звук меню</string>
+    <string name="menu_audio_music">Фоновая музыка</string>
+    <string name="menu_audio_track">Мелодия</string>
+    <string name="menu_audio_import">Добавить MP3</string>
+    <string name="menu_audio_sounds">Звуки навигации по меню</string>
+    <string name="menu_audio_builtin">Встроенная мелодия</string>
+    <string name="menu_audio_importing">Импорт…</string>
+    <string name="menu_audio_import_error">Не удалось импортировать MP3.</string>
+    <string name="menu_audio_remove_error">Не удалось удалить мелодию.</string>
+</resources>

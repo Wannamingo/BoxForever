@@ -273,6 +273,8 @@ fun SettingsScreen(
     }
     if (panel == Panel.FPS) Hint(stringResource(R.string.game_restart_fps_hint))
     if (panel == Panel.AUTO) ExperienceSettingsSection(category, panel = panel, autoOnly = true)
+    if (panel == Panel.MENU_AUDIO) MenuAudioSettings()
+    if (panel == Panel.KEYS) KeyboardSettings()
     SettingsGroup(panel == Panel.APPEARANCE) {
       SettingsTarget(R.string.settings_theme) {
         ListItem(
