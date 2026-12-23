@@ -619,7 +619,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
      * server given by DHCP (Xbox Live); off, no cable. */
     val prefs = AppPrefs(this)
     val roomRequested = intent.hasExtra(RoomRun.EXTRA)
-    if (!roomRequested) when (prefs.networkMode) {
+    val roomRun = if (roomRequested && state == null && !relaunch && RoomClient.origin.isNotEmpty())
+      RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA)) else null
+    val liveRoom = roomRun?.xboxLive == true
+    if (!roomRequested || liveRoom) when (if (liveRoom) AppPrefs.NET_INSIGNIA else prefs.networkMode) {
       AppPrefs.NET_LAN -> {
         args += "net=lan"
         Network.broadcastAddress(this)?.let { args += "lanbcast=$it" }
@@ -637,18 +640,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /* The game's mods (their files and XBE patches) and cheats (mods/):
      * the manifest the core reads as the disc opens. */
     val onlineDirectory = if (state == null && !relaunch) {
-      if (roomRequested && RoomClient.origin.isNotEmpty())
-        RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.directory
+      if (roomRequested)
+        roomRun?.takeUnless { it.xboxLive }?.directory
       else stagedOnlineM0()
     } else null
     if (onlineDirectory != null) {
       // The staged test always uses an unmodified disc. The normal mod
       // manifest can be present even when all of the bundled mods are off.
       args += "online-m0=${onlineDirectory.absolutePath}"
-      Log.i(TAG, "Online: private Halo 2 transport selected")
-    } else if (roomRequested) {
+      Log.i(TAG, "Online: System Link transport selected")
+    } else if (roomRequested && !liveRoom) {
       args += "net=off"
-    } else {
+    } else if (!roomRequested) {
       modsArg()?.let { args += it }
       trainersArg()?.let { args += it }
     }
@@ -760,7 +763,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       roomBound = bindService(Intent(this, RoomControlService::class.java)
         .setData(Uri.parse("boxforever-private://run/${run.id}")), roomControl, Context.BIND_AUTO_CREATE)
     }
-    xboxNetworkEnabled = AppPrefs(this).networkMode != AppPrefs.NET_OFF
+    xboxNetworkEnabled = activeRoomRun != null || AppPrefs(this).networkMode != AppPrefs.NET_OFF
     if (networkBoot == null && !xboxNetworkEnabled) {
       rewind = GameRewind(this, fpsHandler, intent.getStringExtra(EXTRA_REWIND_SESSION),
         intent.getStringExtra(EXTRA_LOADSTATE), ::showMenuDialog, { done -> copyGameFrame(320, done) },
@@ -1744,10 +1747,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       item(PauseActionId.ROOM_VOICE, R.string.room_voice_title, voice::expand)
     }
     activeRoomRun?.let { run ->
-      item(PauseActionId.ROOM_GUIDE, R.string.online_room_guide_title) { showRoomGuide(run) }
-      item(PauseActionId.ROOM_DIAGNOSTICS, R.string.online_diagnostics_title) {
-        roomDiagnostics?.dismiss()
-        roomDiagnostics = showGameDiagnostics(this, run.directory, roomLaunchAt)
+      item(PauseActionId.ROOM_GUIDE, if (run.xboxLive) R.string.online_live_guide_title else R.string.online_room_guide_title) {
+        showRoomGuide(run)
+      }
+      if (!run.xboxLive) {
+        item(PauseActionId.ROOM_DIAGNOSTICS, R.string.online_diagnostics_title) {
+          roomDiagnostics?.dismiss()
+          roomDiagnostics = showGameDiagnostics(this, run.directory, roomLaunchAt)
+        }
       }
     }
     item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
@@ -1830,7 +1837,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val density = resources.displayMetrics.density
     val padding = (12 * density).toInt()
     val hint = TextView(this).apply {
-      setText(if (run.recommendHosting) R.string.online_room_host_guide else R.string.online_room_guest_guide)
+      setText(when {
+        run.xboxLive -> R.string.online_live_guide
+        !run.halo2 && run.recommendHosting -> R.string.online_system_link_host
+        !run.halo2 -> R.string.online_system_link_guest
+        run.recommendHosting -> R.string.online_room_host_guide
+        else -> R.string.online_room_guest_guide
+      })
       setTextColor(android.graphics.Color.WHITE)
       textSize = 14f
       maxWidth = ((resources.configuration.screenWidthDp - 48).coerceAtLeast(160) * density).toInt()

@@ -14,7 +14,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
-from .model import PROFILE, Rejected, Rooms, TOKEN, shape
+from .model import Rejected, Rooms, TOKEN, shape
 from .voice import LiveKitVoice, enforce_voice_revocations
 
 
@@ -193,7 +193,7 @@ class Service:
         if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
             return self.invitation_page(environ, path.removeprefix("/online/invite/"))
         if method == "GET" and path == "/v1/profiles":
-            data = {"profiles": [PROFILE], "moderation": True, "roomSettings": True,
+            data = {"profiles": self.rooms.profiles(), "moderation": True, "roomSettings": True,
                     "maxRoomCapacity": self.rooms.max_capacity}
             if self.rooms.public_catalog:
                 data["catalog"] = {"voiceAvailable": self.rooms.voice is not None}
@@ -384,6 +384,7 @@ def main():
     parser.add_argument("--livekit-key", help="Server-side LiveKit API key")
     parser.add_argument("--livekit-secret-file", type=Path, help="Server-side LiveKit API secret file")
     parser.add_argument("--public-catalog", action="store_true", help="Enable M2 public room discovery and admission")
+    parser.add_argument("--game-profiles", type=Path, help="Local JSON array of additional verified room profiles")
     parser.add_argument("--max-room-capacity", type=int, choices=(2, 3, 4), default=2,
                         help="Maximum explicit room capacity; use above two only on an isolated QA server")
     parser.add_argument("--android-package", help="Package name from the signed APK or installed app")
@@ -403,8 +404,15 @@ def main():
         parser.error(str(error))
     if invite_key == turn_secret:
         parser.error("The invite and TURN secrets must differ")
-    rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret,
-                  voice=voice, public_catalog=args.public_catalog, max_capacity=args.max_room_capacity)
+    try:
+        profiles = json.loads(args.game_profiles.read_text(encoding="utf-8")) if args.game_profiles else []
+        if not isinstance(profiles, list):
+            raise ValueError("Expected an array of game profiles")
+        rooms = Rooms(args.db, invite_key=invite_key, origin=args.origin, turn_url=args.turn_url, turn_secret=turn_secret,
+                      voice=voice, public_catalog=args.public_catalog, max_capacity=args.max_room_capacity,
+                      additional_profiles=profiles)
+    except (OSError, KeyError, TypeError, ValueError):
+        parser.error("Cannot load room database or game profiles")
     try:
         service = Service(rooms, args.install_url, trust_local_proxy=args.trust_local_proxy, asset_links=asset_links)
         with (enforce_voice_revocations(rooms, voice),

@@ -12,7 +12,35 @@ import java.net.URL
 
 internal class RoomFailure(val code: String) : IOException(code)
 
-internal data class RoomInvite(val owner: String, val title: String)
+internal data class RoomProfile(
+  val id: String, val revision: Int, val titleId: Long, val title: String, val edition: String,
+  val xboxLive: Boolean, val xbeRevision: Long?, val xbeSha256: String?, val titleUpdate: Long?,
+) {
+  companion object {
+    val halo2 = RoomProfile("halo2-usa-europe-base", 1, 0x4D530064L, "Halo 2", "USA / Europe",
+      false, 3, "03215919bb7163259257d361f4c7bf802a7ab12aa85e2689436369b5c427935d", null)
+
+    fun read(value: JSONObject): RoomProfile {
+      val id = value.getString("id")
+      val version = value.getInt("revision")
+      if (id == halo2.id && version == halo2.revision) return halo2
+      val mode = value.getString("network")
+      val gameId = value.getString("titleId")
+      val build = value.getJSONObject("build")
+      val digest = build.getString("xbeSha256")
+      if (!id.matches(Regex("[a-z0-9][a-z0-9-]{0,63}")) || version < 1 ||
+        mode !in setOf("system_link", "xbox_live") || !gameId.matches(Regex("[A-F0-9]{8}")) ||
+        build.optString("titleId") != gameId || !digest.matches(Regex("[a-f0-9]{64}"))) {
+        throw RoomFailure("unsupported_profile")
+      }
+      return RoomProfile(id, version, gameId.toLong(16), value.getString("title"), value.getString("edition"),
+        mode == "xbox_live", build.getLong("xbeRevision"), digest,
+        if (build.isNull("titleUpdate")) null else build.getLong("titleUpdate"))
+    }
+  }
+}
+
+internal data class RoomInvite(val owner: String, val title: String, val profile: RoomProfile = RoomProfile.halo2)
 internal data class RoomLink(val code: String, val url: String)
 internal data class RoomPlayer(val id: String, val name: String)
 internal data class OnlineRoom(
@@ -21,10 +49,12 @@ internal data class OnlineRoom(
   val listed: Boolean = false, val isOwner: Boolean = false, val selfId: String? = null,
   val gameTitle: String = "Halo 2", val capacity: Int = 2,
   val customName: String? = null, val readyPlayers: Set<String>? = null,
+  val profile: RoomProfile = RoomProfile.halo2,
 )
 internal data class CatalogOptions(val voiceAvailable: Boolean)
 internal data class RoomOptions(
   val catalog: CatalogOptions?, val moderation: Boolean, val roomSettings: Boolean, val maxCapacity: Int,
+  val profiles: List<RoomProfile> = listOf(RoomProfile.halo2),
 )
 internal data class CatalogRoom(
   val id: String, val name: String, val owner: String, val players: Int,
@@ -49,8 +79,10 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   fun create(build: JSONObject): OnlineRoom = authorized("POST", "/v1/rooms", build).room()!!
   fun options(): RoomOptions {
     val data = request("GET", "/v1/profiles", null, null)
+    val profiles = data.getJSONArray("profiles")
     return RoomOptions(data.optJSONObject("catalog")?.let { CatalogOptions(it.optBoolean("voiceAvailable")) },
-      data.optBoolean("moderation"), data.optBoolean("roomSettings"), data.optInt("maxRoomCapacity", 2).coerceIn(2, 4))
+      data.optBoolean("moderation"), data.optBoolean("roomSettings"), data.optInt("maxRoomCapacity", 2).coerceIn(2, 4),
+      (0 until profiles.length()).map { RoomProfile.read(profiles.getJSONObject(it)) })
   }
 
   fun catalog(build: JSONObject, language: String?, voice: String?): CatalogPage {
@@ -92,8 +124,8 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
 
   fun preview(invite: JSONObject): RoomInvite {
     val response = authorized("POST", "/v1/invites/preview", invite)
-    if (response.getJSONObject("profile").getString("id") != PROFILE) throw RoomFailure("unsupported_profile")
-    return RoomInvite(response.getString("ownerName"), response.getJSONObject("profile").getString("title"))
+    val profile = RoomProfile.read(response.getJSONObject("profile"))
+    return RoomInvite(response.getString("ownerName"), profile.title, profile)
   }
   fun join(invite: JSONObject, build: JSONObject): OnlineRoom {
     invite.keys().forEach { build.put(it, invite.getString(it)) }
@@ -212,8 +244,7 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
 
   private fun JSONObject.room(): OnlineRoom? {
     val value = optJSONObject("room") ?: return null
-    val profile = value.getJSONObject("profile")
-    if (profile.getString("id") != PROFILE) throw RoomFailure("unsupported_profile")
+    val profile = RoomProfile.read(value.getJSONObject("profile"))
     val id = value.getString("id")
     if (!idPattern.matches(id)) throw RoomFailure("invalid_room")
     val remaining = value.getLong("membershipExpiresAt") - value.getLong("serverTime")
@@ -221,9 +252,9 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     return OnlineRoom(id, value.getString("ownerId"), value.getJSONArray("members").players(), value.getLong("generation"),
       remaining.coerceIn(0, 600), value.optJSONObject("invite")?.let { RoomLink(it.getString("code"), it.getString("url")) },
       value.optBoolean("voiceAvailable"), value.optString("visibility") == "public", value.optBoolean("isOwner"),
-      value.optString("selfId").takeIf(idPattern::matches), profile.getString("title"), profile.getInt("capacity"),
+      value.optString("selfId").takeIf(idPattern::matches), profile.title, value.getJSONObject("profile").getInt("capacity"),
       value.optString("customName").takeUnless { value.isNull("customName") || it.isBlank() },
-      ready?.let { entries -> (0 until entries.length()).map(entries::getString).toSet() })
+      ready?.let { entries -> (0 until entries.length()).map(entries::getString).toSet() }, profile)
   }
 
   private fun JSONArray.players(): List<RoomPlayer> = (0 until length()).map { index ->
@@ -246,9 +277,10 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     fun token(value: String): JSONObject = value.takeIf(RoomInviteLinks::validToken)?.let { JSONObject().put("token", it) }
       ?: throw RoomFailure("invalid_invite")
 
-    fun build(id: String, revision: Long, digest: String, mods: List<String>) = JSONObject()
-      .put("profileId", PROFILE).put("profileRevision", 1)
+    fun build(id: String, revision: Long, digest: String, mods: List<String>,
+      profile: RoomProfile = RoomProfile.halo2, titleUpdate: Long? = null) = JSONObject()
+      .put("profileId", profile.id).put("profileRevision", profile.revision)
       .put("build", JSONObject().put("titleId", id).put("xbeRevision", revision)
-        .put("xbeSha256", digest).put("titleUpdate", JSONObject.NULL).put("mods", JSONArray(mods)))
+        .put("xbeSha256", digest).put("titleUpdate", titleUpdate ?: JSONObject.NULL).put("mods", JSONArray(mods)))
   }
 }

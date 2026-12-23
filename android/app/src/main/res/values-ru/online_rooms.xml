@@ -11,20 +11,20 @@
   <string name="online_room_copy">Скопировать код</string>
   <string name="online_room_new_invite">Заменить приглашение</string>
   <string name="online_room_waiting">Ждём других игроков.</string>
-  <string name="online_room_match_hint">Откройте Halo 2 на всех консолях. В меню System Link один игрок создаёт матч, остальные присоединяются.</string>
+  <string name="online_room_match_hint">Откройте игру на всех устройствах. В System Link один игрок создаёт матч, остальные подключаются.</string>
   <string name="online_room_leave">Покинуть комнату</string>
   <string name="online_room_create">Создать закрытую комнату</string>
   <string name="online_room_find_invite">Найти приглашение</string>
   <string name="online_room_join">Присоединиться</string>
-  <string name="online_room_play">Открыть Halo 2</string>
+  <string name="online_room_play">Открыть игру</string>
   <string name="online_room_state_unavailable">Во время сетевой игры нельзя загрузить снимок состояния.</string>
   <string name="online_error_invite">Проверь код или попроси новую ссылку.</string>
   <string name="online_error_expired">Приглашение истекло или было заменено. Попроси новое.</string>
   <string name="online_error_full">Комната заполнена.</string>
-  <string name="online_error_missing">Добавь поддерживаемый образ Halo 2 в локальную библиотеку.</string>
-  <string name="online_error_edition">Нужен образ Halo 2 USA / Europe с XBE ревизии 3.</string>
-  <string name="online_error_tu">Для этой комнаты нужна Halo 2 без обновления игры.</string>
-  <string name="online_error_mods">Отключи моды и читы Halo 2 перед входом.</string>
+  <string name="online_error_missing">Добавьте поддерживаемое издание этой игры в локальную библиотеку.</string>
+  <string name="online_error_edition">Откройте то же поддерживаемое издание игры, что и в комнате.</string>
+  <string name="online_error_tu">Установленное обновление игры не совпадает с профилем комнаты.</string>
+  <string name="online_error_mods">Отключите моды и читы перед входом.</string>
   <string name="online_error_other_room">Покинь текущую комнату перед входом в другую.</string>
   <string name="online_error_peer">Комната или один из игроков недоступны. Открой комнату ещё раз.</string>
   <string name="online_error_running">Игра запущена. Вернись в игру, затем выйди в библиотеку и открой приглашение снова.</string>
@@ -96,7 +96,7 @@
   <string name="online_room_invite_qr_description">Отсканируй, чтобы открыть приглашение.</string>
   <string name="online_room_invite_qr_failed">Не удалось показать QR-код. Скопируй ссылку, чтобы поделиться приглашением.</string>
   <string name="online_game_unverified">Онлайн-режим System Link для этой игры пока не проверен.</string>
-  <string name="online_catalog_latency_pending">Игровая задержка измеряется после запуска Halo 2 у участников.</string>
+  <string name="online_catalog_latency_pending">Задержка System Link измеряется после запуска игры.</string>
   <string name="online_room_hide_invite_options">Скрыть действия с приглашением</string>
   <string name="online_room_copy_link">Скопировать ссылку</string>
   <string name="online_room_preflight_checking">Проверяем установленную игру…</string>
@@ -157,4 +157,11 @@
   <string name="online_diagnostics_frames">Игровые кадры: отправлено %1$d, получено %2$d</string>
   <string name="online_diagnostics_no_probes">Результатов недавних проб по игровому каналу пока нет.</string>
   <string name="online_diagnostics_privacy">В отчёт входят состояние, тип маршрута и счётчики. Адреса, приглашения, данные профиля и журналы в него не включаются.</string>
+  <string name="online_mode_xbox_live">Xbox Live через Insignia</string>
+  <string name="online_mode_system_link">System Link</string>
+  <string name="online_live_guide_title">Инструкция для Xbox Live</string>
+  <string name="online_live_guide">Войдите в аккаунт из игры и подключитесь к друзьям через меню сетевой игры Xbox Live.</string>
+  <string name="online_system_link_host">Откройте System Link в игре и создайте матч.</string>
+  <string name="online_system_link_guest">Откройте System Link в игре и войдите в матч организатора.</string>
+  <string name="online_error_insignia_required">Сначала настройте Insignia и выберите её в сетевых настройках эмулятора.</string>
 </resources>

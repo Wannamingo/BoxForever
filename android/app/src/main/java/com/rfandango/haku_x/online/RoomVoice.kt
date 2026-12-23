@@ -61,6 +61,8 @@ internal class RoomVoice(
   private var roomId: String? = null
   private var audio: RoomAudio? = null
 
+  fun isForRoom(id: String): Boolean = roomId == id
+
   init {
     if (BuildConfig.ONLINE_VOICE) {
       scope.launch(Dispatchers.Main.immediate) {

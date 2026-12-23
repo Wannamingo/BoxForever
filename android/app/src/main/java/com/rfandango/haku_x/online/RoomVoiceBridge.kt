@@ -11,16 +11,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Messenger keeps the WebRTC room and microphone in the app process. */
-internal class RoomVoiceBridge(private val scope: CoroutineScope, private val voice: RoomVoice) {
+internal class RoomVoiceBridge(
+  private val scope: CoroutineScope, private val voice: RoomVoice,
+  private val membership: RoomMembership, private val roomId: String,
+) {
   private var subscription: Job? = null
+  private fun active() = membership.state.value.room?.id == roomId && voice.isForRoom(roomId)
   val binder: IBinder = Messenger(Handler(Looper.getMainLooper()) { message ->
     when (message.what) {
       OBSERVE -> subscribe(message.replyTo)
-      LISTEN -> voice.listen(message.arg1 != 0)
-      TALK -> voice.talk(message.arg1 != 0)
+      LISTEN -> if (active()) voice.listen(message.arg1 != 0)
+      TALK -> if (active()) voice.talk(message.arg1 != 0)
       else -> return@Handler false
     }
     true
@@ -30,7 +35,9 @@ internal class RoomVoiceBridge(private val scope: CoroutineScope, private val vo
     subscription?.cancel()
     if (receiver == null) return
     subscription = scope.launch(Dispatchers.Main.immediate) {
-      voice.state.collect { state ->
+      combine(voice.state, membership.state) { state, member ->
+        if (member.room?.id == roomId && voice.isForRoom(roomId)) state else RoomVoiceState()
+      }.collect { state ->
         try {
           receiver.send(Message.obtain(null, STATE).also {
             it.data = Bundle().apply {
@@ -41,7 +48,7 @@ internal class RoomVoiceBridge(private val scope: CoroutineScope, private val vo
             }
           })
         } catch (_: RemoteException) {
-          voice.talk(false)
+          if (active()) voice.talk(false)
           cancel()
         }
       }
@@ -50,7 +57,7 @@ internal class RoomVoiceBridge(private val scope: CoroutineScope, private val vo
 
   fun close() {
     subscription?.cancel()
-    voice.talk(false)
+    if (active()) voice.talk(false)
   }
 
   companion object {

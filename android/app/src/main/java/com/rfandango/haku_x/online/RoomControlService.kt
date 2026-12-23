@@ -56,8 +56,9 @@ internal class RoomControlService : Service() {
     if (intent.action == LIBRARY) return LibraryBinding()
     val run = RoomRun.open(this, intent.data?.lastPathSegment) ?: return Binder()
     jobs[run.id]?.cancel()
-    jobs[run.id] = scope.launch { signal(run) }
-    return RoomVoiceBridge(scope, voice).also { voiceBridges.put(run.id, it)?.close() }.binder
+    if (!run.xboxLive) jobs[run.id] = scope.launch { signal(run) }
+    return RoomVoiceBridge(scope, voice, membership, run.roomId)
+      .also { voiceBridges.put(run.id, it)?.close() }.binder
   }
 
   override fun onUnbind(intent: Intent): Boolean {

@@ -2,6 +2,8 @@ package com.rfandango.haku_x.online
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.Uri
+import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.ModCatalog
@@ -28,6 +30,8 @@ internal class RoomRun private constructor(val directory: File) {
   val build: JSONObject get() = JSONObject(metadata.getString("build"))
   val generation: Long get() = metadata.getLong("generation")
   val recommendHosting: Boolean get() = metadata.optBoolean("recommendHosting")
+  val xboxLive: Boolean get() = metadata.optBoolean("xboxLive")
+  val halo2: Boolean get() = build.optString("profileId") == RoomClient.PROFILE
   val participants: Set<String> get() = metadata.optJSONArray("participants").ids().toSet()
   val links: List<RoomRunLink> get() = linkDirectories(metadata.optJSONArray("peers").ids())
   private val metadata get() = JSONObject(File(directory, "control.json").readText())
@@ -99,8 +103,6 @@ internal class RoomRun private constructor(val directory: File) {
 
   companion object {
     const val EXTRA = "online_room_run"
-    const val HALO_ID = 0x4D530064L
-    private const val HALO_XBE = "03215919bb7163259257d361f4c7bf802a7ab12aa85e2689436369b5c427935d"
 
     private fun root(context: Context) = File(context.noBackupFilesDir, "online-m1")
 
@@ -113,25 +115,32 @@ internal class RoomRun private constructor(val directory: File) {
         it.processName == context.packageName + ":native"
       } == true
 
-    fun probe(context: Context, game: Game): JSONObject {
+    fun probe(context: Context, game: Game, profile: RoomProfile = RoomProfile.halo2): JSONObject {
       if (NetworkFolders.isNetwork(game.uri)) throw RoomFailure("local_disc_required")
+      val titleId = "%08X".format(profile.titleId)
+      val revision = checkNotNull(profile.xbeRevision)
       val media = XboxDisc.open(context, game.uri) { disc ->
-        if (disc.titleId != HALO_ID || disc.version != 3L) return@open null
+        if (disc.titleId != profile.titleId || disc.version != revision) return@open null
         val xbe = disc.file(listOf("default.xbe"), 16 * 1024 * 1024) ?: return@open null
         MessageDigest.getInstance("SHA-256").digest(xbe).joinToString("") { "%02x".format(it) }
       } ?: throw RoomFailure("incompatible_edition")
-      if (media != HALO_XBE) throw RoomFailure("incompatible_edition")
+      if (media != profile.xbeSha256) throw RoomFailure("incompatible_edition")
       val e = XboxHdd.folder(HddStore(context).root, 1)
       fun child(parent: File, name: String) = parent.listFiles()?.firstOrNull { it.name.equals(name, true) }
-      val update = child(e, "TDATA")?.let { child(it, "4D530064") }?.let { child(it, "\$u") }
-      if (update?.let { child(it, "default.xbe") }?.isFile == true) throw RoomFailure("incompatible_title_update")
-      val key = GameOverrides.gameKey(HALO_ID, 3L, game.relativePath)
+      val update = child(e, "TDATA")?.let { child(it, titleId) }?.let { child(it, "\$u") }
+        ?.let { child(it, "default.xbe") }?.takeIf(File::isFile)
+      val titleUpdate = update?.let { file ->
+        XboxDisc.open(context, Uri.fromFile(file)) { disc -> disc.version.takeIf { disc.titleId == profile.titleId } }
+          ?: throw RoomFailure("incompatible_title_update")
+      }
+      if (titleUpdate != profile.titleUpdate) throw RoomFailure("incompatible_title_update")
+      val key = GameOverrides.gameKey(profile.titleId, revision, game.relativePath)
       val mods = ModCatalog.load(context, key)
       val choices = ModChoices(context, key).snapshot()
       val active = mods.mods.filter { choices.mod(it.id) }.map { it.id } +
         mods.cheats.filter { choices.cheat(it.name) }.map { "cheat" }
       if (active.isNotEmpty()) throw RoomFailure("incompatible_mods")
-      return RoomClient.build("4D530064", 3, media, emptyList())
+      return RoomClient.build(titleId, revision, media, emptyList(), profile, titleUpdate)
     }
 
     suspend fun stage(context: Context, build: JSONObject, membership: RoomMembership, roomId: String): RoomRun {
@@ -139,7 +148,11 @@ internal class RoomRun private constructor(val directory: File) {
       val client = RoomClient(context)
       val runId = UUID.randomUUID().toString().replace("-", "")
       var status = membership.requireRoom(roomId, renew = true)
-      val transport = try {
+      val xboxLive = checkNotNull(status.room).profile.xboxLive
+      if (xboxLive && AppPrefs(context).networkMode != AppPrefs.NET_INSIGNIA) {
+        throw RoomFailure("insignia_required")
+      }
+      val transport = if (xboxLive) null else try {
         client.prepare(checkNotNull(status.room), build, runId, newLaunch = true)
       } catch (error: RoomFailure) {
         if (error.code != "stale_generation") throw error
@@ -154,14 +167,16 @@ internal class RoomRun private constructor(val directory: File) {
       if (!dir.mkdirs()) throw IOException("room run storage")
       val run = RoomRun(dir)
       try {
-        val links = run.configure(transport)
+        val links = transport?.let { run.configure(it) }.orEmpty()
         val members = checkNotNull(status.room).members.map { it.id }
         val peerIds = links.mapNotNull { it.peer }
         if (peerIds.isNotEmpty() && (peerIds + status.room?.selfId).toSet() != members.toSet()) {
           throw RoomFailure("transport_replaced")
         }
         run.lease(status.leaseDeadline)
-        run.write("control.json", JSONObject().put("room", roomId).put("generation", transport.getLong("generation"))
+        run.write("control.json", JSONObject().put("room", roomId)
+          .put("generation", transport?.getLong("generation") ?: checkNotNull(status.room).generation)
+          .put("xboxLive", xboxLive)
           .put("build", build.toString()).put("recommendHosting", status.room?.isOwner == true)
           .put("peers", JSONArray(peerIds)).put("participants", JSONArray(members)).toString())
         return run

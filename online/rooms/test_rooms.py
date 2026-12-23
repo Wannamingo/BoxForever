@@ -33,10 +33,10 @@ class RoomsTest(unittest.TestCase):
         self.boot()
         self.addCleanup(self.shutdown)
 
-    def boot(self):
+    def boot(self, additional_profiles=()):
         self.rooms = Rooms(self.database, invite_key=b"test-invite-key-only-not-for-a-deployment",
                            origin="https://qa.example", turn_url="turn:relay.example:3478?transport=udp",
-                           turn_secret=TURN_SECRET, clock=lambda: self.now)
+                           turn_secret=TURN_SECRET, clock=lambda: self.now, additional_profiles=additional_profiles)
         self.service = Service(self.rooms, "https://qa.example/install")
         self.server = make_server("127.0.0.1", 0, self.service,
                                   server_class=LocalHTTPServer, handler_class=QuietHandler)
@@ -86,6 +86,33 @@ class RoomsTest(unittest.TestCase):
         room = self.create(owner)
         joined = self.join(guest, {"code": room["invite"]["code"]})["room"]
         return owner, guest, joined
+
+    def test_catalog_and_invites_isolate_profiles_and_live_rooms_do_not_create_lan_transport(self):
+        self.shutdown()
+        profile = {**PROFILE, "id": "test-live-profile", "titleId": "12345678",
+                   "title": "Synthetic Live test", "network": "xbox_live"}
+        build = {**BUILD, "titleId": profile["titleId"], "titleUpdate": 2}
+        game = {"profileId": profile["id"], "profileRevision": profile["revision"], "build": build}
+        self.boot([{"profile": profile, "build": build}])
+        self.rooms.public_catalog = True
+        owner, guest = self.player("Owner"), self.player("Guest")
+        public_profile = {**profile, "build": build}
+        self.assertIn(public_profile, self.call("GET", "/v1/profiles")["profiles"])
+        room = self.call("POST", "/v1/rooms/public", owner["token"],
+                         {**game, "language": "any", "voiceExpected": False})["room"]
+        self.assertEqual(public_profile, room["profile"])
+        self.assertEqual([], self.call("POST", "/v1/rooms/catalog", guest["token"], GAME)["rooms"])
+        cards = self.call("POST", "/v1/rooms/catalog", guest["token"], game)["rooms"]
+        self.assertEqual([room["id"]], [card["id"] for card in cards])
+        code = {"code": room["invite"]["code"]}
+        self.assertEqual("incompatible_edition", self.join(guest, code, status=409)["error"])
+        self.assertEqual(2, len(self.join(guest, code, game=game)["room"]["members"]))
+        self.rooms.voice = LiveKitVoice("wss://voice.example", "voice-test", b"x" * 48)
+        ticket = self.call("POST", f"/v1/rooms/{room['id']}/voice/token", guest["token"], {})
+        self.assertEqual("wss://voice.example", ticket["url"])
+        transport = self.call("POST", f"/v1/rooms/{room['id']}/transport/prepare", owner["token"],
+                              {**game, "generation": room["generation"] + 1}, status=409)
+        self.assertEqual("transport_not_applicable", transport["error"])
 
     def test_public_catalog_filters_compatible_open_rooms_without_disclosing_invites(self):
         finder, private_host, public_host, voice_host = (self.player(name) for name in ("Finder", "Private", "Open", "Voice"))

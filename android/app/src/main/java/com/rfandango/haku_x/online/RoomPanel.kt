@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-internal class RoomPanelRequest(val game: Game? = null, val token: String? = null)
+internal class RoomPanelRequest(val game: Game? = null, val token: String? = null, val titleId: Long? = null)
 
 private enum class ModerationAction(val label: Int) {
   KICK(R.string.online_room_kick),
@@ -58,7 +58,8 @@ private sealed interface RoomCompatibility {
 
 @Composable
 internal fun RoomPanel(
-  request: RoomPanelRequest, membership: RoomMembership, voice: RoomVoice?, candidates: List<Game>, onDismiss: () -> Unit,
+  request: RoomPanelRequest, membership: RoomMembership, voice: RoomVoice?, candidates: List<Game>,
+  candidateTitleIds: Map<android.net.Uri, Long>, onDismiss: () -> Unit,
   launch: (Game, RoomRun) -> Unit,
 ) {
   val context = LocalContext.current
@@ -71,6 +72,7 @@ internal fun RoomPanel(
   var busy by remember(request) { mutableStateOf(true) }
   var failure by remember(request) { mutableStateOf<String?>(null) }
   var options by remember(request) { mutableStateOf<RoomOptions?>(null) }
+  var profileChoice by remember(request) { mutableStateOf<RoomProfile?>(null) }
   var catalogOpen by remember(request) { mutableStateOf(false) }
   var catalogPage by remember(request) { mutableStateOf<CatalogPage?>(null) }
   var catalogBuild by remember(request) { mutableStateOf<JSONObject?>(null) }
@@ -86,6 +88,8 @@ internal fun RoomPanel(
   var preflightRevision by remember(request) { mutableStateOf(0) }
   val catalogOptions = options?.catalog
   val game = request.game
+  val profiles = (options?.profiles ?: emptyList()).filter { it.titleId == request.titleId }
+  val gameProfile = profileChoice?.takeIf { it in profiles } ?: profiles.firstOrNull()
   val defaultLanguage = context.resources.configuration.locales[0]?.language
     ?.takeIf { it in catalogLanguages } ?: "any"
 
@@ -116,12 +120,13 @@ internal fun RoomPanel(
     }
   }
 
-  fun compatibleGame(): Pair<Game, JSONObject> {
-    val games = listOfNotNull(selected) + candidates.filter { it.uri != selected?.uri }
+  fun compatibleGame(profile: RoomProfile): Pair<Game, JSONObject> {
+    val games = (listOfNotNull(selected) + candidates.filter { it.uri != selected?.uri })
+      .filter { it == selected || candidateTitleIds[it.uri] == profile.titleId }
     var reason = "missing_game"
     for (game in games) {
       try {
-        return game to RoomRun.probe(context, game)
+        return game to RoomRun.probe(context, game, profile)
       } catch (e: RoomFailure) {
         if (reason == "missing_game" || reason == "incompatible_edition") reason = e.code
       }
@@ -131,7 +136,8 @@ internal fun RoomPanel(
 
   suspend fun refreshCatalog(target: Game) {
     catalogPage = null
-    val build = catalogBuild ?: io { RoomRun.probe(context, target) }?.also { catalogBuild = it } ?: return
+    val profile = gameProfile ?: return
+    val build = catalogBuild ?: io { RoomRun.probe(context, target, profile) }?.also { catalogBuild = it } ?: return
     catalogPage = io { client.catalog(build, language, voiceFilter) }
   }
 
@@ -156,11 +162,11 @@ internal fun RoomPanel(
 
   val room = status.room
   var preflight by remember(request, room?.id) { mutableStateOf<RoomCompatibility>(RoomCompatibility.Checking) }
-  LaunchedEffect(room?.id, selected?.uri, candidates, preflightRevision) {
+  LaunchedEffect(room?.id, selected?.uri, candidates, candidateTitleIds, preflightRevision) {
     if (room != null) {
       preflight = RoomCompatibility.Checking
       preflight = try {
-        withContext(Dispatchers.IO) { compatibleGame() }
+        withContext(Dispatchers.IO) { compatibleGame(room.profile) }
         RoomCompatibility.Compatible
       } catch (e: CancellationException) {
         throw e
@@ -221,6 +227,7 @@ internal fun RoomPanel(
           room != null -> {
             if (room.listed) Text(stringResource(R.string.online_catalog_listed))
             Text(room.gameTitle, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(if (room.profile.xboxLive) R.string.online_mode_xbox_live else R.string.online_mode_system_link))
             Text(stringResource(R.string.online_room_players, room.members.size, room.capacity))
             room.members.forEach { member ->
               val playerStatus = if (member.id in room.readyPlayers.orEmpty()) R.string.online_room_ready
@@ -278,7 +285,11 @@ internal fun RoomPanel(
                 Text(stringResource(if (ready) R.string.online_room_clear_ready else R.string.online_room_set_ready))
               }
             }
-            Text(stringResource(if (room.members.size < 2) R.string.online_room_waiting else R.string.online_room_match_hint))
+            Text(stringResource(when {
+              room.members.size < 2 -> R.string.online_room_waiting
+              room.profile.xboxLive -> R.string.online_live_guide
+              else -> R.string.online_room_match_hint
+            }))
             voice?.let { RoomVoiceControls(it) }
             if (room.isOwner && canEdit) TextButton(enabled = canChangeRoom, onClick = {
               namePrompt = RoomNamePrompt(room, room.customName.orEmpty())
@@ -295,7 +306,7 @@ internal fun RoomPanel(
               }) { Text(stringResource(R.string.online_room_block_player, member.name)) }
             }
           }
-          inCatalog && game != null -> {
+          inCatalog && game != null && gameProfile != null -> {
             val roomLanguage = language ?: defaultLanguage
             RoomCatalogContent(
               page = catalogPage, enabled = !loading, language = language, voice = voiceFilter,
@@ -307,14 +318,14 @@ internal fun RoomPanel(
               onExpectVoice = { expectVoice = !expectVoice },
               onWait = { act {
                 io {
-                  val build = RoomRun.probe(context, game)
+                  val build = RoomRun.probe(context, game, gameProfile)
                   membership.change { client.createPublic(build, roomLanguage, expectVoice) }
                 }
               } },
               onJoin = { entry -> act {
                 val joined = io {
                   if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
-                  val build = RoomRun.probe(context, game)
+                  val build = RoomRun.probe(context, game, gameProfile)
                   membership.change { client.joinPublic(entry.id, build) }
                 }
                 if (joined != null) selected = game
@@ -323,13 +334,22 @@ internal fun RoomPanel(
             )
           }
           else -> {
-            if (game != null) TextButton(enabled = !loading, onClick = {
+            if (game != null && profiles.size > 1) profiles.forEach { profile ->
+              TextButton(enabled = !loading && profile != gameProfile, onClick = {
+                profileChoice = profile
+                catalogBuild = null
+              }) {
+                val mode = stringResource(if (profile.xboxLive) R.string.online_mode_xbox_live else R.string.online_mode_system_link)
+                Text("$mode · ${profile.edition}")
+              }
+            }
+            if (game != null && gameProfile != null) TextButton(enabled = !loading, onClick = {
               act { io {
-                val build = RoomRun.probe(context, game)
+                val build = RoomRun.probe(context, game, gameProfile)
                 membership.change { client.create(build) }
               } }
             }) { Text(stringResource(if (catalogOptions == null) R.string.online_room_create else R.string.online_catalog_friends)) }
-            if (game != null && catalogOptions != null) TextButton(enabled = !loading, onClick = {
+            if (game != null && gameProfile != null && catalogOptions != null) TextButton(enabled = !loading, onClick = {
               act {
                 catalogOpen = true
                 catalogBuild = null
@@ -368,7 +388,7 @@ internal fun RoomPanel(
         invite != null -> TextButton(enabled = !busy, onClick = { act {
           io {
             if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
-            val (game, build) = compatibleGame()
+            val (game, build) = compatibleGame(invite.second.profile)
             membership.change { client.join(invite.first, build) }
             game
           }?.let { game -> selected = game; review = null }
@@ -376,7 +396,7 @@ internal fun RoomPanel(
         room != null -> TextButton(
           enabled = canChangeRoom && room.members.size >= 2 && preflight == RoomCompatibility.Compatible, onClick = { act {
           io {
-            val (game, build) = compatibleGame()
+            val (game, build) = compatibleGame(room.profile)
             game to RoomRun.stage(context, build, membership, room.id)
           }?.let { (game, run) -> onDismiss(); launch(game, run) } ?: run { preflightRevision++ }
         } }) { Text(stringResource(R.string.online_room_play)) }
@@ -539,6 +559,7 @@ private fun roomError(code: String): Int = when (code) {
   "incompatible_edition", "unsupported_profile" -> R.string.online_error_edition
   "incompatible_title_update" -> R.string.online_error_tu
   "incompatible_mods" -> R.string.online_error_mods
+  "insignia_required" -> R.string.online_error_insignia_required
   "already_in_other_room" -> R.string.online_error_other_room
   "membership_inactive", "waiting_for_peer", "stale_generation" -> R.string.online_error_peer
   "game_running" -> R.string.online_error_running

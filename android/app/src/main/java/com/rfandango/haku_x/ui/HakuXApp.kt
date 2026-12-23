@@ -50,11 +50,14 @@ import com.rfandango.haku_x.ui.update.updatedInPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.rfandango.haku_x.online.RoomConnection
+import com.rfandango.haku_x.online.RoomClient
 import com.rfandango.haku_x.online.RoomMembership
 import com.rfandango.haku_x.online.RoomPanel
 import com.rfandango.haku_x.online.RoomPanelRequest
 import com.rfandango.haku_x.online.RoomRun
+import com.rfandango.haku_x.online.RoomProfile
 import com.rfandango.haku_x.online.RoomVoice
+import kotlinx.coroutines.CancellationException
 
 private object Routes {
   const val MIGRATE = "migrate"
@@ -149,6 +152,16 @@ internal fun HakuXApp(
   // A newer release on GitHub, looked for once as the app's screens start: told in a toast, the
   // library's update button then shows it (Updates).
   val context = LocalContext.current
+  var onlineProfiles by remember { mutableStateOf(listOf(RoomProfile.halo2)) }
+  LaunchedEffect(onlineEnabled) {
+    if (onlineEnabled) try {
+      onlineProfiles = withContext(Dispatchers.IO) { RoomClient(context).options().profiles }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      // Invitations and the room panel can refresh profiles when the service is back.
+    }
+  }
   LaunchedEffect(Unit) {
     Updates.checkAtStart(context)?.let {
       Toast.makeText(context, context.getString(R.string.update_toast, it.version), Toast.LENGTH_LONG).show()
@@ -245,9 +258,9 @@ internal fun HakuXApp(
           nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title))
         },
         onConvert = { selected -> library.askConvert(selected); nav.popBackStack() },
-        onlineUnverified = onlineEnabled && details != null && details.titleId != RoomRun.HALO_ID,
-        onOnline = if (onlineEnabled && game != null && details?.titleId == RoomRun.HALO_ID) {
-          { roomPanel = RoomPanelRequest(game) }
+        onlineUnverified = onlineEnabled && details != null && onlineProfiles.none { it.titleId == details.titleId },
+        onOnline = if (onlineEnabled && game != null && details != null && onlineProfiles.any { it.titleId == details.titleId }) {
+          { roomPanel = RoomPanelRequest(game, titleId = details.titleId) }
         } else null,
       )
     }
@@ -333,7 +346,7 @@ internal fun HakuXApp(
     }
   }
   if (roomMembership != null) (incomingRoom ?: roomPanel)?.let { room ->
-    RoomPanel(room, roomMembership, roomVoice, libraryState.games.filter { libraryState.info[it.uri]?.titleId == RoomRun.HALO_ID },
+    RoomPanel(room, roomMembership, roomVoice, libraryState.games, libraryState.info.mapValues { it.value.titleId },
       onDismiss = { roomPanel = null; onRoomDismiss() }, launch = onLaunchOnline)
   }
 }
