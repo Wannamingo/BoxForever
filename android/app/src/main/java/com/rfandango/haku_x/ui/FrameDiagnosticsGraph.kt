@@ -80,7 +80,7 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
     val right = width - left
     if (right <= left) return
     val gap = maxOf(14 * d, text.textSize * 1.15f)
-    val fgLines = if (BuildConfig.FRAME_GENERATION_QA) 2 else 0
+    val fgLines = if (BuildConfig.FRAME_GENERATION_AVAILABLE) 2 else 0
     val top = gap * (1 + fgLines) + 3 * d
     val bottom = height - 2 * gap - 5 * d
     val row = (bottom - top) / names.size
@@ -142,7 +142,7 @@ internal class FrameDiagnosticsGraph(context: Context) : View(context) {
 
   companion object {
     fun heightDp(context: Context): Int =
-      ((if (BuildConfig.FRAME_GENERATION_QA) 182 else 148) *
+      ((if (BuildConfig.FRAME_GENERATION_AVAILABLE) 182 else 148) *
         maxOf(1f, context.resources.configuration.fontScale)).roundToInt()
   }
 }
