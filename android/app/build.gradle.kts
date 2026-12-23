@@ -25,6 +25,7 @@ val hasReleaseKeystore = hasKeystoreProperties &&
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val frameGenerationQa = providers.gradleProperty("boxForeverFrameGenerationQa").orNull == "true"
+val frameGenerationRelease = providers.gradleProperty("boxForeverFrameGenerationRelease").orNull == "true"
 require(!frameGenerationQa || providers.gradleProperty("hakuxApplicationId").orNull in setOf(
   "io.github.wannamingo.boxforever.zerofg", "io.github.wannamingo.boxforever.zerofgadaptive",
 )) { "ZeroFG requires its isolated QA package" }
@@ -89,8 +90,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 68
-    versionName = if (boxForeverBridge) "1.9.1" else "3.2.4"
+    versionCode = if (boxForeverBridge) 42 else 69
+    versionName = if (boxForeverBridge) "1.9.1" else "3.2.5"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
@@ -101,7 +102,7 @@ android {
       if (onlineProduction) "online.disabled.invalid" else onlineEndpoint?.host ?: "online.disabled.invalid"
     manifestPlaceholders["boxForeverOnlineScheme"] = if (onlineLoopback) "boxforever-online-qa" else "boxforever-online-disabled"
     manifestPlaceholders["boxForeverOnlineEnabled"] = (onlineEndpoint != null && !onlineProduction).toString()
-    buildConfigField("boolean", "FRAME_GENERATION_QA", "false")
+    buildConfigField("boolean", "FRAME_GENERATION_AVAILABLE", "false")
     buildConfigField("boolean", "SLANG_PRESETS", (slangJniDirectory != null).toString())
     buildConfigField("String", "COMPATIBILITY_CATALOG_URL", "\"$compatibilityUrl\"")
     buildConfigField("String", "COMPATIBILITY_REPORT_URL", "\"$compatibilityReportUrl\"")
@@ -133,7 +134,7 @@ android {
     debug {
       applicationIdSuffix = ".debug"
       resValue("string", "app_name", if (frameGenerationQa) "BoxForever ZeroFG QA" else "BoxForever Debug")
-      buildConfigField("boolean", "FRAME_GENERATION_QA", frameGenerationQa.toString())
+      buildConfigField("boolean", "FRAME_GENERATION_AVAILABLE", frameGenerationQa.toString())
       if (frameGenerationQa) versionNameSuffix = "-ZeroFG-QA"
       ndk {
         debugSymbolLevel = "NONE"
@@ -155,6 +156,7 @@ android {
       resValue("string", "app_name", providers.gradleProperty("hakuxAppName").getOrElse("BoxForever"))
       isDebuggable = false
       isMinifyEnabled = true
+      buildConfigField("boolean", "FRAME_GENERATION_AVAILABLE", (frameGenerationRelease && !boxForeverBridge).toString())
       if (onlineProduction) {
         buildConfigField("boolean", "ONLINE_VOICE", "true")
         buildConfigField("String", "ONLINE_ORIGIN", "\"$onlineOrigin\"")
@@ -201,6 +203,7 @@ android {
     sourceSets.getByName("release").manifest.srcFile("src/voiceEnabled/AndroidManifest.xml")
   }
   if (frameGenerationQa) sourceSets.getByName("debug").assets.srcDir("src/zeroFgQa/assets")
+  if (frameGenerationRelease && !boxForeverBridge) sourceSets.getByName("release").assets.srcDir("src/zeroFgQa/assets")
 }
 
 // The repository's mods/ folder (mods and cheats per game: mods/README.md),

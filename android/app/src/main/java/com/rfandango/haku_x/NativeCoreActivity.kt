@@ -1781,7 +1781,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         }
       }
     }
-    if (BuildConfig.FRAME_GENERATION_QA && !dashboard) {
+    if (BuildConfig.FRAME_GENERATION_AVAILABLE && !dashboard) {
       val label = if (frameGenerationEnabled) R.string.pause_frame_generation_on
                   else R.string.pause_frame_generation_off
       item(PauseActionId.FRAME_GENERATION, label) {
