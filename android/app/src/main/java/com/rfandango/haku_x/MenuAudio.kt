@@ -29,7 +29,7 @@ internal class MenuAudio(private val context: Context) {
   private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
     when (key) {
       "music", "track" -> refreshMusic()
-      "sounds" -> refreshSound()
+      "sounds" -> refreshSound(preview = true)
     }
   }
   private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -60,11 +60,11 @@ internal class MenuAudio(private val context: Context) {
   fun tick() {
     val now = SystemClock.uptimeMillis()
     if (!foreground || sound == 0 || now - lastTick < 85) return
-    pool?.play(sound, 0.5f, 0.5f, 1, 0, 1f)
+    pool?.play(sound, 0.75f, 0.75f, 1, 0, 1f)
     lastTick = now
   }
 
-  private fun refreshSound() {
+  private fun refreshSound(preview: Boolean = false) {
     if (!foreground || !store.soundsEnabled) {
       pool?.release()
       pool = null
@@ -73,12 +73,15 @@ internal class MenuAudio(private val context: Context) {
     }
     if (pool != null) return
     val samplePool = SoundPool.Builder().setMaxStreams(1)
-      .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+      .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
       .build()
     pool = samplePool
     samplePool.setOnLoadCompleteListener { source, id, status ->
-      if (pool === source && status == 0) sound = id
+      if (pool === source && status == 0) {
+        sound = id
+        if (preview) tick()
+      }
     }
     samplePool.load(context, R.raw.menu_tick, 1)
   }
