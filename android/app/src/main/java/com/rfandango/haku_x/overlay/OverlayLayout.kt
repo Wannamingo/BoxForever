@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** How a control is drawn and how it takes touches. */
-enum class ControlKind { FACE, GEM, PILL, STICK, DPAD, TRIGGER, CLICK, MENU, QUICK_STATE, VISIBILITY }
+enum class ControlKind { FACE, GEM, PILL, STICK, DPAD, TRIGGER, CLICK, MENU, QUICK_STATE, VISIBILITY, CUSTOM }
 
 /** The on-screen controller's controls, laid out like the original Xbox controller (the "Duke"). */
 enum class ControlId(val kind: ControlKind, val label: String, val title: String) {
@@ -29,6 +29,14 @@ enum class ControlId(val kind: ControlKind, val label: String, val title: String
   QUICK_SAVE(ControlKind.QUICK_STATE, "QS", "Quick save"),
   QUICK_LOAD(ControlKind.QUICK_STATE, "QL", "Quick load"),
   VISIBILITY(ControlKind.VISIBILITY, "", "Show/hide controls"),
+
+  /** Switches swipe to look on and off while playing. */
+  TOUCH_LOOK(ControlKind.CUSTOM, "T", "Touch look switch"),
+
+  /** Custom buttons: each presses the one or two pad buttons it is mapped to (0 and 1 can be swiped from while held). */
+  CUSTOM_0(ControlKind.CUSTOM, "0", "Custom button 0"),
+  CUSTOM_1(ControlKind.CUSTOM, "1", "Custom button 1"),
+  CUSTOM_2(ControlKind.CUSTOM, "2", "Custom button 2"),
 }
 
 /**
@@ -60,15 +68,34 @@ class OverlayLayout(val controls: MutableMap<ControlId, ControlSpec>) {
  */
 object OverlayStore {
   private const val FILE = "overlay_layout.json"
+
+  /**
+   * The layout file: the app's (game null), or a game's own, named after its key. A game without
+   * one of its own uses the app's.
+   */
+  private fun file(context: Context, game: String?): File =
+    if (game == null) {
+      File(context.filesDir, FILE)
+    } else {
+      File(context.filesDir, "overlay_layout_" + game.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80) + ".json")
+    }
+
+  /** The stored layout of the app (game null) or of a game, if there is one (its backup counts). */
+  private fun stored(context: Context, game: String?): AtomicFile? {
+    val base = file(context, game)
+    return if (base.isFile || File(base.parentFile, base.name + ".bak").isFile) AtomicFile(base) else null
+  }
+
+  /** Whether a game has a layout of its own. */
+  fun hasOwn(context: Context, game: String): Boolean = stored(context, game) != null
+
   /** Half see-through: the game stays visible under the controls. */
   const val DEFAULT_OPACITY = 0.5f
 
-  fun load(context: Context, w: Float, h: Float): OverlayLayout {
+  /** A game's own layout if it has one, else the app's (the defaults if there is none). */
+  fun load(context: Context, w: Float, h: Float, game: String? = null): OverlayLayout {
     val layout = defaults(w, h)
-    val file = AtomicFile(File(context.filesDir, FILE))
-    if (!file.baseFile.isFile && !File(context.filesDir, "$FILE.bak").isFile) {
-      return layout
-    }
+    val file = (if (game != null) stored(context, game) else null) ?: stored(context, null) ?: return layout
     try {
       val root = JSONObject(file.openRead().bufferedReader().use { it.readText() })
       val controls = root.optJSONObject("controls") ?: return layout
@@ -87,7 +114,8 @@ object OverlayStore {
     return layout
   }
 
-  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float): Boolean {
+  /** Keeps the layout: as the app's (game null) or as the game's own. */
+  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float, game: String? = null): Boolean {
     if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return false
     if (layout.controls.values.any { !it.cx.isFinite() || !it.cy.isFinite() || !it.radius.isFinite() || !it.opacity.isFinite() }) return false
     val controls = JSONObject()
@@ -104,7 +132,7 @@ object OverlayStore {
       put("version", 2)
       put("controls", controls)
     }
-    val file = AtomicFile(File(context.filesDir, FILE))
+    val file = AtomicFile(file(context, game))
     var stream: java.io.FileOutputStream? = null
     return try {
       val bytes = root.toString().toByteArray(Charsets.UTF_8)
@@ -118,9 +146,9 @@ object OverlayStore {
     }
   }
 
-  /** Back to the defaults (the file goes). */
-  fun reset(context: Context) {
-    File(context.filesDir, FILE).delete()
+  /** The file goes: a game goes back to the app's layout, the app's back to the defaults. */
+  fun reset(context: Context, game: String? = null) {
+    AtomicFile(file(context, game)).delete()
   }
 
   const val MIN_OPACITY = 0f
@@ -168,6 +196,14 @@ object OverlayStore {
     put(ControlId.QUICK_SAVE, w / 2 - h * 0.105f, h * 0.61f, pill, visible = false)
     put(ControlId.QUICK_LOAD, w / 2 + h * 0.105f, h * 0.61f, pill, visible = false)
     put(ControlId.VISIBILITY, w / 2, h * 0.13f, h * 0.05f, visible = false)
+
+    // the custom buttons: a row across the top centre, clear of the triggers; hidden until the
+    // controls editor shows them, as the other optional buttons are
+    val custom = h * 0.045f
+    put(ControlId.TOUCH_LOOK, w / 2 - h * 0.30f, h * 0.11f, custom, visible = false)
+    put(ControlId.CUSTOM_0, w / 2 - h * 0.10f, h * 0.11f, custom, visible = false)
+    put(ControlId.CUSTOM_1, w / 2 + h * 0.10f, h * 0.11f, custom, visible = false)
+    put(ControlId.CUSTOM_2, w / 2 + h * 0.30f, h * 0.11f, custom, visible = false)
     return OverlayLayout(c)
   }
 }
