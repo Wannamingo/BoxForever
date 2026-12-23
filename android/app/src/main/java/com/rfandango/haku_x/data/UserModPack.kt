@@ -67,6 +67,43 @@ object UserModPack {
     } finally { tmp.delete() }
   }
 
+  /**
+   * Saves a mod the user pasted: its patch lines on their own (they go under [default.xbe]; an
+   * address, "offset" or "search" line each, mods/README.md) or a whole mod.txt. The text is checked
+   * as an imported mod is, and a folder of its own appears whole or not at all. Returns the id.
+   */
+  fun addMod(root: File, key: String, name: String, pasted: String): String {
+    val text = pasted.removePrefix("\uFEFF").replace("\r\n", "\n").trim()
+    require(text.isNotEmpty() && text.toByteArray().size <= MAX_TEXT) { "Invalid mod text" }
+    val lines = text.lines()
+    val hasSection = lines.any { val t = it.trim(); t.startsWith("[") && t.endsWith("]") }
+    val ownName = lines.firstOrNull { it.trim().startsWith("name:", ignoreCase = true) }
+    val hasName = ownName != null
+    // the name typed, else the one a whole mod.txt gives itself
+    val title = name.trim().ifEmpty { ownName?.substringAfter(':')?.trim().orEmpty() }.ifEmpty { "Custom mod" }
+    require(title.toByteArray().size <= 63 && title.none { it.isISOControl() }) { "Invalid mod name" }
+    val body = buildString {
+      if (!hasName) append("name: ").append(title).append('\n')
+      if (!hasSection) append("[default.xbe]\n")
+      append(text).append('\n')
+    }
+    val dir = directory(root, key)
+    val slug = title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(48).trim('-').ifEmpty { "mod" }
+    root.mkdirs()
+    val stage = File(root, ".mod-${UUID.randomUUID()}")
+    try {
+      stage.mkdirs()
+      File(stage, "mod.txt").writeText(body)
+      validateMod(stage)
+      dir.mkdirs()
+      var folder = slug
+      var n = 2
+      while (File(dir, folder).exists()) folder = "$slug-${n++}"
+      java.nio.file.Files.move(stage.toPath(), File(dir, folder).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+      return PREFIX + folder
+    } finally { stage.deleteRecursively() }
+  }
+
   fun files(root: File, key: String, id: String): List<Pair<String, File>> {
     val name = id.removePrefix(PREFIX)
     require(id.startsWith(PREFIX) && safeSegment(name))
@@ -177,7 +214,8 @@ object UserModPack {
     require(mod.patches.isNotEmpty() || File(dir, "files").walkTopDown().any { it.isFile } || mod.refresh > 0) { "The mod is empty" }
     for ((xbe, patch) in mod.patches) {
       require(xbe.replace('\\', '/').split('/').all(::safeSegment)) { "Invalid XBE path" }
-      require(Regex("(?:0[xX][0-9a-fA-F]+|[0-9]+)\\s*:\\s*(?:[0-9a-fA-F]{2}\\s*)+(?:->\\s*(?:[0-9a-fA-F]{2}\\s*)+)?").matches(patch)) { "Invalid XBE patch" }
+      require(XbePatch.parse(patch) != null ||
+        Regex("(?:0[xX][0-9a-fA-F]+|[0-9]+)\\s*:\\s*(?:[0-9a-fA-F]{2}\\s*)+(?:->\\s*(?:[0-9a-fA-F]{2}\\s*)+)?").matches(patch)) { "Invalid XBE patch" }
     }
   }
 
