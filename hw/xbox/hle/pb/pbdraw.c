@@ -2988,9 +2988,10 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin, uint64_t rt_written,
     const uint32_t rect = *lin ? R(NV097_SET_TEXTURE_IMAGE_RECT + b) : 0;
     const HleTexView view = { pitch,
                               rect >> 16, rect & 0xFFFF, fi ? fi->bpp : 0 };
+    const bool apex_ram_atlas = hle_tex_apex_ram_atlas(g_hle.title.xbe.title_id, fmt);
     PbObj *best = NULL;
     HleTexView best_view = { 0 };
-    for (unsigned i = 0; !dxt && i < g_pd.nobjs; i++) {
+    for (unsigned i = 0; !dxt && !apex_ram_atlas && i < g_pd.nobjs; i++) {
         PbObj *o = &g_pd.objs[i];
         const HleFmtInfo *oi = o->d.pa == pa && !o->cube && !o->tex_view ? hle_fmt_info(o->d.xfmt) : NULL;
         const HleTexView candidate = { o->d.pitch, o->d.w, o->d.h, oi ? oi->bpp : 0 };
@@ -3236,6 +3237,13 @@ static void drawlog(const HleCmdDraw *d, bool ff)
         uint32_t b = 64 * s;
         if (!R(NV097_SET_TEXTURE_OFFSET + b) && !R(NV097_SET_TEXTURE_FORMAT + b)) {
             continue;
+        }
+        const uint32_t fmt = R(NV097_SET_TEXTURE_FORMAT + b);
+        if (!(d->tex_unset & (1u << s)) && hle_tex_apex_ram_atlas(g_hle.title.xbe.title_id, fmt)) {
+            uint32_t id = d->tex[s];
+            hle_log("hakuX-hle-pb", "APEX atlas draw %llu stage %u: address %08x format %08x object %u (%s)",
+                    (unsigned long long)g_pd.draws, s, R(NV097_SET_TEXTURE_OFFSET + b), fmt, id,
+                    !id ? "unavailable" : obj_of(id) ? "render target" : "guest texture");
         }
         o += snprintf(tx + o, sizeof(tx) - (size_t)o, " t%u=%u%s[%08x f%08x c0 %08x c1 %08x r %08x"
                       " a %08x b %08x]", s,

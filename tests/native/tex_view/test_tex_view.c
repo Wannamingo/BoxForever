@@ -50,6 +50,15 @@ int main(void)
     assert(!hle_tex_view_use_linear_alias(photo, 0, photo_linear, 127));
     assert(!hle_tex_view_use_linear_alias(photo, 0, (HleTexView){576, 128, 128, 32}, 128));
     assert(!hle_tex_view_use_linear_alias(photo, 0, (HleTexView){512, 128, 256, 32}, 256));
+    /* APEX's 256x512, 512x512 and 1024x1024 atlases must bypass the target
+     * table. Other encodings and other titles keep their usual aliases. */
+    assert(hle_tex_apex_ram_atlas(0x49470015u, 0x09810429u));
+    assert(hle_tex_apex_ram_atlas(0x49470015u, 0x09910429u));
+    assert(hle_tex_apex_ram_atlas(0x49470015u, 0x0aa10429u));
+    assert(!hle_tex_apex_ram_atlas(0x49470015u, 0x09810629u));
+    assert(!hle_tex_apex_ram_atlas(0x49470015u, 0x0981042du));
+    assert(!hle_tex_apex_ram_atlas(0x49470015u, 0x09810439u));
+    assert(!hle_tex_apex_ram_atlas(0x55530018u, 0x09810429u));
     puts("Texture view selection: full/half aliases, pitch, size, bpp, recency, subrect and swizzle passed");
     return 0;
 }
