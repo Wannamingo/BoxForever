@@ -121,9 +121,9 @@ internal class RoomRun private constructor(val directory: File) {
       val media = XboxDisc.open(context, game.uri) { disc ->
         if (disc.titleId != profile.titleId || !profile.matchLocalDisc && disc.version != profile.xbeRevision) return@open null
         val xbe = disc.file(listOf("default.xbe"), 16 * 1024 * 1024) ?: return@open null
-        disc.version to MessageDigest.getInstance("SHA-256").digest(xbe).joinToString("") { "%02x".format(it) }
+        Triple(disc.version, disc.regions, MessageDigest.getInstance("SHA-256").digest(xbe).joinToString("") { "%02x".format(it) })
       } ?: throw RoomFailure("incompatible_edition")
-      val (revision, digest) = media
+      val (revision, regions, digest) = media
       if (!profile.matchLocalDisc && digest != profile.xbeSha256) throw RoomFailure("incompatible_edition")
       val e = XboxHdd.folder(HddStore(context).root, 1)
       fun child(parent: File, name: String) = parent.listFiles()?.firstOrNull { it.name.equals(name, true) }
@@ -135,7 +135,7 @@ internal class RoomRun private constructor(val directory: File) {
       }
       if (!profile.matchLocalDisc && titleUpdate != profile.titleUpdate) throw RoomFailure("incompatible_title_update")
       val key = GameOverrides.gameKey(profile.titleId, revision, game.relativePath)
-      val mods = ModCatalog.load(context, key)
+      val mods = ModCatalog.load(context, key, regions)
       val choices = ModChoices(context, key).snapshot()
       val active = mods.mods.filter { choices.mod(it.id) }.map { it.id } +
         mods.cheats.filter { choices.cheat(it.name) }.map { "cheat" }
