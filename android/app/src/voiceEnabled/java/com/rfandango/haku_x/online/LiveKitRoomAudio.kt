@@ -24,13 +24,25 @@ private class LiveKitRoomAudio(context: Context, scope: CoroutineScope) : RoomAu
   ))
   private val connection = MutableStateFlow(VoiceLink.CONNECTING)
   override val link = connection.asStateFlow()
+  private val activeSpeakers = MutableStateFlow<List<String>>(emptyList())
+  override val speakers = activeSpeakers.asStateFlow()
 
   private val events = scope.launch(start = CoroutineStart.UNDISPATCHED) {
     room.events.collect { event ->
       when (event) {
         is RoomEvent.Connected, is RoomEvent.Reconnected -> connection.value = VoiceLink.READY
-        is RoomEvent.Reconnecting -> connection.value = VoiceLink.RECOVERING
-        is RoomEvent.Disconnected, is RoomEvent.FailedToConnect -> connection.value = VoiceLink.DISCONNECTED
+        is RoomEvent.ActiveSpeakersChanged -> {
+          activeSpeakers.value = event.speakers.filter { it != room.localParticipant }
+            .map { it.name.orEmpty().take(32) }.distinct().take(4)
+        }
+        is RoomEvent.Reconnecting -> {
+          activeSpeakers.value = emptyList()
+          connection.value = VoiceLink.RECOVERING
+        }
+        is RoomEvent.Disconnected, is RoomEvent.FailedToConnect -> {
+          activeSpeakers.value = emptyList()
+          connection.value = VoiceLink.DISCONNECTED
+        }
         else -> Unit
       }
     }

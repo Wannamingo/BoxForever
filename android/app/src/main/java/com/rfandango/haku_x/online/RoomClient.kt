@@ -1,6 +1,7 @@
 package com.rfandango.haku_x.online
 
 import android.content.Context
+import android.util.Base64
 import com.rfandango.haku_x.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,6 +10,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.security.SecureRandom
 
 internal class RoomFailure(val code: String) : IOException(code)
 
@@ -47,7 +49,10 @@ internal data class RoomProfile(
   }
 }
 
-internal data class RoomInvite(val owner: String, val title: String, val profile: RoomProfile = RoomProfile.halo2)
+internal data class RoomInvite(
+  val owner: String, val title: String, val profile: RoomProfile = RoomProfile.halo2,
+  val requiresPassword: Boolean = false,
+)
 internal data class RoomLink(val code: String, val url: String)
 internal data class RoomPlayer(val id: String, val name: String)
 internal data class OnlineRoom(
@@ -58,18 +63,28 @@ internal data class OnlineRoom(
   val customName: String? = null, val readyPlayers: Set<String>? = null,
   val profile: RoomProfile = RoomProfile.halo2,
   val description: String? = null,
+  val region: String? = null, val discord: String? = null,
 )
 internal data class CatalogOptions(val voiceAvailable: Boolean)
 internal data class RoomOptions(
   val catalog: CatalogOptions?, val moderation: Boolean, val roomSettings: Boolean, val maxCapacity: Int,
   val profiles: List<RoomProfile> = listOf(RoomProfile.halo2),
   val roomDetails: Boolean = false,
+  val capacityOnCreate: Boolean = false,
+  val roomExtras: Boolean = false,
+  val friends: Boolean = false,
 )
 internal data class CatalogRoom(
   val id: String, val name: String, val owner: String, val players: Int,
   val capacity: Int, val language: String, val voice: String,
   val profile: RoomProfile? = null, val description: String? = null, val unavailableReason: String? = null,
+  val region: String? = null, val discord: String? = null, val requiresPassword: Boolean = false,
 )
+internal class RoomCreation(
+  val name: String, val description: String, val capacity: Int?,
+  val region: String?, val discord: String?, val password: String?,
+)
+
 internal data class CatalogPage(val rooms: List<CatalogRoom>, val more: Boolean)
 
 internal class RoomClient(context: Context) : RoomMembership.Directory {
@@ -86,13 +101,17 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   override fun current(): OnlineRoom? = prefs.getString("token", null)?.let {
     request("GET", "/v1/rooms/current", null, it).room()
   }
-  fun create(build: JSONObject, name: String = "", description: String = ""): OnlineRoom =
-    authorized("POST", "/v1/rooms", roomDetails(build, name, description)).room()!!
+  fun create(build: JSONObject, details: RoomCreation): OnlineRoom =
+    authorized("POST", "/v1/rooms", roomDetails(build, details)).room()!!
 
-  private fun roomDetails(build: JSONObject, name: String, description: String): JSONObject =
+  private fun roomDetails(build: JSONObject, details: RoomCreation): JSONObject =
     JSONObject(build.toString()).apply {
-      if (name.isNotBlank()) put("name", name.trim())
-      if (description.isNotBlank()) put("description", description.trim())
+      if (details.name.isNotBlank()) put("name", details.name.trim())
+      if (details.description.isNotBlank()) put("description", details.description.trim())
+      put("capacity", details.capacity)
+      put("region", details.region)
+      put("discord", details.discord)
+      put("password", details.password)
     }
 
   fun options(): RoomOptions {
@@ -101,12 +120,15 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     return RoomOptions(data.optJSONObject("catalog")?.let { CatalogOptions(it.optBoolean("voiceAvailable")) },
       data.optBoolean("moderation"), data.optBoolean("roomSettings"), data.optInt("maxRoomCapacity", 2).coerceIn(2, 4),
       (0 until profiles.length()).map { RoomProfile.read(profiles.getJSONObject(it)) },
-      data.optBoolean("roomDetails"))
+      data.optBoolean("roomDetails"), data.optBoolean("capacityOnCreate"), data.optBoolean("roomExtras"),
+      data.optBoolean("friends"))
   }
 
-  fun catalog(build: JSONObject, language: String?, voice: String?, includeUnavailable: Boolean = false): CatalogPage {
+  fun catalog(build: JSONObject, language: String?, voice: String?, includeUnavailable: Boolean = false,
+    roomExtras: Boolean = false): CatalogPage {
     val filter = JSONObject(build.toString()).put("language", language).put("voice", voice)
     if (includeUnavailable) filter.put("includeUnavailable", true)
+    if (roomExtras) filter.put("supportsRoomPasswords", true)
     val response = authorized("POST", "/v1/rooms/catalog", filter)
     val entries = response.getJSONArray("rooms")
     val rooms = (0 until entries.length()).map { index ->
@@ -117,17 +139,19 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
       if (!idPattern.matches(id) || capacity !in 2..4 || players !in 1..capacity) throw RoomFailure("invalid_room")
       CatalogRoom(id, item.getString("name"), item.getString("ownerName"), players, capacity,
         item.getString("language"), item.getString("voice"), item.optJSONObject("profile")?.let { RoomProfile.read(it) },
-        item.optionalText("description"), item.optionalText("joinUnavailableReason"))
+        item.optionalText("description"), item.optionalText("joinUnavailableReason"),
+        item.optionalText("region"), item.optionalText("discord"), item.optBoolean("requiresPassword"))
     }
     return CatalogPage(rooms, response.optBoolean("more"))
   }
 
   fun createPublic(build: JSONObject, language: String, voiceExpected: Boolean,
-    name: String = "", description: String = ""): OnlineRoom =
-    authorized("POST", "/v1/rooms/public", roomDetails(build, name, description)
+    details: RoomCreation): OnlineRoom =
+    authorized("POST", "/v1/rooms/public", roomDetails(build, details)
       .put("language", language).put("voiceExpected", voiceExpected)).room()!!
 
-  fun joinPublic(id: String, build: JSONObject): OnlineRoom = roomAction(id, "join", build).room()!!
+  fun joinPublic(id: String, build: JSONObject, password: String? = null): OnlineRoom =
+    roomAction(id, "join", JSONObject(build.toString()).put("password", password)).room()!!
   fun unlist(id: String): OnlineRoom = roomAction(id, "unlist").room()!!
   fun setReady(id: String, ready: Boolean): OnlineRoom =
     roomAction(id, "ready", JSONObject().put("ready", ready)).room()!!
@@ -140,6 +164,74 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     return roomAction(id, "settings", data).room()!!
   }
 
+  val friendsEnrolled get() = prefs.getBoolean("friendsEnrolled", false)
+
+  fun enrollFriends(): FriendsState = synchronized(registration) {
+    val key = friendsDeviceKey()
+    val result = friendAction("enroll", JSONObject().put("deviceKey", key)).friendsState()
+    if (!prefs.edit().putBoolean("friendsEnrolled", true).commit()) throw IOException("friends storage")
+    result
+  }
+
+  private fun friendsDeviceKey(): String = prefs.getString("friendsDeviceKey", null) ?: Base64.encodeToString(
+    ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
+  ).also {
+    if (!prefs.edit().putString("friendsDeviceKey", it).commit()) throw IOException("friends storage")
+  }
+
+  fun createRecoveryKey(): String = friendAction("recovery-key", JSONObject()).getString("recoveryKey")
+
+  fun restoreFriends(recoveryKey: String) = synchronized(registration) {
+    val key = recoveryKey.trim()
+    if (!RoomInviteLinks.validToken(key)) throw RoomFailure("friends_recovery_invalid")
+    val existingRoom = try {
+      current()
+    } catch (failure: RoomFailure) {
+      if (failure.code != "session_expired") throw failure
+      null
+    }
+    if (friendsEnrolled || existingRoom != null) throw RoomFailure("friends_device_exists")
+    val device = friendsDeviceKey()
+    val result = try {
+      request("POST", "/v1/friends/restore", JSONObject().put("recoveryKey", key).put("deviceKey", device), null)
+    } catch (failure: RoomFailure) {
+      if (failure.code != "friends_recovery_invalid") throw failure
+      // Retry using the device key when the server consumed the recovery key before a response reached us.
+      try {
+        request("POST", "/v1/friends/renew", JSONObject().put("deviceKey", device), null)
+      } catch (renewError: RoomFailure) {
+        if (renewError.code == "friends_device_unknown") throw failure
+        throw renewError
+      }
+    }
+    val token = result.getString("token")
+    if (!RoomInviteLinks.validToken(token) ||
+      !prefs.edit().putString("token", token).putBoolean("friendsEnrolled", true).remove("room").commit()) {
+      throw IOException("friends storage")
+    }
+  }
+
+  fun friendsState(showPresence: Boolean? = null): FriendsState =
+    friendAction("state", JSONObject().put("showPresence", showPresence)).friendsState()
+
+  fun requestFriend(code: String): FriendsState =
+    friendAction("request", JSONObject().put("code", code)).friendsState()
+
+  fun setFriend(player: String, accept: Boolean): FriendsState =
+    friendAction(if (accept) "accept" else "remove", JSONObject().put("playerId", player)).friendsState()
+
+  fun inviteFriend(player: String, room: String) {
+    friendAction("invite", JSONObject().put("playerId", player).put("roomId", room))
+  }
+
+  fun dismissFriendInvite(invite: String): FriendsState =
+    friendAction("dismiss", JSONObject().put("inviteId", invite)).friendsState()
+
+  fun joinFriendInvite(invite: String, build: JSONObject, password: String?): OnlineRoom =
+    friendAction("join", JSONObject(build.toString()).put("inviteId", invite).put("password", password)).room()!!
+
+  private fun friendAction(action: String, data: JSONObject): JSONObject = authorized("POST", "/v1/friends/$action", data)
+
   fun nickname(): String = authorized("GET", "/v1/players/self").getJSONObject("player").getString("name")
 
   fun renamePlayer(name: String): OnlineRoom? =
@@ -148,11 +240,12 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
   fun preview(invite: JSONObject): RoomInvite {
     val response = authorized("POST", "/v1/invites/preview", invite)
     val profile = RoomProfile.read(response.getJSONObject("profile"))
-    return RoomInvite(response.getString("ownerName"), profile.title, profile)
+    return RoomInvite(response.getString("ownerName"), profile.title, profile, response.optBoolean("requiresPassword"))
   }
-  fun join(invite: JSONObject, build: JSONObject): OnlineRoom {
-    invite.keys().forEach { build.put(it, invite.getString(it)) }
-    return authorized("POST", "/v1/invites/join", build).room()!!
+  fun join(invite: JSONObject, build: JSONObject, password: String? = null): OnlineRoom {
+    val request = JSONObject(build.toString()).put("password", password)
+    invite.keys().forEach { request.put(it, invite.getString(it)) }
+    return authorized("POST", "/v1/invites/join", request).room()!!
   }
   override fun heartbeat(id: String): OnlineRoom = roomAction(id, "heartbeat").room()!!
   fun leave(id: String) { roomAction(id, "leave") }
@@ -207,21 +300,25 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
 
   private fun authorized(method: String, path: String, data: JSONObject? = null): JSONObject {
     val session = synchronized(registration) {
-      prefs.getString("token", null) ?: register()
+      prefs.getString("token", null) ?: renewOrRegister()
     }
     return try {
       request(method, path, data, session)
     } catch (error: RoomFailure) {
       if (error.code != "session_expired") throw error
       val renewed = synchronized(registration) {
-        prefs.getString("token", null)?.takeUnless { it == session } ?: register()
+        prefs.getString("token", null)?.takeUnless { it == session } ?: renewOrRegister()
       }
       request(method, path, data, renewed)
     }
   }
 
-  private fun register(): String {
-    val token = request("POST", "/v1/players", JSONObject(), null).getString("token")
+  private fun renewOrRegister(): String {
+    val response = if (friendsEnrolled) {
+      val key = prefs.getString("friendsDeviceKey", null) ?: throw RoomFailure("friends_device_unknown")
+      request("POST", "/v1/friends/renew", JSONObject().put("deviceKey", key), null)
+    } else request("POST", "/v1/players", JSONObject(), null)
+    val token = response.getString("token")
     if (!RoomInviteLinks.validToken(token) || !prefs.edit().putString("token", token).commit()) throw IOException("session storage")
     return token
   }
@@ -278,7 +375,7 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
       value.optString("selfId").takeIf(idPattern::matches), profile.title, value.getJSONObject("profile").getInt("capacity"),
       value.optString("customName").takeUnless { value.isNull("customName") || it.isBlank() },
       ready?.let { entries -> (0 until entries.length()).map(entries::getString).toSet() }, profile,
-      value.optionalText("description"))
+      value.optionalText("description"), value.optionalText("region"), value.optionalText("discord"))
   }
 
   private fun JSONObject.optionalText(key: String) = if (isNull(key)) null else optString(key).takeIf(String::isNotBlank)

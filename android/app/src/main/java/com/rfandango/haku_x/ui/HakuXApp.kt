@@ -11,7 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rfandango.haku_x.ui.library.LibraryViewModel
 import com.rfandango.haku_x.ui.library.GameDetailsScreen
@@ -49,6 +52,7 @@ import com.rfandango.haku_x.ui.update.shouldShowReleaseNotes
 import com.rfandango.haku_x.ui.update.updatedInPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import com.rfandango.haku_x.online.RoomConnection
 import com.rfandango.haku_x.online.RoomClient
 import com.rfandango.haku_x.online.RoomMembership
@@ -153,6 +157,26 @@ internal fun HakuXApp(
   // library's update button then shows it (Updates).
   val context = LocalContext.current
   var onlineProfiles by remember { mutableStateOf(listOf(RoomProfile.halo2)) }
+  var pendingFriends by remember { mutableStateOf(0) }
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(onlineEnabled, lifecycle, context) {
+    if (!onlineEnabled) return@LaunchedEffect
+    val client = RoomClient(context)
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (true) {
+        if (client.friendsEnrolled) {
+          try {
+            pendingFriends = withContext(Dispatchers.IO) { client.friendsState().pending }
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (_: Exception) {
+            // The next poll will refresh presence and invitations after a temporary outage.
+          }
+        }
+        delay(25_000)
+      }
+    }
+  }
   LaunchedEffect(onlineEnabled) {
     if (onlineEnabled) try {
       onlineProfiles = withContext(Dispatchers.IO) { RoomClient(context).options().profiles }
@@ -346,7 +370,7 @@ internal fun HakuXApp(
     }
   }
   if (roomMembership != null) (incomingRoom ?: roomPanel)?.let { room ->
-    RoomPanel(room, roomMembership, roomVoice, libraryState.games, libraryState.info.mapValues { it.value.titleId },
+    RoomPanel(room, roomMembership, roomVoice, libraryState.games, libraryState.info.mapValues { it.value.titleId }, pendingFriends,
       onDismiss = { roomPanel = null; onRoomDismiss() }, launch = onLaunchOnline)
   }
 }

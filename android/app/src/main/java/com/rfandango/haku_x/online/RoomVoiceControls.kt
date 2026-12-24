@@ -1,6 +1,7 @@
 package com.rfandango.haku_x.online
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.input.InputManager
 import android.os.Handler
@@ -82,6 +83,7 @@ internal fun RoomVoiceControls(voice: RoomVoice) {
   }
   Text(stringResource(R.string.room_voice_title), style = MaterialTheme.typography.titleSmall)
   Text(stringResource(state.link.statusLabel()))
+  state.speakingLabel(context)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
   TextButton(onClick = { voice.listen(state.link == VoiceLink.OFF) }) {
     Text(stringResource(if (state.link == VoiceLink.OFF) R.string.room_voice_listen_on else R.string.room_voice_listen_off))
   }
@@ -121,6 +123,13 @@ internal fun RoomVoiceControls(voice: RoomVoice) {
     }
   }
   if (denied) Text(stringResource(R.string.room_voice_mic_denied))
+}
+
+internal fun RoomVoiceState.speakingLabel(context: Context): String? {
+  if (link != VoiceLink.READY || speakers.isEmpty()) return null
+  val names = speakers.filter(String::isNotBlank)
+  return if (names.isEmpty()) context.getString(R.string.room_voice_speaking_generic)
+    else context.getString(R.string.room_voice_speakers, names.joinToString())
 }
 
 internal fun VoiceLink.statusLabel() = when (this) {

@@ -440,6 +440,126 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual((reset["customName"], reset["visibility"]), (None, "private"))
         self.assertEqual(reset["invite"], room["invite"])
 
+    def test_friends_are_mutual_and_room_invites_are_targeted(self):
+        host, guest, outsider = self.player("Same nick"), self.player("Same nick"), self.player("Outsider")
+        def social(player, action, data=None, status=200):
+            return self.call("POST", "/v1/friends/" + action, player["token"], data or {}, status)
+        host_code = social(host, "enroll", {"deviceKey": "A" * 43})["code"]
+        guest_code = social(guest, "enroll", {"deviceKey": "B" * 43})["code"]
+        social(outsider, "enroll", {"deviceKey": "C" * 43})
+        self.assertNotEqual(host_code, guest_code)
+        self.assertEqual([], social(outsider, "state")["players"])
+        room = self.create(host)
+        offer = {"playerId": guest["player"]["id"], "roomId": room["id"]}
+        social(host, "invite", offer, 404)
+        social(host, "request", {"code": guest_code})
+        pending = social(guest, "state")["players"][0]
+        self.assertEqual((pending["relation"], pending["presence"]), ("incoming", "offline"))
+        self.assertEqual(social(host, "request", {"code": guest_code})["players"][0]["relation"], "outgoing")
+        social(host, "accept", {"playerId": guest["player"]["id"]}, 404)
+        received = social(guest, "accept", {"playerId": host["player"]["id"]})["players"][0]
+        self.assertEqual((received["relation"], received["presence"]), ("friend", "in_room"))
+        social(guest, "state", {"showPresence": False})
+        self.assertEqual(social(host, "state")["players"][0]["presence"], "offline")
+        social(guest, "state", {"showPresence": True})
+        self.assertEqual(social(host, "state")["players"][0]["presence"], "online")
+        self.now += 76
+        self.assertEqual(social(host, "state")["players"][0]["presence"], "offline")
+
+        self.assertTrue(social(host, "invite", offer)["sent"])
+        invite = social(guest, "state")["invites"][0]
+        self.assertEqual((invite["senderName"], invite["profile"]["title"]), ("Same nick", "Halo 2"))
+        self.assertNotIn("code", invite)
+        self.assertFalse(social(outsider, "state")["invites"])
+        social(outsider, "join", {**GAME, "inviteId": invite["id"]}, 404)
+        wrong = {**GAME, "build": {**BUILD, "xbeSha256": "0"*64}}
+        social(guest, "join", {**wrong, "inviteId": invite["id"]}, 409)
+        self.assertEqual(social(guest, "join", {**GAME, "inviteId": invite["id"]})["room"]["id"], room["id"])
+        self.assertEqual(social(guest, "join", {**GAME, "inviteId": invite["id"]})["room"]["id"], room["id"])
+        self.assertFalse(social(guest, "state")["invites"])
+        self.call("POST", f"/v1/rooms/{room['id']}/block", host["token"], {"playerId": guest["player"]["id"]})
+        self.assertFalse(social(guest, "state")["players"])
+        social(guest, "request", {"code": host_code}, 404)
+        social(guest, "join", {**GAME, "inviteId": invite["id"]}, 404)
+
+    def test_friends_identity_survives_expiry_restart_and_reinstallation(self):
+        from .model import SESSION_SECONDS
+        player, friend = self.player("Original nick"), self.player("Friend")
+        def endpoint(action, token=None, data=None, status=200):
+            return self.call("POST", "/v1/friends/" + action, token, data or {}, status)
+        device_key = "A" * 43
+        code = endpoint("enroll", player["token"], {"deviceKey": device_key})["code"]
+        friend_code = endpoint("enroll", friend["token"], {"deviceKey": "B" * 43})["code"]
+        endpoint("request", player["token"], {"code": friend_code})
+        endpoint("accept", friend["token"], {"playerId": player["player"]["id"]})
+        previous_key = endpoint("recovery-key", player["token"])["recoveryKey"]
+        recovery_key = endpoint("recovery-key", player["token"])["recoveryKey"]
+        endpoint("restore", data={"recoveryKey": previous_key, "deviceKey": "C" * 43}, status=401)
+        self.shutdown()
+        self.now += SESSION_SECONDS + 1
+        self.boot()
+        endpoint("state", player["token"], status=401)
+        renewed = endpoint("renew", data={"deviceKey": device_key})["token"]
+        self.assertEqual(self.call("GET", "/v1/players/self", renewed)["player"], player["player"])
+        restored = endpoint("restore", data={"recoveryKey": recovery_key, "deviceKey": "D" * 43})["token"]
+        endpoint("state", renewed, status=401)
+        endpoint("renew", data={"deviceKey": device_key}, status=401)
+        endpoint("restore", data={"recoveryKey": recovery_key, "deviceKey": "E" * 43}, status=401)
+        snapshot = endpoint("state", restored)
+        self.assertEqual((snapshot["name"], snapshot["code"]), ("Original nick", code))
+        self.assertEqual([(peer["name"], peer["relation"]) for peer in snapshot["players"]], [("Friend", "friend")])
+        self.assertEqual(self.call("GET", "/v1/players/self", restored)["player"]["id"], player["player"]["id"])
+
+    def test_room_password_is_checked_at_both_entry_points(self):
+        self.rooms.public_catalog = True
+        owner, guest, outsider = (self.player(name) for name in ("Owner", "Guest", "Other"))
+        password = "fixed test passphrase"
+        public = {**GAME, "language": "any", "voiceExpected": False, "password": password,
+                  "region": "europe", "discord": "https://discord.gg/example"}
+        invalid = {**public, "discord": "https://discord.gg.example/invite"}
+        self.assertEqual(self.call("POST", "/v1/rooms/public", owner["token"], invalid, 400)["error"],
+                         "invalid_room_discord")
+        room = self.call("POST", "/v1/rooms/public", owner["token"], public)["room"]
+        path = f"/v1/rooms/{room['id']}"
+        code = {"code": room["invite"]["code"]}
+        self.assertEqual([], self.call("POST", "/v1/rooms/catalog", guest["token"], GAME)["rooms"])
+        cards = self.call("POST", "/v1/rooms/catalog", guest["token"],
+                          {**GAME, "includeUnavailable": True, "supportsRoomPasswords": True})["rooms"]
+        self.assertEqual(len(cards), 1)
+        self.assertEqual((cards[0]["region"], cards[0]["discord"], cards[0]["requiresPassword"]),
+                         ("europe", public["discord"], True))
+        self.assertNotIn(password, json.dumps([room, *cards]))
+        with closing(sqlite3.connect(self.database)) as db:
+            salt, digest = db.execute("SELECT salt, digest FROM room_passwords").fetchone()
+        self.assertEqual((len(salt), len(digest)), (16, 32))
+        self.assertNotEqual(digest, password.encode())
+
+        self.assertTrue(self.call("POST", "/v1/invites/preview", guest["token"], code)["requiresPassword"])
+        for endpoint, body in ((path + "/join", GAME), ("/v1/invites/join", {**GAME, **code})):
+            self.assertEqual(self.call("POST", endpoint, guest["token"], body, 403)["error"],
+                             "room_password_required")
+            self.assertEqual(self.call("POST", endpoint, guest["token"], {**body, "password": "wrong"}, 403)["error"],
+                             "room_password_incorrect")
+            joined = self.call("POST", endpoint, guest["token"], {**body, "password": password})["room"]
+            self.assertEqual(len(joined["members"]), 2)
+            self.assertEqual(self.call("POST", endpoint, guest["token"], body)["room"]["id"], room["id"])
+            self.call("POST", path + "/leave", guest["token"], status=204)
+        self.assertIsNone(self.call("GET", "/v1/rooms/current", outsider["token"])["room"])
+
+    def test_capacity_on_create_is_optional_and_respects_service_limit(self):
+        owner, other, viewer = (self.player(name) for name in ("Owner", "Second owner", "Viewer"))
+        public = {**GAME, "language": "any", "voiceExpected": False, "capacity": 4}
+        self.rooms.public_catalog = True
+        self.assertEqual(self.call("POST", "/v1/rooms/public", owner["token"], public, 400)["error"],
+                         "invalid_capacity")
+        self.rooms.max_capacity = 4
+        room = self.call("POST", "/v1/rooms/public", owner["token"], public)["room"]
+        self.assertEqual(room["profile"]["capacity"], 4)
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", viewer["token"], GAME)["rooms"][0]["capacity"], 4)
+        self.assertEqual(self.create(owner)["profile"]["capacity"], 4)
+        self.assertEqual(self.call("POST", "/v1/rooms", other["token"], {**GAME, "capacity": 3})["room"]
+                         ["profile"]["capacity"], 3)
+
     def test_four_member_room_routes_only_the_requested_peer_description(self):
         self.rooms.max_capacity = 4
         self.rooms.public_catalog = True
@@ -631,6 +751,7 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual(signature.encode(), expected)
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         self.assertEqual(claims["video"]["room"], "boxforever-" + room["id"])
+        self.assertEqual(claims["name"], guest["player"]["name"])
         self.assertTrue(claims["video"]["canSubscribe"])
         self.assertEqual(claims["video"]["canPublishSources"], ["microphone"])
         self.assertFalse(claims["video"]["canPublishData"])

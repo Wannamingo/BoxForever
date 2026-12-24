@@ -44,6 +44,9 @@ MAX_SDP_BYTES = 32768
 CATALOG_LIMIT = 30
 MODERATION_LIMIT = 128
 ROOM_LANGUAGES = ("any", "en", "ru", "es", "pt")
+ROOM_REGIONS = ("africa", "asia", "europe", "north_america", "oceania", "south_america")
+DISCORD_INVITE = re.compile(r"https://(?:discord\.gg/|discord\.com/invite/)[a-zA-Z0-9_-]{1,64}")
+ROOM_PASSWORD_ROUNDS = 600_000
 BUILD_FIELDS = ("profileId", "profileRevision", "build")
 
 
@@ -55,6 +58,27 @@ CREATE TABLE IF NOT EXISTS players (
     expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS players_expiry ON players(expires_at);
+CREATE TABLE IF NOT EXISTS friend_profiles (
+    player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    device_digest BLOB NOT NULL UNIQUE,
+    seen_at INTEGER NOT NULL DEFAULT 0,
+    show_presence INTEGER NOT NULL DEFAULT 1 CHECK(show_presence IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS friend_recovery (
+    player_id TEXT PRIMARY KEY REFERENCES friend_profiles(player_id) ON DELETE CASCADE,
+    digest BLOB NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS friendships (
+    low_id TEXT NOT NULL REFERENCES friend_profiles(player_id) ON DELETE CASCADE,
+    high_id TEXT NOT NULL REFERENCES friend_profiles(player_id) ON DELETE CASCADE,
+    requester_id TEXT NOT NULL REFERENCES friend_profiles(player_id) ON DELETE CASCADE,
+    requested_at INTEGER NOT NULL,
+    accepted INTEGER NOT NULL DEFAULT 0 CHECK(accepted IN (0, 1)),
+    PRIMARY KEY (low_id, high_id),
+    CHECK(low_id < high_id AND requester_id IN (low_id, high_id))
+);
+CREATE INDEX IF NOT EXISTS friendships_high ON friendships(high_id);
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL REFERENCES players(id),
@@ -75,6 +99,15 @@ CREATE TABLE IF NOT EXISTS members (
     joined_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS friend_room_invites (
+    id TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    sender_id TEXT NOT NULL REFERENCES friend_profiles(player_id) ON DELETE CASCADE,
+    recipient_id TEXT NOT NULL REFERENCES friend_profiles(player_id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    UNIQUE (room_id, sender_id, recipient_id)
+);
+CREATE INDEX IF NOT EXISTS friend_room_invites_recipient ON friend_room_invites(recipient_id);
 CREATE INDEX IF NOT EXISTS members_room ON members(room_id);
 CREATE INDEX IF NOT EXISTS members_expiry ON members(expires_at);
 CREATE TABLE IF NOT EXISTS ready_members (
@@ -87,6 +120,16 @@ CREATE TABLE IF NOT EXISTS room_names (
 CREATE TABLE IF NOT EXISTS room_descriptions (
     room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
     description TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS room_extras (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    region TEXT,
+    discord TEXT
+);
+CREATE TABLE IF NOT EXISTS room_passwords (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    salt BLOB NOT NULL,
+    digest BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS room_builds (
     room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
@@ -346,7 +389,9 @@ class Rooms:
             self._membership_changed(db, room["room_id"], now)
         db.execute("DELETE FROM rooms WHERE closed_at<=?", (now - HISTORY_SECONDS,))
         db.execute("DELETE FROM invites WHERE expires_at<=? OR revoked_at<=?", (now - HISTORY_SECONDS,) * 2)
+        db.execute("DELETE FROM friend_room_invites WHERE expires_at<=?", (now,))
         db.execute("""DELETE FROM players WHERE expires_at<=?
+            AND NOT EXISTS (SELECT 1 FROM friend_profiles WHERE friend_profiles.player_id=players.id)
             AND NOT EXISTS (SELECT 1 FROM members WHERE members.player_id=players.id)
             AND NOT EXISTS (SELECT 1 FROM rooms WHERE rooms.owner_id=players.id)""", (now,))
 
@@ -436,9 +481,12 @@ class Rooms:
         listed = db.execute("SELECT 1 FROM public_rooms WHERE room_id=?", (room_id,)).fetchone() is not None
         name = db.execute("SELECT name FROM room_names WHERE room_id=?", (room_id,)).fetchone()
         description = db.execute("SELECT description FROM room_descriptions WHERE room_id=?", (room_id,)).fetchone()
+        extras = db.execute("SELECT region, discord FROM room_extras WHERE room_id=?", (room_id,)).fetchone()
         view = {"id": room_id, "name": name["name"] if name else f"{owner['name']}’s room",
                 "customName": name["name"] if name else None, "visibility": "public" if listed else "private",
                 "description": description["description"] if description else None,
+                "region": extras["region"] if extras else None,
+                "discord": extras["discord"] if extras else None,
                 "profile": {**self._room_public_profile(db, room, room_id),
                             "capacity": self._capacity(db, room_id)},
                 "ownerId": owner["id"], "selfId": player_id, "isOwner": player_id == owner["id"],
@@ -465,7 +513,7 @@ class Rooms:
         return db.execute("SELECT * FROM rooms WHERE id=?", (room_id,)).fetchone()
 
     def create(self, token, body):
-        shape(body, BUILD_FIELDS, ("name", "description"))
+        shape(body, BUILD_FIELDS, ("name", "description", "capacity", "region", "discord", "password"))
         return self._create(token, self._request_profile(body), body)
 
     def require_catalog(self):
@@ -474,7 +522,8 @@ class Rooms:
 
     def create_public(self, token, body):
         self.require_catalog()
-        shape(body, (*BUILD_FIELDS, "language", "voiceExpected"), ("name", "description"))
+        shape(body, (*BUILD_FIELDS, "language", "voiceExpected"),
+              ("name", "description", "capacity", "region", "discord", "password"))
         profile = self._request_profile(body)
         language, expected = body["language"], body["voiceExpected"]
         if language not in ROOM_LANGUAGES or type(expected) is not bool:
@@ -483,7 +532,34 @@ class Rooms:
             raise Rejected(409, "voice_disabled")
         return self._create(token, profile, body, (language, expected))
 
+    def _requested_capacity(self, body):
+        capacity = body.get("capacity")
+        if "capacity" in body and (type(capacity) is not int or not 2 <= capacity <= self.max_capacity):
+            raise Rejected(400, "invalid_capacity")
+        return capacity
+
+    @staticmethod
+    def _room_password(value):
+        if not isinstance(value, str) or not 1 <= len(value) <= 64 or not value.strip() or not value.isprintable():
+            raise Rejected(400, "invalid_room_password")
+        return value.encode("utf-8")
+
+    @staticmethod
+    def _password_digest(password, salt):
+        return hashlib.pbkdf2_hmac("sha256", password, salt, ROOM_PASSWORD_ROUNDS)
+
     def _create(self, token, profile, body, listing=None):
+        region, discord = body.get("region"), body.get("discord")
+        if region is not None and region not in ROOM_REGIONS:
+            raise Rejected(400, "invalid_room_region")
+        if discord is not None and (not isinstance(discord, str) or not DISCORD_INVITE.fullmatch(discord)):
+            raise Rejected(400, "invalid_room_discord")
+        password = self._room_password(body["password"]) if "password" in body else None
+        password_entry = None
+        if password is not None:
+            salt = secrets.token_bytes(16)
+            password_entry = (salt, self._password_digest(password, salt))
+        capacity = self._requested_capacity(body)
         name = self._display_name(body["name"]) if body.get("name") is not None else None
         description = self._description(body.get("description"))
         with self.session(token) as (db, player, now):
@@ -501,6 +577,12 @@ class Rooms:
                     db.execute("INSERT INTO room_names VALUES (?, ?)", (room_id, name))
                 if description is not None:
                     db.execute("INSERT INTO room_descriptions VALUES (?, ?)", (room_id, description))
+                if capacity is not None:
+                    db.execute("INSERT INTO room_limits VALUES (?, ?)", (room_id, capacity))
+                if region is not None or discord is not None:
+                    db.execute("INSERT INTO room_extras VALUES (?, ?, ?)", (room_id, region, discord))
+                if password_entry is not None:
+                    db.execute("INSERT INTO room_passwords VALUES (?, ?, ?)", (room_id, *password_entry))
                 if listing is not None:
                     db.execute("INSERT INTO public_rooms VALUES (?, ?, ?)", (room_id, *listing))
             elif listing is not None and not db.execute("SELECT 1 FROM public_rooms WHERE room_id=?", (room_id,)).fetchone():
@@ -513,11 +595,12 @@ class Rooms:
 
     def catalog(self, token, body):
         self.require_catalog()
-        shape(body, BUILD_FIELDS, ("language", "voice", "includeUnavailable"))
+        shape(body, BUILD_FIELDS, ("language", "voice", "includeUnavailable", "supportsRoomPasswords"))
         profile = self._request_profile(body)
         language, voice = body.get("language"), body.get("voice")
         detailed = body.get("includeUnavailable", False)
-        if type(detailed) is not bool:
+        supports_passwords = body.get("supportsRoomPasswords", False)
+        if type(detailed) is not bool or type(supports_passwords) is not bool:
             raise Rejected(400, "invalid_room_preferences")
         if language not in (None, *ROOM_LANGUAGES) or voice not in (None, "optional", "expected"):
             raise Rejected(400, "invalid_room_preferences")
@@ -529,11 +612,14 @@ class Rooms:
             room_build = self._build_json(body["build"]) if profile_build is None else None
             rows = db.execute("""SELECT rooms.id, players.name, public_rooms.language, public_rooms.voice_expected,
                        room_names.name AS room_name, COALESCE(room_limits.capacity, ?) AS room_capacity,
-                       COUNT(members.player_id) AS size, room_descriptions.description
+                       COUNT(members.player_id) AS size, room_descriptions.description, room_extras.region, room_extras.discord,
+                       room_passwords.room_id IS NOT NULL AS protected
                 FROM public_rooms JOIN rooms ON rooms.id=public_rooms.room_id
                 JOIN players ON players.id=rooms.owner_id
                 JOIN members ON members.room_id=rooms.id
                 LEFT JOIN room_names ON room_names.room_id=rooms.id
+                LEFT JOIN room_extras ON room_extras.room_id=rooms.id
+                LEFT JOIN room_passwords ON room_passwords.room_id=rooms.id
                 LEFT JOIN room_descriptions ON room_descriptions.room_id=rooms.id
                 LEFT JOIN room_builds ON room_builds.room_id=rooms.id
                 LEFT JOIN room_limits ON room_limits.room_id=rooms.id
@@ -542,13 +628,14 @@ class Rooms:
                   AND (? IS NULL OR public_rooms.language=?)
                   AND (? IS NULL OR public_rooms.voice_expected=?)
                   AND (? OR public_rooms.voice_expected=0)
+                  AND (? OR room_passwords.room_id IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM members own WHERE own.room_id=rooms.id AND own.player_id=?)
                   AND NOT EXISTS (SELECT 1 FROM room_denials WHERE room_id=rooms.id AND player_id=?)
                 GROUP BY rooms.id HAVING (? OR size < room_capacity)
                 ORDER BY size >= room_capacity, MIN(members.joined_at), rooms.id LIMIT ?""",
                 (profile["capacity"], profile["id"], profile["revision"], room_build, room_build,
                  language, language, voice_filter, voice_filter,
-                 self.voice is not None, player["id"], player["id"], detailed, CATALOG_LIMIT + 1)).fetchall()
+                 self.voice is not None, supports_passwords, player["id"], player["id"], detailed, CATALOG_LIMIT + 1)).fetchall()
             cards = [{"id": row["id"], "name": row["room_name"] or f"{row['name']}’s room", "ownerName": row["name"],
                       "players": row["size"], "capacity": row["room_capacity"], "language": row["language"],
                       "voice": ("unavailable" if self.voice is None else
@@ -559,7 +646,8 @@ class Rooms:
                 public_profile = self._public_profile(profile, profile_build or body["build"])
                 for card, row in zip(cards, rows):
                     card.update(profile=public_profile,
-                                description=row["description"],
+                                description=row["description"], region=row["region"], discord=row["discord"],
+                                requiresPassword=bool(row["protected"]),
                                 joinUnavailableReason=("already_in_other_room" if already_joined else
                                                        "room_full" if card["players"] >= card["capacity"] else None))
             return {"rooms": cards, "more": len(rows) > CATALOG_LIMIT}
@@ -596,6 +684,10 @@ class Rooms:
         self._room_profile(invite)
         return invite
 
+    @staticmethod
+    def _password_entry(db, room_id):
+        return db.execute("SELECT salt, digest FROM room_passwords WHERE room_id=?", (room_id,)).fetchone()
+
     def preview(self, body, *, token=None):
         shape(body, (), ("token", "code"))
         if token is not None:
@@ -603,26 +695,28 @@ class Rooms:
                 invite = self._resolve(db, body, now)
                 self._check_admission(db, invite["room_id"], player["id"])
                 profile = self._room_public_profile(db, invite, invite["room_id"])
+                protected = self._password_entry(db, invite["room_id"]) is not None
         else:
             with self.lock:
                 invite = self._resolve(self.db, body, int(self.clock()))
                 profile = self._room_public_profile(self.db, invite, invite["room_id"])
-        return {"profile": profile, "ownerName": invite["owner_name"],
+                protected = self._password_entry(self.db, invite["room_id"]) is not None
+        return {"profile": profile, "ownerName": invite["owner_name"], "requiresPassword": protected,
                 "expiresAt": invite["expires_at"], "code": self._invitation(invite)["code"]}
 
     def join(self, token, body):
-        shape(body, BUILD_FIELDS, ("token", "code"))
+        shape(body, BUILD_FIELDS, ("token", "code", "password"))
         profile = self._request_profile(body)
         with self.session(token) as (db, player, now):
             invite = self._resolve(db, body, now)
             if (invite["profile_id"], invite["profile_revision"]) != (profile["id"], profile["revision"]):
                 raise Rejected(409, "incompatible_edition")
             self._validate_room_build(db, invite["room_id"], body, profile)
-            return self._join_room(db, player, invite["room_id"], now)
+            return self._join_room(db, player, invite["room_id"], now, body.get("password"))
 
     def join_public(self, token, room_id, body):
         self.require_catalog()
-        shape(body, BUILD_FIELDS)
+        shape(body, BUILD_FIELDS, ("password",))
         profile = self._request_profile(body)
         with self.session(token) as (db, player, now):
             listing = db.execute("""SELECT public_rooms.voice_expected FROM public_rooms
@@ -632,9 +726,9 @@ class Rooms:
             if listing is None or (listing["voice_expected"] and self.voice is None):
                 raise Rejected(404, "public_room_unavailable")
             self._validate_room_build(db, room_id, body, profile)
-            return self._join_room(db, player, room_id, now)
+            return self._join_room(db, player, room_id, now, body.get("password"))
 
-    def _join_room(self, db, player, room_id, now):
+    def _join_room(self, db, player, room_id, now, password):
         self._check_admission(db, room_id, player["id"])
         current = self._room_for(db, player["id"])
         if current is not None and current != room_id:
@@ -643,6 +737,13 @@ class Rooms:
             count = db.execute("SELECT COUNT(*) FROM members WHERE room_id=?", (room_id,)).fetchone()[0]
             if count >= self._capacity(db, room_id):
                 raise Rejected(409, "room_full")
+            entry = self._password_entry(db, room_id)
+            if entry is not None:
+                if password is None:
+                    raise Rejected(403, "room_password_required")
+                digest = self._password_digest(self._room_password(password), entry["salt"])
+                if not hmac.compare_digest(digest, entry["digest"]):
+                    raise Rejected(403, "room_password_incorrect")
             db.execute("INSERT INTO members VALUES (?, ?, ?, ?)",
                        (player["id"], room_id, now, min(now + LEASE_SECONDS, player["expires_at"])))
             self._reset_transport(db, room_id)
@@ -667,6 +768,8 @@ class Rooms:
             self._require_member(db, player["id"], room_id)
             db.execute("UPDATE members SET expires_at=? WHERE player_id=?",
                        (min(now + LEASE_SECONDS, player["expires_at"]), player["id"]))
+            db.execute("UPDATE friend_profiles SET seen_at=? WHERE player_id=? AND seen_at<=?",
+                       (now, player["id"], now - 15))
             return {"room": self._view(db, room_id, player["id"], now)}
 
     def set_ready(self, token, room_id, body):
@@ -686,9 +789,7 @@ class Rooms:
         shape(body, ("name",), ("listed", "capacity", "description"))
         name = self._display_name(body["name"]) if body["name"] is not None else None
         description = self._description(body.get("description"))
-        capacity = body.get("capacity")
-        if "capacity" in body and (type(capacity) is not int or not 2 <= capacity <= self.max_capacity):
-            raise Rejected(400, "invalid_capacity")
+        capacity = self._requested_capacity(body)
         if "listed" in body:
             self.require_catalog()
             if type(body["listed"]) is not bool:
@@ -774,6 +875,9 @@ class Rooms:
                           (actor,)).fetchone()[0] >= MODERATION_LIMIT:
                 raise Rejected(409, "moderation_limit")
             db.execute("INSERT INTO player_blocks VALUES (?, ?)", (actor, target))
+            db.execute("DELETE FROM friendships WHERE low_id=? AND high_id=?", tuple(sorted((actor, target))))
+            db.execute("DELETE FROM friend_room_invites WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?)",
+                       (actor, target, target, actor))
             removed = target if room["owner_id"] == actor else actor
             self._remove_member(db, room_id, removed, now)
             return {"room": self._view(db, room_id, actor, now) if removed == target else None}
@@ -814,7 +918,7 @@ class Rooms:
             db.execute("""INSERT INTO room_voice(identity, room_id, player_id, token_expires_at) VALUES (?, ?, ?, ?)
                 ON CONFLICT(identity) DO UPDATE SET token_expires_at=excluded.token_expires_at""",
                        (identity, room_id, player["id"], expires))
-            return {"url": self.voice.url, "token": self.voice.token(room_id, identity, now, expires),
+            return {"url": self.voice.url, "token": self.voice.token(room_id, identity, now, expires, player["name"]),
                     "expiresAt": expires}
 
     def leave_voice(self, token, room_id):

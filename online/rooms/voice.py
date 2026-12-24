@@ -51,18 +51,20 @@ class LiveKitVoice:
     def room_name(room_id):
         return "boxforever-" + room_id
 
-    def _jwt(self, subject, now, expires, grant):
+    def _jwt(self, subject, now, expires, grant, name=None):
         header = b64(b'{"alg":"HS256","typ":"JWT"}')
-        body = b64(json.dumps({"iss": self.api_key, "sub": subject,
-                              "nbf": now - 2, "exp": expires, "video": grant}, separators=(",", ":")).encode())
+        claims = {"iss": self.api_key, "sub": subject, "nbf": now - 2, "exp": expires, "video": grant}
+        if name is not None:
+            claims["name"] = name
+        body = b64(json.dumps(claims, separators=(",", ":")).encode())
         payload = header + b"." + body
         return (payload + b"." + b64(hmac.digest(self.secret, payload, "sha256"))).decode("ascii")
 
-    def token(self, room_id, identity, now, expires):
+    def token(self, room_id, identity, now, expires, name=None):
         grant = {"roomJoin": True, "room": self.room_name(room_id),
                  "canSubscribe": True, "canPublish": True, "canPublishData": False,
                  "canPublishSources": ["microphone"], "canUpdateOwnMetadata": False}
-        return self._jwt(identity, now, expires, grant)
+        return self._jwt(identity, now, expires, grant, name)
 
     def remove(self, room_id, identity, now):
         room = self.room_name(room_id)

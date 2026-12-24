@@ -48,7 +48,8 @@ internal class GameRoomVoice(private val activity: Activity) {
     if (message.what != RoomVoiceBridge.STATE) return@Handler false
     val data = message.data
     val link = VoiceLink.entries.firstOrNull { it.name == data.getString("link") } ?: VoiceLink.OFF
-    status = RoomVoiceState(data.getBoolean("available"), link, data.getBoolean("talking"), data.getBoolean("requested"))
+    status = RoomVoiceState(data.getBoolean("available"), link, data.getBoolean("talking"),
+      data.getBoolean("requested"), data.getStringArrayList("speakers").orEmpty())
     render()
     true
   })
@@ -175,7 +176,7 @@ internal class GameRoomVoice(private val activity: Activity) {
   private fun render() {
     view.visibility = if (available) View.VISIBLE else View.GONE
     if (!available) collapse()
-    label.setText(status.link.statusLabel())
+    label.text = status.speakingLabel(activity) ?: activity.getString(status.link.statusLabel())
     listen.setText(if (status.link == VoiceLink.OFF) R.string.room_voice_listen_on else R.string.room_voice_listen_off)
     mic.setText(if (status.requested) R.string.room_voice_mic_off else R.string.room_voice_mic_on)
     mic.isEnabled = status.link == VoiceLink.READY

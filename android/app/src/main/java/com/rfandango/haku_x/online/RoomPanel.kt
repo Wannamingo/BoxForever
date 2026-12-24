@@ -64,7 +64,7 @@ private sealed interface RoomCompatibility {
 @Composable
 internal fun RoomPanel(
   request: RoomPanelRequest, membership: RoomMembership, voice: RoomVoice?, candidates: List<Game>,
-  candidateTitleIds: Map<android.net.Uri, Long>, onDismiss: () -> Unit,
+  candidateTitleIds: Map<android.net.Uri, Long>, pendingFriends: Int, onDismiss: () -> Unit,
   launch: (Game, RoomRun) -> Unit,
 ) {
   val context = LocalContext.current
@@ -88,6 +88,12 @@ internal fun RoomPanel(
   var createLanguage by remember(request) { mutableStateOf<String?>(null) }
   var createName by remember(request) { mutableStateOf("") }
   var createDescription by remember(request) { mutableStateOf("") }
+  var createCapacity by remember(request) { mutableStateOf<Int?>(null) }
+  var friendsOpen by remember(request) { mutableStateOf(false) }
+  var createRegion by remember(request) { mutableStateOf<String?>(null) }
+  var createDiscord by remember(request) { mutableStateOf("") }
+  var createPassword by remember(request) { mutableStateOf("") }
+  var lockedRoom by remember(request) { mutableStateOf<CatalogRoom?>(null) }
   var blocked by remember(request) { mutableStateOf<List<RoomPlayer>?>(null) }
   var prompt by remember(request) { mutableStateOf<ModerationPrompt?>(null) }
   var diagnostics by remember(request) { mutableStateOf(false) }
@@ -97,6 +103,7 @@ internal fun RoomPanel(
   var preflightRevision by remember(request) { mutableStateOf(0) }
   val catalogOptions = options?.catalog
   val roomDetails = options?.roomDetails == true
+  val roomExtras = options?.roomExtras == true
   val profiles = options?.profiles.orEmpty().filter {
     val titleId = it.titleId
     titleId == request.titleId || candidates.any { game -> candidateTitleIds[game.uri] == titleId }
@@ -182,17 +189,37 @@ internal fun RoomPanel(
     }
   }
   val invite = review
+  var invitePassword by remember(invite) { mutableStateOf("") }
+  var catalogPassword by remember(lockedRoom) { mutableStateOf("") }
+
+  fun joinCatalog(entry: CatalogRoom, profile: RoomProfile, password: String? = null) {
+    act {
+      joinFailure = null
+      val game = io {
+        if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
+        val (candidate, build) = compatibleGame(entry.profile ?: profile)
+        membership.change { client.joinPublic(entry.id, build, password) }
+        candidate
+      }
+      if (game != null) {
+        selected = game
+        lockedRoom = null
+      } else if (lockedRoom == null) {
+        failure?.let { joinFailure = entry.id to it; failure = null }
+      }
+    }
+  }
   val blockedPage = blocked
   val inHub = room == null && invite == null && blockedPage == null
   val browse = inHub && tab == RoomHubTab.BROWSE && catalogOptions != null && gameProfile != null
-  LaunchedEffect(browse, gameProfile, candidates, candidateTitleIds, language, voiceFilter, catalogRevision, roomDetails) {
+  LaunchedEffect(browse, gameProfile, candidates, candidateTitleIds, language, voiceFilter, catalogRevision, roomDetails, roomExtras) {
     val profile = gameProfile ?: return@LaunchedEffect
     if (!browse) return@LaunchedEffect
     catalogLoading = true
     try {
       catalogPage = io {
         val build = catalogBuild ?: compatibleGame(profile).second
-        client.catalog(build, language, voiceFilter, includeUnavailable = roomDetails) to build
+        client.catalog(build, language, voiceFilter, includeUnavailable = roomDetails, roomExtras = roomExtras) to build
       }?.let { (page, build) -> catalogBuild = build; page }
     } finally {
       catalogLoading = false
@@ -228,7 +255,8 @@ internal fun RoomPanel(
           room != null && owner != null -> room.customName ?: stringResource(R.string.online_room_named_after, owner.name)
           else -> stringResource(R.string.online_hub_title)
         })
-        if (inHub) RoomHubTabs(tab, !busy) {
+        val openFriends = { friendsOpen = true }
+        if (inHub) RoomHubTabs(tab, !busy, openFriends.takeIf { options?.friends == true }, pendingFriends) {
           tab = it
           failure = null
         }
@@ -250,11 +278,17 @@ internal fun RoomPanel(
               io { client.unblock(target) }?.let { blocked = blockedPage.filterNot { it.id == target.id } }
             }
           }
-          invite != null -> Text(stringResource(R.string.online_room_invited, invite.second.owner, invite.second.title))
+          invite != null -> {
+            Text(stringResource(R.string.online_room_invited, invite.second.owner, invite.second.title))
+            if (invite.second.requiresPassword) RoomPasswordField(invitePassword, !busy, optional = false) {
+              invitePassword = it
+            }
+          }
           room != null -> {
             if (room.listed) Text(stringResource(R.string.online_catalog_listed))
             Text(room.gameTitle, style = MaterialTheme.typography.titleMedium)
             room.description?.let { Text(it) }
+            RoomSocialDetails(room.region, room.discord, !busy)
             Text(stringResource(if (room.profile.xboxLive) R.string.online_mode_xbox_live else R.string.online_mode_system_link))
             Text(stringResource(R.string.online_room_players, room.members.size, room.capacity))
             room.members.forEach { member ->
@@ -319,6 +353,10 @@ internal fun RoomPanel(
               else -> R.string.online_room_match_hint
             }))
             voice?.let { RoomVoiceControls(it) }
+            if (options?.friends == true) TextButton(enabled = !busy, onClick = { friendsOpen = true }) {
+              Text(if (pendingFriends > 0) stringResource(R.string.online_friends_pending, pendingFriends)
+                else stringResource(R.string.online_friends))
+            }
             if (room.isOwner && canEdit) TextButton(enabled = canChangeRoom, onClick = {
               namePrompt = RoomNamePrompt(room, room.customName.orEmpty())
             }) { Text(stringResource(R.string.online_room_settings)) }
@@ -362,16 +400,12 @@ internal fun RoomPanel(
               onLanguage = { value -> failure = null; language = value },
               onVoice = { value -> failure = null; voiceFilter = value },
               onRefresh = { failure = null; catalogRevision++ },
-              onJoin = { entry -> act {
-                joinFailure = null
-                io {
-                  if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
-                  val (game, build) = compatibleGame(entry.profile ?: gameProfile)
-                  membership.change { client.joinPublic(entry.id, build) }
-                  game
-                }?.let { selected = it }
-                failure?.let { joinFailure = entry.id to it; failure = null }
-              } },
+              onJoin = { entry ->
+                if (entry.requiresPassword) {
+                  failure = null
+                  lockedRoom = entry
+                } else joinCatalog(entry, gameProfile)
+              },
             )
           }
           tab == RoomHubTab.BROWSE -> Text(stringResource(R.string.online_catalog_disabled))
@@ -401,21 +435,39 @@ internal fun RoomPanel(
                   label = { Text(stringResource(R.string.online_catalog_voice_expected)) })
               }
             }
+            val validDiscord = createDiscord.isBlank() || discordInvite.matches(createDiscord.trim())
+            if (roomExtras) {
+              RoomRegionPicker(createRegion, !loading) { createRegion = it }
+              OutlinedTextField(createDiscord, { createDiscord = it.take(100) },
+                label = { Text(stringResource(R.string.online_room_discord_field)) },
+                enabled = !loading, singleLine = true, isError = !validDiscord, modifier = Modifier.fillMaxWidth())
+              if (!validDiscord) Text(stringResource(R.string.online_error_room_discord), color = MaterialTheme.colorScheme.error)
+              RoomPasswordField(createPassword, !loading, optional = true) { createPassword = it }
+            }
+            val capacityLimit = options?.takeIf { it.capacityOnCreate }?.maxCapacity ?: 2
+            val capacity = (createCapacity ?: 2).coerceIn(2, capacityLimit)
+            if (capacityLimit > 2) RoomCapacityPicker(capacity, capacityLimit, 2, !loading) { createCapacity = it }
             val listed = publicRoom && catalogOptions != null
-            Button(enabled = !loading, onClick = { act {
+            Button(enabled = !loading && validDiscord, onClick = { act {
+              val details = RoomCreation(createName.takeIf { roomDetails }.orEmpty(),
+                createDescription.takeIf { roomDetails }.orEmpty(), capacity.takeIf { capacityLimit > 2 },
+                createRegion.takeIf { roomExtras }, createDiscord.trim().takeIf { roomExtras && it.isNotBlank() },
+                createPassword.takeIf { roomExtras && it.isNotBlank() })
               io {
                 val (game, build) = compatibleGame(gameProfile)
-                val name = createName.takeIf { roomDetails }.orEmpty()
-                val description = createDescription.takeIf { roomDetails }.orEmpty()
                 membership.change {
-                  if (listed) client.createPublic(build, createLanguage ?: defaultLanguage, expectVoice, name, description)
-                  else client.create(build, name, description)
+                  if (listed) client.createPublic(build, createLanguage ?: defaultLanguage, expectVoice, details)
+                  else client.create(build, details)
                 }
                 game
               }?.let {
                 selected = it
                 createName = ""
                 createDescription = ""
+                createCapacity = null
+                createRegion = null
+                createDiscord = ""
+                createPassword = ""
               }
             } }) { Text(stringResource(if (listed) R.string.online_hub_create_public else R.string.online_room_create)) }
           }
@@ -441,11 +493,12 @@ internal fun RoomPanel(
     confirmButton = {
       when {
         blockedPage != null -> Unit
-        invite != null -> TextButton(enabled = !busy, onClick = { act {
+        invite != null -> TextButton(
+          enabled = !busy && (!invite.second.requiresPassword || invitePassword.isNotBlank()), onClick = { act {
           io {
             if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
             val (game, build) = compatibleGame(invite.second.profile)
-            membership.change { client.join(invite.first, build) }
+            membership.change { client.join(invite.first, build, invitePassword.takeIf { invite.second.requiresPassword }) }
             game
           }?.let { game -> selected = game; review = null }
         } }) { Text(stringResource(R.string.online_room_join)) }
@@ -479,6 +532,48 @@ internal fun RoomPanel(
       }
     },
   )
+  val restoreFriends: (suspend (String) -> FriendsState)? = if (room == null &&
+    status.connection in setOf(RoomConnection.IDLE, RoomConnection.ENDED)) {
+    { key ->
+      membership.change { client.restoreFriends(key); client.current() }
+      withContext(Dispatchers.IO) { client.friendsState() }
+    }
+  } else null
+  if (friendsOpen) FriendsPanel(client, room, onClose = { friendsOpen = false }, onRestore = restoreFriends, onJoin = { invite, password ->
+    selected = withContext(Dispatchers.IO) {
+      if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
+      val (game, build) = compatibleGame(invite.profile)
+      membership.change { client.joinFriendInvite(invite.id, build, password) }
+      game
+    }
+  })
+  lockedRoom?.let { entry ->
+    fun closePasswordDialog() {
+      if (!busy) {
+        lockedRoom = null
+        failure = null
+      }
+    }
+    AlertDialog(
+      onDismissRequest = ::closePasswordDialog,
+      title = { Text(entry.name) },
+      text = {
+        Column {
+          RoomPasswordField(catalogPassword, !busy, optional = false) { catalogPassword = it }
+          failure?.let { Text(stringResource(roomError(it)), color = MaterialTheme.colorScheme.error) }
+        }
+      },
+      confirmButton = {
+        TextButton(enabled = !busy && catalogPassword.isNotBlank() && gameProfile != null,
+          onClick = { gameProfile?.let { joinCatalog(entry, it, catalogPassword) } }) {
+          Text(stringResource(R.string.online_room_join))
+        }
+      },
+      dismissButton = {
+        TextButton(enabled = !busy, onClick = ::closePasswordDialog) { Text(stringResource(android.R.string.cancel)) }
+      },
+    )
+  }
   inviteQr?.takeIf { it == link?.url }?.let { url -> RoomInviteQrDialog(url) { inviteQr = null } }
   if (diagnostics) {
     RoomDiagnosticsDialog(RoomDiagnostics.lobby(status.connection, room?.members?.size ?: 0, failure)) {
@@ -548,16 +643,7 @@ private fun RoomNameDialog(
           }
         }
         if (room != null && maxCapacity > 2) {
-          Text(stringResource(R.string.online_room_capacity))
-          Row {
-            (2..maxCapacity).forEach { count ->
-              FilterChip(
-                selected = capacity == count, onClick = { capacity = count },
-                enabled = !busy && count >= room.members.size, label = { Text(count.toString()) },
-                modifier = Modifier.padding(end = 8.dp),
-              )
-            }
-          }
+          RoomCapacityPicker(capacity, maxCapacity, room.members.size, !busy) { capacity = it }
         }
         failure?.let { Text(stringResource(roomError(it)), color = MaterialTheme.colorScheme.error) }
       }
@@ -571,6 +657,17 @@ private fun RoomNameDialog(
     },
     dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
   )
+}
+
+@Composable
+private fun RoomCapacityPicker(capacity: Int, maximum: Int, minimum: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
+  Text(stringResource(R.string.online_room_capacity))
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    (2..maximum).forEach { count ->
+      FilterChip(selected = capacity == count, onClick = { onSelect(count) },
+        enabled = enabled && count >= minimum, label = { Text(count.toString()) })
+    }
+  }
 }
 
 @Composable
@@ -607,6 +704,18 @@ internal fun roomError(code: String): Int = when (code) {
   "invalid_invite", "invite_not_found" -> R.string.online_error_invite
   "invite_expired", "invite_revoked" -> R.string.online_error_expired
   "room_full" -> R.string.online_error_full
+  "invalid_friend_code" -> R.string.online_error_friend_code
+  "friends_recovery_invalid" -> R.string.online_error_friend_recovery
+  "friend_unavailable" -> R.string.online_error_friend_unavailable
+  "friend_list_full" -> R.string.online_error_friend_limit
+  "friend_invite_unavailable" -> R.string.online_error_friend_invite
+  "friend_in_room" -> R.string.online_error_friend_in_room
+  "friends_device_unknown", "friends_device_exists", "invalid_friends_device" -> R.string.online_error_friend_profile
+  "invalid_room_password" -> R.string.online_error_room_password
+  "room_password_required" -> R.string.online_room_password_required
+  "room_password_incorrect" -> R.string.online_error_room_password_incorrect
+  "invalid_room_region" -> R.string.online_error_room_region
+  "invalid_room_discord" -> R.string.online_error_room_discord
   "public_room_unavailable" -> R.string.online_catalog_room_unavailable
   "catalog_disabled" -> R.string.online_catalog_disabled
   "rate_limited" -> R.string.online_error_rate_limited

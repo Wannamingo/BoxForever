@@ -14,6 +14,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
+from .friends import Friends
 from .model import Rejected, Rooms, TOKEN, shape
 from .voice import LiveKitVoice, enforce_voice_revocations
 
@@ -141,6 +142,7 @@ def association(origin, package, fingerprints):
 class Service:
     def __init__(self, rooms, install_url, *, trust_local_proxy=False, asset_links=None):
         self.rooms = rooms
+        self.friends = Friends(rooms)
         self.install_url = install_url
         self.trust_local_proxy = trust_local_proxy
         self.asset_links = asset_links
@@ -195,12 +197,14 @@ class Service:
         if method == "GET" and path == "/v1/profiles":
             disc_beta = environ.get("QUERY_STRING") == "betaDisc=1"
             data = {"profiles": self.rooms.profiles(disc_beta=disc_beta), "moderation": True, "roomSettings": True, "roomDetails": True,
-                    "maxRoomCapacity": self.rooms.max_capacity}
+                    "maxRoomCapacity": self.rooms.max_capacity, "capacityOnCreate": True, "roomExtras": True, "friends": True}
             if self.rooms.public_catalog:
                 data["catalog"] = {"voiceAvailable": self.rooms.voice is not None}
             return self.json(200, data)
         if method == "GET" and path == "/v1/rooms/current":
             return self.json(200, self.rooms.current(token))
+        if method == "POST" and path.startswith("/v1/friends/"):
+            return self.friends_request(environ, token, path.removeprefix("/v1/friends/"))
         if method == "POST" and path == "/v1/players":
             self.limits.take("register", self.source(environ), 20)
             return self.json(201, self.rooms.register(body(environ)))
@@ -247,6 +251,29 @@ class Service:
         if match:
             return self.room_request(environ, token, *match.groups())
         raise Rejected(404, "not_found")
+
+    def friends_request(self, environ, token, action):
+        if action in {"renew", "restore"}:
+            self.limits.take("friends_" + action, self.source(environ), 12)
+            handler = self.friends.renew if action == "renew" else self.friends.restore
+            return self.json(200, handler(body(environ)))
+        handlers = {
+            "enroll": self.friends.enroll,
+            "state": self.friends.state,
+            "recovery-key": self.friends.recovery_key,
+            "request": self.friends.request,
+            "accept": lambda actor, request: self.friends.relationship(actor, request, accept=True),
+            "remove": lambda actor, request: self.friends.relationship(actor, request, accept=False),
+            "invite": self.friends.send_invite,
+            "join": lambda actor, request: self.friends.answer_invite(actor, request, join=True),
+            "dismiss": lambda actor, request: self.friends.answer_invite(actor, request, join=False),
+        }
+        handler = handlers.get(action)
+        if handler is None:
+            raise Rejected(404, "not_found")
+        polling = action == "state"
+        self.limit_actor(environ, token, "friends_" + action, 120 if polling else 40, 15 if polling else 8)
+        return self.json(200, handler(token, body(environ)))
 
     def limit_public(self, environ, token, action, ip_limit, player_limit):
         self.rooms.require_catalog()

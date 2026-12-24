@@ -32,10 +32,12 @@ internal data class RoomVoiceState(
   val link: VoiceLink = VoiceLink.OFF,
   val talking: Boolean = false,
   val requested: Boolean = false,
+  val speakers: List<String> = emptyList(),
 )
 
 internal interface RoomAudio {
   val link: StateFlow<VoiceLink>
+  val speakers: StateFlow<List<String>>
   suspend fun connect(ticket: RoomVoiceTicket)
   suspend fun microphone(enabled: Boolean): Boolean
   fun muteInput(muted: Boolean)
@@ -123,7 +125,13 @@ internal class RoomVoice(
     val observer = launch {
       connection.link.collect { link ->
         if (link == VoiceLink.READY) onReady() else talk(false)
-        stateFlow.update { it.copy(link = if (link == VoiceLink.DISCONNECTED) VoiceLink.RECOVERING else link) }
+        stateFlow.update { it.copy(link = if (link == VoiceLink.DISCONNECTED) VoiceLink.RECOVERING else link,
+          speakers = if (link == VoiceLink.READY) connection.speakers.value else emptyList()) }
+      }
+    }
+    val speakerObserver = launch {
+      connection.speakers.collect { speakers ->
+        stateFlow.update { it.copy(speakers = if (it.link == VoiceLink.READY) speakers else emptyList()) }
       }
     }
     val microphone = launch {
@@ -150,6 +158,7 @@ internal class RoomVoice(
       if (initial == VoiceLink.READY) connection.link.first { it == VoiceLink.DISCONNECTED }
     } finally {
       observer.cancel()
+      speakerObserver.cancel()
       microphone.cancel()
       talk(false)
       audio = null

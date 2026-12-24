@@ -45,6 +45,7 @@ internal class RoomVoiceBridge(
               putString("link", state.link.name)
               putBoolean("talking", state.talking)
               putBoolean("requested", state.requested)
+              putStringArrayList("speakers", ArrayList(state.speakers))
             }
           })
         } catch (_: RemoteException) {

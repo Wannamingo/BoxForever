@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -19,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +63,7 @@ internal fun RoomCatalogContent(
   onRefresh: () -> Unit,
   onJoin: (CatalogRoom) -> Unit,
 ) {
+  var hideFull by rememberSaveable { mutableStateOf(false) }
   OutlinedTextField(
     value = query, onValueChange = { onQuery(it.take(100)) },
     label = { Text(stringResource(R.string.online_hub_search)) }, singleLine = true,
@@ -68,11 +71,15 @@ internal fun RoomCatalogContent(
   )
   FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
     RoomLanguageFilter(language, enabled, onLanguage)
+    FilterChip(selected = hideFull, onClick = { hideFull = !hideFull },
+      label = { Text(stringResource(R.string.online_catalog_hide_full)) })
     if (voiceAvailable) CatalogFilter(R.string.online_catalog_voice_filter, voiceLabels, voice, enabled, onVoice)
     TextButton(enabled = enabled, onClick = onRefresh) { Text(stringResource(R.string.online_catalog_refresh)) }
   }
   if (page != null) {
-    val visible = remember(page, query) { page.rooms.matchingRoomQuery(query) }
+    val visible = remember(page, query, hideFull) {
+      page.rooms.matchingRoomQuery(query).filter { !hideFull || it.players < it.capacity }
+    }
     if (visible.isEmpty()) Text(stringResource(
       if (page.rooms.isEmpty()) R.string.online_hub_no_rooms else R.string.online_hub_no_matches))
     visible.forEach { room ->
@@ -86,6 +93,10 @@ internal fun RoomCatalogContent(
           Text(stringResource(R.string.online_hub_room_host, room.owner),
             style = MaterialTheme.typography.bodySmall)
           room.description?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+          RoomSocialDetails(room.region, room.discord, enabled)
+          if (room.requiresPassword) Text(stringResource(R.string.online_room_password_required))
+          if (!(room.profile ?: profile).xboxLive) Text(stringResource(R.string.online_catalog_latency_pending),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           Text(stringResource(R.string.online_room_players, room.players, room.capacity))
           Text(stringResource(R.string.online_catalog_room_language,
             stringResource(languageLabels[room.language] ?: R.string.online_catalog_lang_any)))
@@ -99,8 +110,6 @@ internal fun RoomCatalogContent(
         }
       }
     }
-    if (visible.isNotEmpty()) Text(stringResource(R.string.online_catalog_latency_pending),
-      style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (page.more) Text(stringResource(R.string.online_catalog_more))
   }
 }
