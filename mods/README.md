@@ -74,7 +74,7 @@ author: someone
     don't fit. Make it longer until it is unique.
   - A mod with a line that doesn't fit the disc, or isn't well made, or is in
     a section other than `[default.xbe]`, is left out **whole**, its file
-    replacements too, and logged, so half a patch never runs.
+    replacements too, and the reason is logged before the game starts.
   - The core gets `0xADDRESS: old -> new` lines, so it checks the old bytes
     again where it patches; only the bytes that change are written. Spaces
     between the hex pairs are free; there are no wildcards.
@@ -93,8 +93,11 @@ author: someone
   a path the disc doesn't have is added (folders too). The game sees the
   file's new size, also in directory listings.
 - Mods apply when the game starts (a change in the menu takes the next
-  start). Enabled mods apply in folder-name order; when two replace the same
-  file or patch the same bytes, the later one wins.
+  start). Address-only mods retain the existing order and file preferences.
+  For a mod containing `offset` or `search`, the app also checks its address
+  lines and replacement files. It leaves out the whole mod if its patches
+  overlap, `default.xbe` is replaced, or one of its replacements would lose
+  the file selection. The core retains its own checks when installing patches.
 - A mod can also be added in the app, without a new build: a game's
   **Mods & cheats** screen, **Add a mod**, takes patch lines pasted in
   (addresses, `offset` or `search` lines, as above; or a whole `mod.txt`). It is kept
