@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="online_hub_title">Мультиплеер</string>
+  <string name="online_hub_browse">Комнаты</string>
+  <string name="online_hub_join">Войти</string>
+  <string name="online_hub_create">Создать</string>
+  <string name="online_hub_search">Поиск комнат</string>
+  <string name="online_hub_room_host">Владелец · %1$s</string>
+  <string name="online_hub_no_rooms">Открытых комнат по этим фильтрам нет. Свою можно открыть на вкладке «Создать».</string>
+  <string name="online_hub_no_matches">По этому запросу ничего не найдено.</string>
+  <string name="online_hub_game">Игра · %1$s</string>
+  <string name="online_hub_game_choice">Выбор профиля игры</string>
+  <string name="online_hub_invite">Ссылка или код приглашения</string>
+  <string name="online_hub_private">Закрытая</string>
+  <string name="online_hub_public">Открытая</string>
+  <string name="online_hub_create_public">Создать открытую комнату</string>
+  <string name="online_hub_no_game">Добавьте в библиотеку игру с поддерживаемым сетевым профилем, чтобы искать и создавать комнаты.</string>
+</resources>

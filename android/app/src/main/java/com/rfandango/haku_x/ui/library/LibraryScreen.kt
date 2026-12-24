@@ -412,7 +412,7 @@ fun LibraryScreen(
           Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_library_options))
         }
         DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
-          if (onOnline != null) DropdownMenuItem(text = { Text(stringResource(R.string.online_room_title)) },
+          if (onOnline != null) DropdownMenuItem(text = { Text(stringResource(R.string.online_hub_title)) },
             onClick = { libraryMenu = false; onOnline() })
           if (compactBar) DropdownMenuItem(
             text = { Text(stringResource(R.string.library_refresh)) },

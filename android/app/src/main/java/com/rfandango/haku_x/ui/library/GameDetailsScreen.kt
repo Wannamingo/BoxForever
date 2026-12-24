@@ -205,7 +205,7 @@ internal fun GameDetailsScreen(game: Game?, disc: DiscInfo?, icon: ImageBitmap?,
       }
       if (onOnline != null) ListItem(
         headlineContent = { Text(stringResource(R.string.online_game_entry)) },
-        supportingContent = { Text(stringResource(R.string.online_room_title)) },
+        supportingContent = { Text(stringResource(R.string.online_hub_title)) },
         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
         modifier = Modifier.clickable(onClick = onOnline),
       )

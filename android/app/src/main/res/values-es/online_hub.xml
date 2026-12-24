@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="online_hub_title">Multijugador</string>
+  <string name="online_hub_browse">Salas</string>
+  <string name="online_hub_join">Unirse</string>
+  <string name="online_hub_create">Crear</string>
+  <string name="online_hub_search">Buscar salas</string>
+  <string name="online_hub_room_host">Anfitrión · %1$s</string>
+  <string name="online_hub_no_rooms">No hay salas abiertas para esta selección. Puedes abrir una en la pestaña Crear.</string>
+  <string name="online_hub_no_matches">No hay salas que coincidan con la búsqueda.</string>
+  <string name="online_hub_game">Juego · %1$s</string>
+  <string name="online_hub_game_choice">Elegir perfil de juego</string>
+  <string name="online_hub_invite">Enlace o código de invitación</string>
+  <string name="online_hub_private">Privada</string>
+  <string name="online_hub_public">Pública</string>
+  <string name="online_hub_create_public">Crear sala pública</string>
+  <string name="online_hub_no_game">Añade a tu biblioteca un juego con un perfil en línea compatible para buscar o crear salas.</string>
+</resources>

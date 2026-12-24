@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="online_hub_title">Multiplayer</string>
+  <string name="online_hub_browse">Browse</string>
+  <string name="online_hub_join">Join</string>
+  <string name="online_hub_create">Create</string>
+  <string name="online_hub_search">Search rooms</string>
+  <string name="online_hub_room_host">Host · %1$s</string>
+  <string name="online_hub_no_rooms">No open rooms for this selection. You can create one in the Create tab.</string>
+  <string name="online_hub_no_matches">No rooms match your search.</string>
+  <string name="online_hub_game">Game · %1$s</string>
+  <string name="online_hub_game_choice">Choose a game profile</string>
+  <string name="online_hub_invite">Invitation link or code</string>
+  <string name="online_hub_private">Private</string>
+  <string name="online_hub_public">Public</string>
+  <string name="online_hub_create_public">Create public room</string>
+  <string name="online_hub_no_game">Add a game with a supported online profile to your library to browse or create rooms.</string>
+</resources>
