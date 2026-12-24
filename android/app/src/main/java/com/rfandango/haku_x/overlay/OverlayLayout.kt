@@ -8,7 +8,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** How a control is drawn and how it takes touches. */
-enum class ControlKind { FACE, GEM, PILL, STICK, DPAD, TRIGGER, CLICK, MENU, QUICK_STATE, VISIBILITY, MACRO }
+enum class ControlKind { FACE, GEM, PILL, STICK, DPAD, TRIGGER, CLICK, MENU, QUICK_STATE, VISIBILITY, MACRO, CUSTOM }
 
 /** The on-screen controller's controls, laid out like the original Xbox controller (the "Duke"). */
 enum class ControlId(val kind: ControlKind, val label: String, val title: String) {
@@ -37,6 +37,14 @@ enum class ControlId(val kind: ControlKind, val label: String, val title: String
   MACRO_4(ControlKind.MACRO, "", ""),
   MACRO_5(ControlKind.MACRO, "", ""),
   MACRO_6(ControlKind.MACRO, "", ""),
+
+  /** Switches swipe to look on and off while playing. */
+  TOUCH_LOOK(ControlKind.CUSTOM, "T", "Touch look switch"),
+
+  /** Custom buttons: each presses the one or two pad buttons it is mapped to (0 and 1 can be swiped from while held). */
+  CUSTOM_0(ControlKind.CUSTOM, "0", "Custom button 0"),
+  CUSTOM_1(ControlKind.CUSTOM, "1", "Custom button 1"),
+  CUSTOM_2(ControlKind.CUSTOM, "2", "Custom button 2"),
 }
 
 /**
@@ -83,18 +91,34 @@ object OverlayStore {
     TouchControlProfile.RACING -> RACING_FILE
   }
 
-  fun load(context: Context, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): OverlayLayout {
+  private fun file(context: Context, profile: TouchControlProfile, game: String?): File {
     val name = fileName(profile)
-    val file = AtomicFile(File(context.filesDir, name))
-    if (!file.baseFile.isFile && !File(context.filesDir, "$name.bak").isFile) {
-      return defaults(w, h, profile)
+    if (game == null) return File(context.filesDir, name)
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+      .digest(game.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    return File(context.filesDir, "${name.removeSuffix(".json")}_game_$digest.json")
+  }
+
+  private fun stored(context: Context, profile: TouchControlProfile, game: String?): AtomicFile? {
+    val base = file(context, profile, game)
+    return if (base.isFile || File(base.parentFile, base.name + ".bak").isFile) AtomicFile(base) else null
+  }
+
+  fun hasOwn(context: Context, profile: TouchControlProfile, game: String): Boolean =
+    stored(context, profile, game) != null
+
+  fun load(context: Context, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC,
+    game: String? = null): OverlayLayout {
+    val candidates = listOfNotNull(game?.let { stored(context, profile, it) }, stored(context, profile, null))
+    for (candidate in candidates) {
+      try {
+        val root = JSONObject(candidate.openRead().bufferedReader().use { it.readText() })
+        if (root.has("controls")) return decode(root, w, h, profile)
+      } catch (_: Exception) {
+        // Fall back to the profile layout when the game's own file can't be used.
+      }
     }
-    return try {
-      val root = JSONObject(file.openRead().bufferedReader().use { it.readText() })
-      decode(root, w, h, profile)
-    } catch (_: Exception) {
-      defaults(w, h, profile)
-    }
+    return defaults(w, h, profile)
   }
 
   internal fun decode(root: JSONObject, w: Float, h: Float, profile: TouchControlProfile): OverlayLayout {
@@ -142,10 +166,10 @@ object OverlayStore {
     }
   }
 
-  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC): Boolean {
+  fun save(context: Context, layout: OverlayLayout, w: Float, h: Float, profile: TouchControlProfile = TouchControlProfile.CLASSIC, game: String? = null): Boolean {
     if (!w.isFinite() || !h.isFinite() || w <= 0 || h <= 0) return false
     if (layout.controls.values.any { !it.cx.isFinite() || !it.cy.isFinite() || !it.radius.isFinite() || !it.opacity.isFinite() }) return false
-    val file = AtomicFile(File(context.filesDir, fileName(profile)))
+    val file = AtomicFile(file(context, profile, game))
     var stream: java.io.FileOutputStream? = null
     return try {
       val bytes = encode(layout, w, h).toString().toByteArray(Charsets.UTF_8)
@@ -160,8 +184,8 @@ object OverlayStore {
   }
 
   /** Back to the defaults (the file goes). */
-  fun reset(context: Context) {
-    File(context.filesDir, CLASSIC_FILE).delete()
+  fun reset(context: Context, profile: TouchControlProfile = TouchControlProfile.CLASSIC, game: String? = null) {
+    AtomicFile(file(context, profile, game)).delete()
   }
 
   const val MIN_OPACITY = 0f
@@ -236,6 +260,14 @@ object OverlayStore {
     put(ControlId.QUICK_SAVE, w / 2 - h * 0.105f, h * 0.61f, pill, visible = false)
     put(ControlId.QUICK_LOAD, w / 2 + h * 0.105f, h * 0.61f, pill, visible = false)
     put(ControlId.VISIBILITY, w / 2, h * 0.13f, h * 0.05f, visible = false)
+
+    // the custom buttons: a row across the top centre, clear of the triggers; hidden until the
+    // controls editor shows them, as the other optional buttons are
+    val custom = h * 0.045f
+    put(ControlId.TOUCH_LOOK, w / 2 - h * 0.30f, h * 0.11f, custom, visible = false)
+    put(ControlId.CUSTOM_0, w / 2 - h * 0.10f, h * 0.11f, custom, visible = false)
+    put(ControlId.CUSTOM_1, w / 2 + h * 0.10f, h * 0.11f, custom, visible = false)
+    put(ControlId.CUSTOM_2, w / 2 + h * 0.30f, h * 0.11f, custom, visible = false)
     return OverlayLayout(c)
   }
 }

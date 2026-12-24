@@ -301,86 +301,56 @@ class ModChoices(context: Context, private val game: String) {
 object ModRun {
   private const val TAG = "hakuX-mods"
 
-  /**
-   * What the "offset" and "search" lines of the mods come to on this disc, by (XBE, line): each
-   * becomes "0xADDRESS: old -> new" lines that the core takes, from default.xbe as the disc has it, or
-   * is rejected: an offset whose file doesn't hold the bytes it expects, a search that is in no place
-   * or in more than one, a line that is not well made, a section other than default.xbe, an XBE that
-   * can't be read. Other lines aren't in the map.
-   */
-  private fun resolveXbePatches(context: Context, disc: Uri?, mods: List<ModInfo>): Map<Pair<String, String>, XbeResolution> {
-    val out = HashMap<Pair<String, String>, XbeResolution>()
-    val todo = LinkedHashMap<Pair<String, String>, Triple<String, String, XbePatch>>()
-    for (mod in mods) {
-      for ((xbe, line) in mod.patches) {
-        val key = xbe to line
-        if (key in out || key in todo) continue
-        val patch = XbePatch.parse(line)
-        val why = when {
-          patch == null -> if (XbePatch.claims(line)) "not well made (mods/README.md)" else continue
-          !xbe.equals("default.xbe", ignoreCase = true) -> "offset and search lines work in [default.xbe] only"
-          else -> {
-            todo[key] = Triple(mod.id, line, patch)
-            continue
-          }
-        }
-        Log.w(TAG, "${mod.id}: [$xbe] \"${line.take(60)}\": $why")
-        out[key] = XbeResolution.Rejected(why)
-      }
-    }
-    if (todo.isEmpty()) return out
-    val image = disc?.let { XboxDisc.open(context, it) { d -> d.xbeImage() } }
-    for ((key, v) in todo) {
-      val (id, line, patch) = v
-      val result = if (image == null) XbeResolution.Rejected("default.xbe can't be read from the disc") else patch.resolve(image)
-      if (result is XbeResolution.Rejected) Log.w(TAG, "$id: \"${line.take(60)}\": ${result.why}")
-      out[key] = result
-    }
-    return out
-  }
-
-  /**
-   * The manifest written (null: the game has none), and the run's cheats. disc is the game's image:
-   * its regions say which mods are the game's, and its default.xbe is where the "offset" and
-   * "search" lines are checked and land. A mod with one that doesn't fit the disc is left out whole,
-   * its file replacements too (a patch made for another build of the game, half done, could break it).
-   */
   fun write(context: Context, gameKey: String, disc: Uri): Pair<File, List<CheatInfo>>? {
     val regions = XboxDisc.open(context, disc) { it.regions } ?: 0
     val game = ModCatalog.load(context, gameKey, regions)
     if (game.isEmpty) return null
     val choices = ModChoices(context, gameKey).snapshot()
     val lines = mutableListOf<String>()
-    val resolved = resolveXbePatches(context, disc, game.mods)
-    val fitting = modsThatFit(game.mods, resolved)
-    for (mod in game.mods) if (mod !in fitting) Log.w(TAG, "${mod.id}: doesn't fit this disc, left out")
-    val on = fitting.filter { choices.mod(it.id) }
-    val digests = mutableMapOf<String, String?>()
-    val files = on.flatMap { mod ->
-      ModCatalog.extract(context, gameKey, mod.id).mapNotNull { (discPath, file) ->
-        val expected = mod.sourceDigest
-        if (expected != null) {
-          if (discPath !in digests) {
-            digests[discPath] = runCatching { GameDelta.sourceDigest(context, disc, discPath) }.getOrNull()
-          }
-          if (digests[discPath] != expected) {
-            Log.w(TAG, "$gameKey: ignoring ${mod.id}, original file differs ($discPath)")
-            return@mapNotNull null
-          }
-        }
-        ModFile(mod, discPath, file)
+    val managed = game.mods.filter { mod -> mod.patches.any { XbePatch.claims(it.second) } }.toSet()
+    val image = if (managed.isEmpty()) null else XboxDisc.open(context, disc) { it.xbeImage() }
+    val rejected = mutableSetOf<ModInfo>()
+    val patchesByMod = game.mods.associateWith { mod ->
+      if (mod !in managed) mod.patches else {
+        val patches = image?.let { resolveManagedPatches(mod, it) }
+        if (patches == null) rejected += mod
+        patches.orEmpty()
       }
     }
-    for (entry in ModFiles.apply(files, choices.files)) {
+    val selected = game.mods.filter { it !in rejected && choices.mod(it.id) }
+    val digests = mutableMapOf<String, String?>()
+    val files = selected.flatMap { mod ->
+      val extracted = runCatching { ModCatalog.extract(context, gameKey, mod.id) }.getOrElse {
+        if (mod in managed) rejected += mod else throw it
+        emptyList()
+      }
+      val filesForMod = extracted.mapNotNull { (discPath, file) ->
+        val expected = mod.sourceDigest
+        if (expected != null && discPath !in digests) {
+          digests[discPath] = runCatching { GameDelta.sourceDigest(context, disc, discPath) }.getOrNull()
+        }
+        if ((expected != null && digests[discPath] != expected) ||
+            (mod in managed && (!file.isFile || !file.canRead() || ModFiles.key(discPath) == null))) {
+          Log.w(TAG, "$gameKey: ignoring ${mod.id}, invalid original or replacement ($discPath)")
+          if (mod in managed) rejected += mod
+          null
+        } else ModFile(mod, discPath, file)
+      }
+      if (mod in managed && extracted.size != ModCatalog.paths(context, gameKey, mod.id).size) rejected += mod
+      filesForMod
+    }
+    val candidates = selected.filterNot { it in rejected }
+    rejected += conflictingManagedMods(managed, candidates, patchesByMod, files.filterNot { it.mod in rejected }, choices.files)
+    val fitting = game.mods.filterNot { it in rejected }
+    for (mod in rejected) Log.w(TAG, "$gameKey: ${mod.id} rejected in full: XBE, files or mod conflict")
+    val on = candidates.filterNot { it in rejected }
+    for (entry in ModFiles.apply(files.filterNot { it.mod in rejected }, choices.files)) {
       lines += "file\t${entry.path.replace('/', '\\')}\t${entry.value.absolutePath}"
     }
     for (mod in fitting) {
       // a mod that is off too: a savestate saved with it on gets the disc's bytes back
       val kind = if (mod in on) "patch" else "patchoff"
-      for ((xbe, line) in mod.patches) {
-        val own = (resolved[xbe to line] as? XbeResolution.Lines)?.lines ?: listOf(line)
-        for (p in own) lines += "$kind\t$xbe\t${mod.id}\t$p"
-      }
+      for ((xbe, line) in patchesByMod.getValue(mod)) lines += "$kind\t$xbe\t${mod.id}\t$line"
     }
     on.maxOfOrNull { it.refresh }?.takeIf { it > 0 }?.let { lines += "refresh\t$it" }
     for (c in game.cheats) {

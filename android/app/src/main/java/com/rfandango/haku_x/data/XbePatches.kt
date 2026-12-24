@@ -46,6 +46,16 @@ class XbeImage(val base: Long, val headers: ByteArray, sections: List<XbeSection
     return null
   }
 
+  /** Match the core's address lookup. A patch run always lies inside a single stored part. */
+  internal fun readAddress(address: Long, size: Int): ByteArray? {
+    fun read(part: ByteArray, start: Long): ByteArray? {
+      val startAt = address - start
+      return if (startAt >= 0 && startAt + size <= part.size) part.copyOfRange(startAt.toInt(), startAt.toInt() + size)
+        else null
+    }
+    return read(headers, base) ?: sections.firstNotNullOfOrNull { read(it.data, it.va) }
+  }
+
   /**
    * `bytes` written at `offset` of the file, as writes at addresses: one for each part of the file they
    * cover (a patch of the core lies in the headers or in one section). Null when a byte of them is in
@@ -107,10 +117,6 @@ sealed class XbeResolution {
   /** The line doesn't fit this disc, or isn't a patch: the mod it is in is left out whole. */
   class Rejected(val why: String) : XbeResolution()
 }
-
-/** The mods whose every offset and search line fits the disc: any other is left out whole, with its files. */
-fun modsThatFit(mods: List<ModInfo>, resolved: Map<Pair<String, String>, XbeResolution>): List<ModInfo> =
-  mods.filter { mod -> mod.patches.none { resolved[it.first to it.second] is XbeResolution.Rejected } }
 
 /**
  * A line of a mod's [default.xbe] section that says where to patch by the file, not by an address

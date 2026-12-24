@@ -73,6 +73,11 @@ private object Routes {
   fun details(game: Game) = "game_details?uri=${Uri.encode(game.uri.toString())}"
   const val SETTINGS = "settings"
   const val CONTROLS = "controls"
+
+  /** One game's own layout editor: its override key. */
+  const val CONTROLS_GAME = "controls_game?key={key}"
+
+  fun controlsGame(key: String) = "controls_game?key=${Uri.encode(key)}"
   const val CONTROLLERS = "controllers"
   const val HDD = "hdd"
   const val GPU_DRIVER = "gpu_driver"
@@ -351,6 +356,15 @@ internal fun HakuXApp(
       ControlsEditorScreen(onClose = { nav.popBackStack() })
     }
     composable(
+      Routes.CONTROLS_GAME,
+      arguments = listOf(navArgument("key") { type = NavType.StringType; defaultValue = "" }),
+    ) { entry ->
+      ControlsEditorScreen(
+        gameKey = entry.arguments?.getString("key").orEmpty().ifEmpty { null },
+        onClose = { nav.popBackStack() },
+      )
+    }
+    composable(
       Routes.GAME,
       arguments = listOf(
         navArgument("key") { type = NavType.StringType; defaultValue = "" },
@@ -369,6 +383,7 @@ internal fun HakuXApp(
         onOpenGlobal = {
           if (!nav.popBackStack(Routes.SETTINGS, inclusive = false)) nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
         },
+        onEditControls = { nav.navigate(Routes.controlsGame(gameKey)) },
       )
     }
   }

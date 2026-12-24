@@ -57,4 +57,4 @@ internal val GlobalSettingsIndex = listOf(
   SettingsEntry(R.string.settings_export_logs, SettingsCategory.APP, "logs report diagnostics журнал отчет диагностика"),
   SettingsEntry(R.string.state_cloud_title, SettingsCategory.SAVES, "cloud google drive yandex nube nuvem облако синхронизация"),
   SettingsEntry(R.string.settings_migrate, SettingsCategory.SAVES, "storage move transfer almacenamiento armazenamento хранилище"),
-) + ExperienceIndex
+) + TouchLookIndex + ExperienceIndex

@@ -19,16 +19,15 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
   /** Where the game partition starts: 0 in an XISO, past the video partition in a full dump. */
   val partitionOffset: Long get() = partition
 
-  /** default.xbe's first byte in the image, or null. */
-  private val xbeOffset: Long? by lazy {
-    if (rawXbe) return@lazy 0L
+  private val xbeEntry: Entry? by lazy {
+    if (rawXbe) return@lazy null
     // Volume descriptor at sector 32: magic, root directory sector and size.
     val vd = readAt(ch, partition + VOLUME + MAGIC.length, 8) ?: return@lazy null
     val rootSector = vd.int.toLong() and MASK
     val rootSize = vd.int.toLong() and MASK
     if (rootSize == 0L || rootSize > 256 * 1024) return@lazy null
     val dir = readAt(ch, partition + rootSector * SECTOR, rootSize.toInt()) ?: return@lazy null
-    findEntry(dir, "default.xbe")?.takeUnless { it.directory }?.let { partition + it.sector * SECTOR }
+    findEntry(dir, "default.xbe")?.takeUnless { it.directory }
   }
 
   internal fun file(parts: List<String>, limit: Int): ByteArray? {
@@ -46,15 +45,18 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
   }
 
   /** default.xbe's headers (base address 0x104, size 0x108) and where it starts. */
-  private class Xbe(val start: Long, val base: Long, val headers: ByteBuffer)
+  private class Xbe(val start: Long, val length: Long, val base: Long, val headers: ByteBuffer)
 
   private val xbe: Xbe? by lazy {
-    val at = xbeOffset ?: return@lazy null
+    val entry = xbeEntry
+    val at = if (rawXbe) 0L else partition + (entry ?: return@lazy null).sector * SECTOR
+    val length = if (rawXbe) ch.size() else entry?.bytes ?: return@lazy null
+    if (length < 0x178) return@lazy null
     val h = readAt(ch, at, 0x178) ?: return@lazy null
     if (h.getInt(0) != XBE_MAGIC) return@lazy null
     val size = h.getInt(0x108).toLong() and MASK
-    if (size < 0x178 || size > MAX_READ) return@lazy null
-    Xbe(at, h.getInt(0x104).toLong() and MASK, readAt(ch, at, size.toInt()) ?: return@lazy null)
+    if (size < 0x178 || size > minOf(MAX_READ, length)) return@lazy null
+    Xbe(at, length, h.getInt(0x104).toLong() and MASK, readAt(ch, at, size.toInt()) ?: return@lazy null)
   }
 
   /**
@@ -151,11 +153,11 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
       headerEnd = minOf(headerEnd, raw)
       if (size == 0L) continue
       total += size
-      if (total > MAX_IMAGE) return null
+      if (total > MAX_IMAGE || raw + size > x.length || va + size > MASK + 1) return null
       sections.add(XbeSection(va, raw, readAt(ch, x.start + raw, size.toInt())?.array() ?: return null))
     }
     val headersSize = maxOf(headerEnd, h.getInt(0x108).toLong() and MASK)
-    if (headersSize !in 1..MAX_HEADERS) return null
+    if (headersSize !in 1..minOf(MAX_HEADERS, x.length)) return null
     // the headers' bytes too: an offset line in them is checked against what the file holds there
     val headerBytes = readAt(ch, x.start, headersSize.toInt())?.array() ?: return null
     return XbeImage(x.base, headerBytes, sections)

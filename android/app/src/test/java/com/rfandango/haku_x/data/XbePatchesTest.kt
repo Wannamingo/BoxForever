@@ -253,17 +253,41 @@ class XbePatchesTest {
       mod("other-section", "\$u\\default.xbe" to good),
       mod("not-well-made", "default.xbe" to "offset 0x1006: 06"),
     )
-    val resolved = HashMap<Pair<String, String>, XbeResolution>()
-    val zeros = image(text = ByteArray(0x20))
-    for ((key, line) in mods.flatMap { it.patches }.map { it to it.second }) {
-      val patch = XbePatch.parse(line)
-      resolved[key] = when {
-        patch == null -> if (XbePatch.claims(line)) XbeResolution.Rejected("not well made") else continue
-        key.first != "default.xbe" -> XbeResolution.Rejected("default.xbe only")
-        key.second == ambiguous -> patch.resolve(zeros)
-        else -> patch.resolve(image)
-      }
+    val usable = mods.filter { mod ->
+      resolveManagedPatches(mod, if (mod.id == "ambiguous") image(text = ByteArray(0x20)) else image) != null
     }
-    assertEquals(listOf("fits", "addresses-only"), modsThatFit(mods, resolved).map { it.id })
+    assertEquals(listOf("fits", "addresses-only"), usable.map { it.id })
+  }
+
+  @Test
+  fun overlapRejectsTheWholeCheckedModAndKeepsTheLegacyMod() {
+    val strict = mod("strict", "default.xbe" to "offset 0x1006: 06 07 -> FF EE")
+    val legacy = mod("legacy", "DEFAULT.XBE" to "0x11007: 80")
+    val unrelated = mod("unrelated", "default.xbe" to "offset 0x1010: 10 -> 90")
+    val active = listOf(strict, legacy, unrelated)
+    val managed = setOf(strict, unrelated)
+    val checked = active.associateWith { it.takeIf(managed::contains)?.let { resolveManagedPatches(it, image) } ?: it.patches }
+    val files = listOf(ModFile(strict, "Textures/HUD.bin", "test"))
+    assertEquals(setOf(strict), conflictingManagedMods(managed, active, checked, files, emptyMap()))
+  }
+
+  @Test
+  fun executableReplacementMakesCheckedPatchesIneligible() {
+    val strict = mod("strict", "default.xbe" to "offset 0x1006: 06 -> FF")
+    val replacement = mod("replacement")
+    val patches = mapOf(strict to requireNotNull(resolveManagedPatches(strict, image)))
+    val files = listOf(ModFile(replacement, "\\default.XBE", "test"))
+    assertEquals(setOf(strict), conflictingManagedMods(setOf(strict), listOf(strict, replacement), patches, files, emptyMap()))
+  }
+
+  @Test
+  fun losingAReplacementFileRejectsTheWholeCheckedMod() {
+    val strict = mod("strict", "default.xbe" to "offset 0x1006: 06 -> FF")
+    val other = mod("other")
+    val patches = mapOf(strict to requireNotNull(resolveManagedPatches(strict, image)))
+    val files = listOf(ModFile(strict, "textures/HUD.bin", "first"), ModFile(other, "textures\\hud.bin", "last"))
+    val active = listOf(strict, other)
+    assertEquals(setOf(strict), conflictingManagedMods(setOf(strict), active, patches, files, emptyMap()))
+    assertTrue(conflictingManagedMods(setOf(strict), active, patches, files, mapOf("textures/hud.bin" to strict.id)).isEmpty())
   }
 }

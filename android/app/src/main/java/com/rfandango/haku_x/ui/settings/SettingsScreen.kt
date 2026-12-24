@@ -392,6 +392,8 @@ fun SettingsScreen(
           modifier = Modifier.clickable(onClick = onControllers),
         )
       }
+      TouchLookSettings()
+
     }
     SettingsGroup(panel == Panel.RATIO) {
       SettingsTarget(R.string.settings_aspect) {

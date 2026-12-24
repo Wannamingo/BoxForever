@@ -29,6 +29,7 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
+import com.rfandango.haku_x.overlay.OverlayStore
 import com.rfandango.haku_x.data.GraphicsOptions
 import com.rfandango.haku_x.data.GyroscopeMode
 import com.rfandango.haku_x.data.TouchControlProfile
@@ -158,6 +159,7 @@ fun GameSettingsScreen(
   onOpenGlobal: (() -> Unit)? = null,
   initialCategory: SettingsCategory = SettingsCategory.GRAPHICS,
   onMapGamePad: ((Int) -> Unit)? = null,
+  onEditControls: () -> Unit,
 ) {
   val context = LocalContext.current
   val prefs = remember { AppPrefs(context) }
@@ -211,11 +213,12 @@ fun GameSettingsScreen(
       replayCommandEntry,
       SettingsEntry(R.string.game_gyro_mode, SettingsCategory.CONTROLS, "gyro motion tilt steering aiming"),
       SettingsEntry(R.string.game_gyro_sensitivity, SettingsCategory.CONTROLS),
+      SettingsEntry(R.string.game_settings_edit_layout, SettingsCategory.CONTROLS, "on-screen controls layout edit overlay"),
     ) + listOfNotNull(onMapGamePad?.let {
       SettingsEntry(R.string.game_pad_profiles, SettingsCategory.CONTROLS, "gamepad mapping контроллер геймпад кнопки")
     }) + (if (hasProfileChoice) listOf(SettingsEntry(R.string.game_touch_profile, SettingsCategory.CONTROLS,
       "shooter racing swipe look camera fire wheel pedals шутер гонки руль педали")) else emptyList()) +
-      GlobalSettingsIndex.filter { it.title in listOf(R.string.extra_profile, R.string.settings_gpu_driver_title) ||
+      TouchLookIndex + GlobalSettingsIndex.filter { it.title in listOf(R.string.extra_profile, R.string.settings_gpu_driver_title) ||
       it.title in PictureControl.entries.map { pictureLabel(it) } } +
       ExperienceIndex.filter { it.category != SettingsCategory.CONTROLS }.map {
         if (it.category == SettingsCategory.APP) it.copy(category = SettingsCategory.GRAPHICS) else it
@@ -387,6 +390,29 @@ fun GameSettingsScreen(
             .toggleable(enabled, role = Role.Switch, onValueChange = updateGun),
         )
       }
+      // this game's own layout of the on-screen controls, and its swipe to look, custom buttons and the rest
+      var ownLayout by remember(gameKey, touchProfile) { mutableStateOf(OverlayStore.hasOwn(context, touchProfile, gameKey)) }
+      SettingsTarget(R.string.game_settings_edit_layout) {
+        ListItem(
+          headlineContent = { Text(stringResource(R.string.game_settings_edit_layout)) },
+          supportingContent = {
+            Text(stringResource(if (ownLayout) R.string.game_settings_layout_own else R.string.game_settings_layout_app))
+          },
+          modifier = Modifier.clickable(onClick = onEditControls),
+        )
+      }
+      if (ownLayout) {
+        SettingsTarget(R.string.overlay_menu_app_layout) {
+          ListItem(
+            headlineContent = { Text(stringResource(R.string.overlay_menu_app_layout)) },
+            modifier = Modifier.clickable {
+              OverlayStore.reset(context, touchProfile, gameKey)
+              ownLayout = false
+            },
+          )
+        }
+      }
+      TouchLookSettings(gameKey)
     }
     SettingsGroup(panel == Panel.GYRO) {
       androidx.compose.runtime.key(gameKey, experienceRevision) { GameGyroscopeRows(overrides) }
