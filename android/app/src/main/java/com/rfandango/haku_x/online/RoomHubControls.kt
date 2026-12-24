@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,7 +57,16 @@ internal fun RoomHubProfilePicker(
 }
 
 @Composable
-private fun profileLabel(profile: RoomProfile): String {
+internal fun profileLabel(profile: RoomProfile): String {
   val mode = if (profile.xboxLive) R.string.online_mode_xbox_live else R.string.online_mode_system_link
   return "${profile.title} · ${profile.edition} · ${stringResource(mode)}"
+}
+
+@Composable
+internal fun RoomDescriptionField(value: String, enabled: Boolean, onChange: (String) -> Unit) {
+  OutlinedTextField(
+    value = value, onValueChange = { if (it.codePointCount(0, it.length) <= 240) onChange(it) },
+    label = { Text(stringResource(R.string.online_hub_description)) },
+    enabled = enabled, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth(),
+  )
 }

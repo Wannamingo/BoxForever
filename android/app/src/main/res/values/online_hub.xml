@@ -15,4 +15,8 @@
   <string name="online_hub_public">Public</string>
   <string name="online_hub_create_public">Create public room</string>
   <string name="online_hub_no_game">Add a game with a supported online profile to your library to browse or create rooms.</string>
+  <string name="online_hub_description">Room description (optional)</string>
+  <string name="online_hub_optional_name">Room name (optional)</string>
+  <string name="online_hub_metadata_unavailable">This room service version does not accept a room name or description at creation.</string>
+  <string name="online_hub_invalid_description">Use up to 240 characters for the room description.</string>
 </resources>

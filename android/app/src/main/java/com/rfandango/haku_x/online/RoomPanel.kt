@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,6 +86,8 @@ internal fun RoomPanel(
   var expectVoice by remember(request) { mutableStateOf(false) }
   var publicRoom by remember(request) { mutableStateOf(false) }
   var createLanguage by remember(request) { mutableStateOf<String?>(null) }
+  var createName by remember(request) { mutableStateOf("") }
+  var createDescription by remember(request) { mutableStateOf("") }
   var blocked by remember(request) { mutableStateOf<List<RoomPlayer>?>(null) }
   var prompt by remember(request) { mutableStateOf<ModerationPrompt?>(null) }
   var diagnostics by remember(request) { mutableStateOf(false) }
@@ -93,6 +96,7 @@ internal fun RoomPanel(
   var namePrompt by remember(request) { mutableStateOf<RoomNamePrompt?>(null) }
   var preflightRevision by remember(request) { mutableStateOf(0) }
   val catalogOptions = options?.catalog
+  val roomDetails = options?.roomDetails == true
   val profiles = options?.profiles.orEmpty().filter {
     val titleId = it.titleId
     titleId == request.titleId || candidates.any { game -> candidateTitleIds[game.uri] == titleId }
@@ -104,6 +108,9 @@ internal fun RoomPanel(
     mutableStateOf<CatalogPage?>(null)
   }
   var catalogLoading by remember(request, gameProfile, language, voiceFilter, catalogRevision) { mutableStateOf(false) }
+  var joinFailure by remember(request, gameProfile, language, voiceFilter, catalogRevision) {
+    mutableStateOf<Pair<String, String>?>(null)
+  }
   val defaultLanguage = context.resources.configuration.locales[0]?.language
     ?.takeIf { it in catalogLanguages } ?: "any"
 
@@ -178,14 +185,14 @@ internal fun RoomPanel(
   val blockedPage = blocked
   val inHub = room == null && invite == null && blockedPage == null
   val browse = inHub && tab == RoomHubTab.BROWSE && catalogOptions != null && gameProfile != null
-  LaunchedEffect(browse, gameProfile, candidates, candidateTitleIds, language, voiceFilter, catalogRevision) {
+  LaunchedEffect(browse, gameProfile, candidates, candidateTitleIds, language, voiceFilter, catalogRevision, roomDetails) {
     val profile = gameProfile ?: return@LaunchedEffect
     if (!browse) return@LaunchedEffect
     catalogLoading = true
     try {
       catalogPage = io {
         val build = catalogBuild ?: compatibleGame(profile).second
-        client.catalog(build, language, voiceFilter) to build
+        client.catalog(build, language, voiceFilter, includeUnavailable = roomDetails) to build
       }?.let { (page, build) -> catalogBuild = build; page }
     } finally {
       catalogLoading = false
@@ -247,6 +254,7 @@ internal fun RoomPanel(
           room != null -> {
             if (room.listed) Text(stringResource(R.string.online_catalog_listed))
             Text(room.gameTitle, style = MaterialTheme.typography.titleMedium)
+            room.description?.let { Text(it) }
             Text(stringResource(if (room.profile.xboxLive) R.string.online_mode_xbox_live else R.string.online_mode_system_link))
             Text(stringResource(R.string.online_room_players, room.members.size, room.capacity))
             room.members.forEach { member ->
@@ -347,26 +355,38 @@ internal fun RoomPanel(
           tab == RoomHubTab.BROWSE && catalogOptions != null -> {
             RoomHubProfilePicker(gameProfile, profiles, !loading, ::pickProfile)
             RoomCatalogContent(
-              page = catalogPage, query = query, enabled = !loading && !catalogLoading,
+              page = catalogPage, profile = gameProfile, query = query, enabled = !loading && !catalogLoading,
               language = language, voice = voiceFilter, voiceAvailable = catalogOptions.voiceAvailable,
+              joinFailure = joinFailure,
               onQuery = { query = it },
               onLanguage = { value -> failure = null; language = value },
               onVoice = { value -> failure = null; voiceFilter = value },
               onRefresh = { failure = null; catalogRevision++ },
               onJoin = { entry -> act {
+                joinFailure = null
                 io {
                   if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
                   val (game, build) = compatibleGame(gameProfile)
                   membership.change { client.joinPublic(entry.id, build) }
                   game
                 }?.let { selected = it }
-                if (failure in setOf("room_full", "public_room_unavailable", "admission_denied")) catalogRevision++
+                failure?.let { joinFailure = entry.id to it; failure = null }
               } },
             )
           }
           tab == RoomHubTab.BROWSE -> Text(stringResource(R.string.online_catalog_disabled))
           else -> {
             RoomHubProfilePicker(gameProfile, profiles, !loading, ::pickProfile)
+            if (roomDetails) {
+              OutlinedTextField(createName,
+                { if (it.codePointCount(0, it.length) <= 32) createName = it },
+                label = { Text(stringResource(R.string.online_hub_optional_name)) },
+                enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth())
+              RoomDescriptionField(createDescription, !loading) { createDescription = it }
+            } else {
+              Text(stringResource(R.string.online_hub_metadata_unavailable),
+                style = MaterialTheme.typography.bodySmall)
+            }
             if (catalogOptions != null) {
               FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !publicRoom, onClick = { publicRoom = false }, enabled = !loading,
@@ -385,12 +405,18 @@ internal fun RoomPanel(
             Button(enabled = !loading, onClick = { act {
               io {
                 val (game, build) = compatibleGame(gameProfile)
+                val name = createName.takeIf { roomDetails }.orEmpty()
+                val description = createDescription.takeIf { roomDetails }.orEmpty()
                 membership.change {
-                  if (listed) client.createPublic(build, createLanguage ?: defaultLanguage, expectVoice)
-                  else client.create(build)
+                  if (listed) client.createPublic(build, createLanguage ?: defaultLanguage, expectVoice, name, description)
+                  else client.create(build, name, description)
                 }
                 game
-              }?.let { selected = it }
+              }?.let {
+                selected = it
+                createName = ""
+                createDescription = ""
+              }
             } }) { Text(stringResource(if (listed) R.string.online_hub_create_public else R.string.online_room_create)) }
           }
         }
@@ -460,14 +486,14 @@ internal fun RoomPanel(
     }
   }
   namePrompt?.let { edit ->
-    RoomNameDialog(edit, catalogOptions != null, options?.maxCapacity ?: 2, busy, failure, onDismiss = {
+    RoomNameDialog(edit, catalogOptions != null, options?.maxCapacity ?: 2, roomDetails, busy, failure, onDismiss = {
       namePrompt = null
       failure = null
-    }, onSave = { name, listed, capacity ->
+    }, onSave = { name, listed, capacity, description ->
       act {
         io {
           membership.change {
-            if (edit.room != null) client.editRoom(edit.room.id, name, listed, capacity)
+            if (edit.room != null) client.editRoom(edit.room.id, name, listed, capacity, description)
             else client.renamePlayer(name)
           }
           Unit
@@ -496,23 +522,25 @@ internal fun RoomPanel(
 
 @Composable
 private fun RoomNameDialog(
-  edit: RoomNamePrompt, catalogAvailable: Boolean, maxCapacity: Int, busy: Boolean, failure: String?,
-  onDismiss: () -> Unit, onSave: (String, Boolean?, Int?) -> Unit,
+  edit: RoomNamePrompt, catalogAvailable: Boolean, maxCapacity: Int, roomDetails: Boolean, busy: Boolean, failure: String?,
+  onDismiss: () -> Unit, onSave: (String, Boolean?, Int?, String?) -> Unit,
 ) {
   var name by remember(edit) { mutableStateOf(edit.initialName) }
   var listed by remember(edit) { mutableStateOf(edit.room?.listed == true) }
   val room = edit.room
+  var description by remember(edit) { mutableStateOf(room?.description.orEmpty()) }
   var capacity by remember(edit) { mutableStateOf(room?.capacity ?: 2) }
   AlertDialog(
     onDismissRequest = { if (!busy) onDismiss() },
     title = { Text(stringResource(if (room == null) R.string.online_room_nickname else R.string.online_room_settings)) },
     text = {
-      Column {
+      Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
         OutlinedTextField(
           value = name, onValueChange = { if (it.codePointCount(0, it.length) <= 32) name = it },
           label = { Text(stringResource(if (room == null) R.string.online_room_nickname else R.string.online_room_name)) },
           singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
         )
+        if (room != null && roomDetails) RoomDescriptionField(description, !busy) { description = it }
         if (room != null && catalogAvailable) {
           Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.online_room_list_public), Modifier.weight(1f))
@@ -537,7 +565,8 @@ private fun RoomNameDialog(
     confirmButton = {
       TextButton(enabled = !busy && (room != null || name.isNotBlank()), onClick = {
         onSave(name.trim(), if (room != null && catalogAvailable) listed else null,
-          if (room != null && maxCapacity > 2) capacity else null)
+          if (room != null && maxCapacity > 2) capacity else null,
+          description.takeIf { room != null && roomDetails })
       }) { Text(stringResource(R.string.online_room_save_changes)) }
     },
     dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
@@ -574,7 +603,7 @@ private fun ConfirmModeration(prompt: ModerationPrompt, onDismiss: () -> Unit, o
   )
 }
 
-private fun roomError(code: String): Int = when (code) {
+internal fun roomError(code: String): Int = when (code) {
   "invalid_invite", "invite_not_found" -> R.string.online_error_invite
   "invite_expired", "invite_revoked" -> R.string.online_error_expired
   "room_full" -> R.string.online_error_full
@@ -582,6 +611,7 @@ private fun roomError(code: String): Int = when (code) {
   "catalog_disabled" -> R.string.online_catalog_disabled
   "rate_limited" -> R.string.online_error_rate_limited
   "invalid_name" -> R.string.online_error_invalid_name
+  "invalid_description" -> R.string.online_hub_invalid_description
   "capacity_below_members" -> R.string.online_error_capacity_below_members
   "admission_denied" -> R.string.online_error_admission_denied
   "moderation_limit" -> R.string.online_error_moderation_limit

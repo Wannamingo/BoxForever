@@ -15,4 +15,8 @@
   <string name="online_hub_public">Pública</string>
   <string name="online_hub_create_public">Crear sala pública</string>
   <string name="online_hub_no_game">Añade a tu biblioteca un juego con un perfil en línea compatible para buscar o crear salas.</string>
+  <string name="online_hub_description">Descripción de la sala (opcional)</string>
+  <string name="online_hub_optional_name">Nombre de la sala (opcional)</string>
+  <string name="online_hub_metadata_unavailable">Esta versión del servicio no admite un nombre ni una descripción al crear la sala.</string>
+  <string name="online_hub_invalid_description">Usa hasta 240 caracteres para describir la sala.</string>
 </resources>

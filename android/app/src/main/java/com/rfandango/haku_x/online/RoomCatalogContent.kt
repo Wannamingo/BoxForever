@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
 
@@ -37,15 +38,23 @@ private val voiceLabels = mapOf(
   "expected" to R.string.online_catalog_voice_expected,
 )
 
+private val unavailableJoinFailures = setOf(
+  "room_full", "public_room_unavailable", "admission_denied", "already_in_other_room",
+  "missing_game", "local_disc_required", "incompatible_edition", "unsupported_profile",
+  "incompatible_title_update", "incompatible_mods", "game_running",
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RoomCatalogContent(
   page: CatalogPage?,
+  profile: RoomProfile,
   query: String,
   enabled: Boolean,
   language: String?,
   voice: String?,
   voiceAvailable: Boolean,
+  joinFailure: Pair<String, String>?,
   onQuery: (String) -> Unit,
   onLanguage: (String?) -> Unit,
   onVoice: (String?) -> Unit,
@@ -67,16 +76,26 @@ internal fun RoomCatalogContent(
     if (visible.isEmpty()) Text(stringResource(
       if (page.rooms.isEmpty()) R.string.online_hub_no_rooms else R.string.online_hub_no_matches))
     visible.forEach { room ->
+      val reason = room.unavailableReason ?: "room_full".takeIf { room.players >= room.capacity }
+      val failure = joinFailure?.takeIf { it.first == room.id }?.second
+      val blocked = reason != null || failure in unavailableJoinFailures
       Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
           Text(room.name, style = MaterialTheme.typography.titleSmall)
+          Text(profileLabel(room.profile ?: profile), style = MaterialTheme.typography.bodySmall)
           Text(stringResource(R.string.online_hub_room_host, room.owner),
             style = MaterialTheme.typography.bodySmall)
+          room.description?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
           Text(stringResource(R.string.online_room_players, room.players, room.capacity))
           Text(stringResource(R.string.online_catalog_room_language,
             stringResource(languageLabels[room.language] ?: R.string.online_catalog_lang_any)))
           Text(stringResource(voiceLabels[room.voice] ?: R.string.online_catalog_voice_unavailable))
-          TextButton(enabled = enabled, onClick = { onJoin(room) }) { Text(stringResource(R.string.online_room_join)) }
+          (reason ?: failure)?.let {
+            Text(stringResource(roomError(it)), color = MaterialTheme.colorScheme.error)
+          }
+          TextButton(enabled = enabled && !blocked, onClick = { onJoin(room) }) {
+            Text(stringResource(R.string.online_room_join))
+          }
         }
       }
     }
@@ -89,7 +108,8 @@ internal fun RoomCatalogContent(
 internal fun List<CatalogRoom>.matchingRoomQuery(query: String): List<CatalogRoom> {
   val terms = query.trim().split(Regex("\\s+")).filter(String::isNotEmpty)
   return filter { room ->
-    terms.all { room.name.contains(it, ignoreCase = true) || room.owner.contains(it, ignoreCase = true) }
+    terms.all { room.name.contains(it, ignoreCase = true) || room.owner.contains(it, ignoreCase = true) ||
+      room.description?.contains(it, ignoreCase = true) == true }
   }
 }
 

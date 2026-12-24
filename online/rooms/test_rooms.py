@@ -152,6 +152,50 @@ class RoomsTest(unittest.TestCase):
                          "public_room_unavailable")
         self.assertIsNone(self.call("GET", "/v1/rooms/current", finder["token"])["room"])
 
+    def test_room_details_are_validated_and_saved_at_creation(self):
+        self.rooms.public_catalog = True
+        owner, finder = (self.player() for _ in range(2))
+        catalog = "/v1/rooms/catalog"
+        private_body = {**GAME, "name": "  Custom  ", "description": "First line\r\nSecond line"}
+        self.assertTrue(self.call("GET", "/v1/profiles")["roomDetails"])
+        self.assertEqual(self.call("POST", "/v1/rooms", owner["token"],
+                         {**private_body, "description": "\x00"}, 400)["error"], "invalid_description")
+        self.assertIsNone(self.call("GET", "/v1/rooms/current", owner["token"])["room"])
+        room = self.call("POST", "/v1/rooms", owner["token"], private_body)["room"]
+        self.assertEqual((room["customName"], room["description"]), ("Custom", "First line\nSecond line"))
+        repeated = self.call("POST", "/v1/rooms", owner["token"], {**private_body, "description": "Different"})["room"]
+        self.assertEqual(repeated, room)
+        query = {**GAME, "includeUnavailable": True}
+        self.assertEqual(self.call("POST", catalog, finder["token"], query)["rooms"], [])
+        path = f"/v1/rooms/{room['id']}/settings"
+        self.call("POST", path, owner["token"], {"name": "Renamed", "listed": True})
+        card = self.call("POST", catalog, finder["token"], query)["rooms"][0]
+        self.assertEqual((card["name"], card["description"], card["profile"]["id"]),
+                         ("Renamed", "First line\nSecond line", PROFILE["id"]))
+        self.assertIsNone(card["joinUnavailableReason"])
+        cleared = self.call("POST", path, owner["token"], {"name": "Renamed", "description": None})["room"]
+        self.assertIsNone(cleared["description"])
+
+    def test_detailed_catalog_keeps_full_public_room_with_reason(self):
+        self.rooms.public_catalog = True
+        owner, guest, finder = (self.player() for _ in range(3))
+        room = self.call("POST", "/v1/rooms/public", owner["token"],
+                         {**GAME, "language": "any", "voiceExpected": False,
+                          "name": "Race night", "description": "Bring a friend"})["room"]
+        self.assertEqual((room["customName"], room["description"]), ("Race night", "Bring a friend"))
+        path = f"/v1/rooms/{room['id']}"
+        self.call("POST", path + "/join", guest["token"], GAME)
+        catalog = "/v1/rooms/catalog"
+        self.assertEqual(self.call("POST", catalog, finder["token"], GAME)["rooms"], [])
+        query = {**GAME, "includeUnavailable": True}
+        cards = self.call("POST", catalog, finder["token"], query)["rooms"]
+        self.assertEqual([(card["players"], card["capacity"], card["joinUnavailableReason"]) for card in cards],
+                         [(2, 2, "room_full")])
+        self.assertEqual(self.call("POST", path + "/join", finder["token"], GAME, 409)["error"], "room_full")
+        self.call("POST", path + "/leave", guest["token"], {}, 204)
+        reopened = self.call("POST", catalog, finder["token"], query)["rooms"][0]
+        self.assertIsNone(reopened["joinUnavailableReason"])
+
     def test_public_capacity_is_atomic_across_catalog_and_invitation_entry(self):
         self.rooms.public_catalog = True
         owner, a, b, spectator = (self.player() for _ in range(4))

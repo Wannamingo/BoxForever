@@ -15,4 +15,8 @@
   <string name="online_hub_public">Открытая</string>
   <string name="online_hub_create_public">Создать открытую комнату</string>
   <string name="online_hub_no_game">Добавьте в библиотеку игру с поддерживаемым сетевым профилем, чтобы искать и создавать комнаты.</string>
+  <string name="online_hub_description">Описание комнаты (необязательно)</string>
+  <string name="online_hub_optional_name">Название комнаты (необязательно)</string>
+  <string name="online_hub_metadata_unavailable">Текущая версия сервиса не поддерживает название и описание при создании комнаты.</string>
+  <string name="online_hub_invalid_description">Описание комнаты должно содержать до 240 символов.</string>
 </resources>
