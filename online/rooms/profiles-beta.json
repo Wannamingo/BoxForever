@@ -1,0 +1,110 @@
+[
+  {
+    "profile": {
+      "id": "halo-ce-usa-system-link-beta",
+      "revision": 1,
+      "title": "Halo: Combat Evolved",
+      "titleId": "4D530004",
+      "edition": "USA · Base · Beta",
+      "capacity": 2,
+      "network": "system_link"
+    },
+    "build": {
+      "titleId": "4D530004",
+      "xbeRevision": 1,
+      "xbeSha256": "ed3a8e962351ad6c4b3b620768fb6a0bda658963390252439ea036d5ede3a3ac",
+      "titleUpdate": null,
+      "mods": []
+    }
+  },
+  {
+    "profile": {
+      "id": "pgr2-ntsc-base-system-link-beta",
+      "revision": 1,
+      "title": "Project Gotham Racing 2",
+      "titleId": "4D53004B",
+      "edition": "USA / Japan · Base · Beta",
+      "capacity": 2,
+      "network": "system_link"
+    },
+    "build": {
+      "titleId": "4D53004B",
+      "xbeRevision": 5,
+      "xbeSha256": "217e5856d646920968f69b063a242c300de42927ecd1de5ec191c4a88e1de8de",
+      "titleUpdate": null,
+      "mods": []
+    }
+  },
+  {
+    "profile": {
+      "id": "pgr2-ntsc-tu0205-system-link-beta",
+      "revision": 1,
+      "title": "Project Gotham Racing 2",
+      "titleId": "4D53004B",
+      "edition": "USA / Japan · TU 0205 · Beta",
+      "capacity": 2,
+      "network": "system_link"
+    },
+    "build": {
+      "titleId": "4D53004B",
+      "xbeRevision": 5,
+      "xbeSha256": "217e5856d646920968f69b063a242c300de42927ecd1de5ec191c4a88e1de8de",
+      "titleUpdate": 517,
+      "mods": []
+    }
+  },
+  {
+    "profile": {
+      "id": "pgr2-ntsc-base-xbox-live-beta",
+      "revision": 1,
+      "title": "Project Gotham Racing 2",
+      "titleId": "4D53004B",
+      "edition": "USA / Japan · Base · Beta",
+      "capacity": 2,
+      "network": "xbox_live"
+    },
+    "build": {
+      "titleId": "4D53004B",
+      "xbeRevision": 5,
+      "xbeSha256": "217e5856d646920968f69b063a242c300de42927ecd1de5ec191c4a88e1de8de",
+      "titleUpdate": null,
+      "mods": []
+    }
+  },
+  {
+    "profile": {
+      "id": "pgr2-ntsc-tu0205-xbox-live-beta",
+      "revision": 1,
+      "title": "Project Gotham Racing 2",
+      "titleId": "4D53004B",
+      "edition": "USA / Japan · TU 0205 · Beta",
+      "capacity": 2,
+      "network": "xbox_live"
+    },
+    "build": {
+      "titleId": "4D53004B",
+      "xbeRevision": 5,
+      "xbeSha256": "217e5856d646920968f69b063a242c300de42927ecd1de5ec191c4a88e1de8de",
+      "titleUpdate": 517,
+      "mods": []
+    }
+  },
+  {
+    "profile": {
+      "id": "thaw-usa-europe-base-xbox-live-beta",
+      "revision": 1,
+      "title": "Tony Hawk’s American Wasteland",
+      "titleId": "41560049",
+      "edition": "USA / Europe · Base · Beta",
+      "capacity": 2,
+      "network": "xbox_live"
+    },
+    "build": {
+      "titleId": "41560049",
+      "xbeRevision": 1,
+      "xbeSha256": "b88da1b67272eabae3f0a74f11e063ed4e74421809fa94b5a52af79e453424c8",
+      "titleUpdate": null,
+      "mods": []
+    }
+  }
+]
