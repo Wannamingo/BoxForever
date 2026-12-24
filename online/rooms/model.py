@@ -4,6 +4,7 @@ import base64
 from contextlib import contextmanager
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import sqlite3
@@ -87,6 +88,10 @@ CREATE TABLE IF NOT EXISTS room_descriptions (
     room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
     description TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS room_builds (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    build TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS room_limits (
     room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
     capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 4)
@@ -144,18 +149,20 @@ def shape(body, required, optional=()):
         raise Rejected(400, "invalid_request")
 
 
-def validate_build(body, expected):
+def validate_build(body, expected, title_id=None):
     build = body.get("build")
     shape(build, BUILD)
     title_update = build["titleUpdate"]
     if (any(type(build[key]) is not type(BUILD[key]) for key in BUILD if key != "titleUpdate") or
-            (title_update is not None and (type(title_update) is not int or title_update < 0))):
+            not re.fullmatch(r"[a-f0-9]{64}", build["xbeSha256"]) or not 0 <= build["xbeRevision"] <= 0xFFFFFFFF or
+            (title_update is not None and (type(title_update) is not int or not 0 <= title_update <= 0xFFFFFFFF))):
         raise Rejected(400, "invalid_build")
-    if any(build[key] != expected[key] for key in ("titleId", "xbeRevision", "xbeSha256")):
+    if (build["titleId"] != (expected["titleId"] if expected is not None else title_id) or
+            expected is not None and any(build[key] != expected[key] for key in ("xbeRevision", "xbeSha256"))):
         raise Rejected(409, "incompatible_edition")
     if build["mods"]:
         raise Rejected(409, "incompatible_mods")
-    if title_update != expected["titleUpdate"]:
+    if expected is not None and title_update != expected["titleUpdate"]:
         raise Rejected(409, "incompatible_title_update")
 
 
@@ -178,17 +185,15 @@ class Rooms:
                     not isinstance(profile.get("title"), str) or not profile["title"].strip() or
                     not isinstance(profile.get("edition"), str) or not profile["edition"].strip() or
                     type(profile.get("capacity")) is not int or not 2 <= profile["capacity"] <= max_capacity or
-                    profile.get("titleId") != build.get("titleId") or
-                    not re.fullmatch(r"[A-F0-9]{8}", build.get("titleId", "")) or
-                    not re.fullmatch(r"[a-f0-9]{64}", build.get("xbeSha256", "")) or
-                    type(build.get("xbeRevision")) is not int or build["xbeRevision"] < 0 or
-                    build.get("mods") != []):
+                    not isinstance(profile.get("titleId"), str) or
+                    not re.fullmatch(r"[A-F0-9]{8}", profile["titleId"])):
                 raise ValueError(f"Invalid room profile {key!r}")
-            try:
-                validate_build({"build": build}, build)
-            except Rejected as error:
-                raise ValueError(f"Invalid game build for {key!r}") from error
-            self._profiles[key] = (dict(profile), dict(build))
+            if build is not None:
+                try:
+                    validate_build({"build": build}, None, profile["titleId"])
+                except Rejected as error:
+                    raise ValueError(f"Invalid game build for {key!r}") from error
+            self._profiles[key] = (dict(profile), dict(build) if build is not None else None)
         self.invite_key = invite_key
         self.origin = origin
         self.turn_url = turn_url
@@ -371,8 +376,9 @@ class Rooms:
         return {"url": f"{self.origin}/online/invite/{token}",
                 "code": f"{code[:4]}-{code[4:]}", "expiresAt": invite["expires_at"]}
 
-    def profiles(self):
-        return [self._public_profile(profile, build) for profile, build in self._profiles.values()]
+    def profiles(self, *, disc_beta=False):
+        return [self._public_profile(profile, build) for profile, build in self._profiles.values()
+                if build is not None or disc_beta]
 
     @staticmethod
     def _public_profile(profile, build):
@@ -388,12 +394,27 @@ class Rooms:
     def _room_profile(self, row):
         return self._profile(row["profile_id"], row["profile_revision"])[0]
 
-    def _room_public_profile(self, row):
-        return self._public_profile(*self._profile(row["profile_id"], row["profile_revision"]))
+    @staticmethod
+    def _build_json(build):
+        return json.dumps(build, sort_keys=True, separators=(",", ":"))
+
+    def _room_build(self, db, room_id):
+        row = db.execute("SELECT build FROM room_builds WHERE room_id=?", (room_id,)).fetchone()
+        if row is None:
+            raise Rejected(409, "incompatible_edition")
+        return json.loads(row["build"])
+
+    def _room_public_profile(self, db, row, room_id):
+        profile, build = self._profile(row["profile_id"], row["profile_revision"])
+        return self._public_profile(profile, build if build is not None else self._room_build(db, room_id))
+
+    def _validate_room_build(self, db, room_id, body, profile):
+        if self._profile(profile["id"], profile["revision"])[1] is None:
+            validate_build(body, self._room_build(db, room_id))
 
     def _request_profile(self, body):
         profile, build = self._profile(body.get("profileId"), body.get("profileRevision"))
-        validate_build(body, build)
+        validate_build(body, build, profile["titleId"])
         return profile
 
     def _capacity(self, db, room_id):
@@ -418,7 +439,7 @@ class Rooms:
         view = {"id": room_id, "name": name["name"] if name else f"{owner['name']}’s room",
                 "customName": name["name"] if name else None, "visibility": "public" if listed else "private",
                 "description": description["description"] if description else None,
-                "profile": {**self._room_public_profile(room),
+                "profile": {**self._room_public_profile(db, room, room_id),
                             "capacity": self._capacity(db, room_id)},
                 "ownerId": owner["id"], "selfId": player_id, "isOwner": player_id == owner["id"],
                 "generation": room["generation"],
@@ -474,6 +495,8 @@ class Rooms:
                 db.execute("INSERT INTO members VALUES (?, ?, ?, ?)",
                            (player["id"], room_id, now, min(now + LEASE_SECONDS, player["expires_at"])))
                 self._issue_invite(db, room_id, now)
+                if self._profile(profile["id"], profile["revision"])[1] is None:
+                    db.execute("INSERT INTO room_builds VALUES (?, ?)", (room_id, self._build_json(body["build"])))
                 if name is not None:
                     db.execute("INSERT INTO room_names VALUES (?, ?)", (room_id, name))
                 if description is not None:
@@ -485,6 +508,7 @@ class Rooms:
             room = self._view(db, room_id, player["id"], now)
             if (room["profile"]["id"], room["profile"]["revision"]) != (profile["id"], profile["revision"]):
                 raise Rejected(409, "already_in_other_room")
+            self._validate_room_build(db, room_id, body, profile)
             return {"room": room}
 
     def catalog(self, token, body):
@@ -501,6 +525,8 @@ class Rooms:
             if self.voice is None and voice is not None:
                 return {"rooms": [], "more": False}
             voice_filter = None if voice is None else voice == "expected"
+            profile_build = self._profile(profile["id"], profile["revision"])[1]
+            room_build = self._build_json(body["build"]) if profile_build is None else None
             rows = db.execute("""SELECT rooms.id, players.name, public_rooms.language, public_rooms.voice_expected,
                        room_names.name AS room_name, COALESCE(room_limits.capacity, ?) AS room_capacity,
                        COUNT(members.player_id) AS size, room_descriptions.description
@@ -509,8 +535,10 @@ class Rooms:
                 JOIN members ON members.room_id=rooms.id
                 LEFT JOIN room_names ON room_names.room_id=rooms.id
                 LEFT JOIN room_descriptions ON room_descriptions.room_id=rooms.id
+                LEFT JOIN room_builds ON room_builds.room_id=rooms.id
                 LEFT JOIN room_limits ON room_limits.room_id=rooms.id
                 WHERE rooms.closed_at IS NULL AND rooms.profile_id=? AND rooms.profile_revision=?
+                  AND (? IS NULL OR room_builds.build=?)
                   AND (? IS NULL OR public_rooms.language=?)
                   AND (? IS NULL OR public_rooms.voice_expected=?)
                   AND (? OR public_rooms.voice_expected=0)
@@ -518,7 +546,8 @@ class Rooms:
                   AND NOT EXISTS (SELECT 1 FROM room_denials WHERE room_id=rooms.id AND player_id=?)
                 GROUP BY rooms.id HAVING (? OR size < room_capacity)
                 ORDER BY size >= room_capacity, MIN(members.joined_at), rooms.id LIMIT ?""",
-                (profile["capacity"], profile["id"], profile["revision"], language, language, voice_filter, voice_filter,
+                (profile["capacity"], profile["id"], profile["revision"], room_build, room_build,
+                 language, language, voice_filter, voice_filter,
                  self.voice is not None, player["id"], player["id"], detailed, CATALOG_LIMIT + 1)).fetchall()
             cards = [{"id": row["id"], "name": row["room_name"] or f"{row['name']}’s room", "ownerName": row["name"],
                       "players": row["size"], "capacity": row["room_capacity"], "language": row["language"],
@@ -527,7 +556,7 @@ class Rooms:
                      for row in rows[:CATALOG_LIMIT]]
             if detailed:
                 already_joined = self._room_for(db, player["id"]) is not None
-                public_profile = self._public_profile(*self._profile(profile["id"], profile["revision"]))
+                public_profile = self._public_profile(profile, profile_build or body["build"])
                 for card, row in zip(cards, rows):
                     card.update(profile=public_profile,
                                 description=row["description"],
@@ -573,10 +602,12 @@ class Rooms:
             with self.session(token) as (db, player, now):
                 invite = self._resolve(db, body, now)
                 self._check_admission(db, invite["room_id"], player["id"])
+                profile = self._room_public_profile(db, invite, invite["room_id"])
         else:
             with self.lock:
                 invite = self._resolve(self.db, body, int(self.clock()))
-        return {"profile": self._room_public_profile(invite), "ownerName": invite["owner_name"],
+                profile = self._room_public_profile(self.db, invite, invite["room_id"])
+        return {"profile": profile, "ownerName": invite["owner_name"],
                 "expiresAt": invite["expires_at"], "code": self._invitation(invite)["code"]}
 
     def join(self, token, body):
@@ -586,6 +617,7 @@ class Rooms:
             invite = self._resolve(db, body, now)
             if (invite["profile_id"], invite["profile_revision"]) != (profile["id"], profile["revision"]):
                 raise Rejected(409, "incompatible_edition")
+            self._validate_room_build(db, invite["room_id"], body, profile)
             return self._join_room(db, player, invite["room_id"], now)
 
     def join_public(self, token, room_id, body):
@@ -599,6 +631,7 @@ class Rooms:
                 (room_id, profile["id"], profile["revision"])).fetchone()
             if listing is None or (listing["voice_expected"] and self.voice is None):
                 raise Rejected(404, "public_room_unavailable")
+            self._validate_room_build(db, room_id, body, profile)
             return self._join_room(db, player, room_id, now)
 
     def _join_room(self, db, player, room_id, now):
@@ -833,6 +866,7 @@ class Rooms:
             room, members = self._transport_members(db, player["id"], room_id, body["generation"])
             if (room["profile_id"], room["profile_revision"]) != (profile["id"], profile["revision"]):
                 raise Rejected(409, "incompatible_edition")
+            self._validate_room_build(db, room_id, body, profile)
             actor = player["id"]
             generation = room["generation"]
             previous = db.execute("SELECT run_id FROM transport WHERE room_id=? AND player_id=?",

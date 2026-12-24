@@ -193,7 +193,8 @@ class Service:
         if method in {"GET", "HEAD"} and path.startswith("/online/invite/"):
             return self.invitation_page(environ, path.removeprefix("/online/invite/"))
         if method == "GET" and path == "/v1/profiles":
-            data = {"profiles": self.rooms.profiles(), "moderation": True, "roomSettings": True, "roomDetails": True,
+            disc_beta = environ.get("QUERY_STRING") == "betaDisc=1"
+            data = {"profiles": self.rooms.profiles(disc_beta=disc_beta), "moderation": True, "roomSettings": True, "roomDetails": True,
                     "maxRoomCapacity": self.rooms.max_capacity}
             if self.rooms.public_catalog:
                 data["catalog"] = {"voiceAvailable": self.rooms.voice is not None}

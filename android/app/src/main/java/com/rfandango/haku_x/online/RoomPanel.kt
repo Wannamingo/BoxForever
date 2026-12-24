@@ -366,7 +366,7 @@ internal fun RoomPanel(
                 joinFailure = null
                 io {
                   if (RoomRun.hasRunningGame(context)) throw RoomFailure("game_running")
-                  val (game, build) = compatibleGame(gameProfile)
+                  val (game, build) = compatibleGame(entry.profile ?: gameProfile)
                   membership.change { client.joinPublic(entry.id, build) }
                   game
                 }?.let { selected = it }

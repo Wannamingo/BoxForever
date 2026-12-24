@@ -118,13 +118,13 @@ internal class RoomRun private constructor(val directory: File) {
     fun probe(context: Context, game: Game, profile: RoomProfile = RoomProfile.halo2): JSONObject {
       if (NetworkFolders.isNetwork(game.uri)) throw RoomFailure("local_disc_required")
       val titleId = "%08X".format(profile.titleId)
-      val revision = checkNotNull(profile.xbeRevision)
       val media = XboxDisc.open(context, game.uri) { disc ->
-        if (disc.titleId != profile.titleId || disc.version != revision) return@open null
+        if (disc.titleId != profile.titleId || !profile.matchLocalDisc && disc.version != profile.xbeRevision) return@open null
         val xbe = disc.file(listOf("default.xbe"), 16 * 1024 * 1024) ?: return@open null
-        MessageDigest.getInstance("SHA-256").digest(xbe).joinToString("") { "%02x".format(it) }
+        disc.version to MessageDigest.getInstance("SHA-256").digest(xbe).joinToString("") { "%02x".format(it) }
       } ?: throw RoomFailure("incompatible_edition")
-      if (media != profile.xbeSha256) throw RoomFailure("incompatible_edition")
+      val (revision, digest) = media
+      if (!profile.matchLocalDisc && digest != profile.xbeSha256) throw RoomFailure("incompatible_edition")
       val e = XboxHdd.folder(HddStore(context).root, 1)
       fun child(parent: File, name: String) = parent.listFiles()?.firstOrNull { it.name.equals(name, true) }
       val update = child(e, "TDATA")?.let { child(it, titleId) }?.let { child(it, "\$u") }
@@ -133,14 +133,14 @@ internal class RoomRun private constructor(val directory: File) {
         XboxDisc.open(context, Uri.fromFile(file)) { disc -> disc.version.takeIf { disc.titleId == profile.titleId } }
           ?: throw RoomFailure("incompatible_title_update")
       }
-      if (titleUpdate != profile.titleUpdate) throw RoomFailure("incompatible_title_update")
+      if (!profile.matchLocalDisc && titleUpdate != profile.titleUpdate) throw RoomFailure("incompatible_title_update")
       val key = GameOverrides.gameKey(profile.titleId, revision, game.relativePath)
       val mods = ModCatalog.load(context, key)
       val choices = ModChoices(context, key).snapshot()
       val active = mods.mods.filter { choices.mod(it.id) }.map { it.id } +
         mods.cheats.filter { choices.cheat(it.name) }.map { "cheat" }
       if (active.isNotEmpty()) throw RoomFailure("incompatible_mods")
-      return RoomClient.build(titleId, revision, media, emptyList(), profile, titleUpdate)
+      return RoomClient.build(titleId, revision, digest, emptyList(), profile, titleUpdate)
     }
 
     suspend fun stage(context: Context, build: JSONObject, membership: RoomMembership, roomId: String): RoomRun {

@@ -114,6 +114,40 @@ class RoomsTest(unittest.TestCase):
                               {**game, "generation": room["generation"] + 1}, status=409)
         self.assertEqual("transport_not_applicable", transport["error"])
 
+    def test_disc_bound_beta_rooms_require_matching_builds(self):
+        self.shutdown()
+        profile = {**PROFILE, "id": "beta-disc-12345678-system-link", "titleId": "12345678",
+                   "title": "Synthetic beta test", "edition": "Beta", "network": "system_link"}
+        entry = {"profile": profile, "build": None}
+        self.boot([entry])
+        self.rooms.public_catalog = True
+        owner, guest = self.player("Owner"), self.player("Guest")
+        base = {**BUILD, "titleId": profile["titleId"], "xbeRevision": 5, "titleUpdate": 2}
+        game = {"profileId": profile["id"], "profileRevision": 1, "build": base}
+        wrong = {**game, "build": {**base, "xbeSha256": "1" * 64}}
+        self.assertNotIn(profile["id"], [p["id"] for p in self.call("GET", "/v1/profiles")["profiles"]])
+        self.assertIn({**profile, "build": None}, self.call("GET", "/v1/profiles?betaDisc=1")["profiles"])
+        room = self.call("POST", "/v1/rooms/public", owner["token"],
+                         {**game, "language": "any", "voiceExpected": False})["room"]
+        path = f"/v1/rooms/{room['id']}"
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", guest["token"], wrong)["rooms"], [])
+        self.assertEqual(self.call("POST", path + "/join", guest["token"], wrong, 409)["error"], "incompatible_edition")
+        code = {"code": room["invite"]["code"]}
+        self.assertEqual(self.call("POST", "/v1/invites/preview", guest["token"], code)["profile"]["build"], base)
+        self.assertEqual(self.join(guest, code, status=409, game=wrong)["error"], "incompatible_edition")
+        self.assertEqual(self.call("POST", "/v1/rooms/catalog", guest["token"],
+                                  {**game, "includeUnavailable": True})["rooms"][0]["profile"]["build"], base)
+        self.join(guest, code, game=game)
+        self.shutdown()
+        self.boot([entry])
+        restored = self.call("GET", "/v1/rooms/current", guest["token"])["room"]
+        self.assertEqual(restored["profile"]["build"], base)
+        epoch = {"generation": restored["generation"]}
+        self.assertEqual(self.call("POST", path + "/transport/prepare", guest["token"],
+                                   {**wrong, **epoch}, 409)["error"], "incompatible_edition")
+        transport = self.call("POST", path + "/transport/prepare", guest["token"], {**game, **epoch})
+        self.assertEqual(transport["backend"], "libdatachannel")
+
     def test_public_catalog_filters_compatible_open_rooms_without_disclosing_invites(self):
         finder, private_host, public_host, voice_host = (self.player(name) for name in ("Finder", "Private", "Open", "Voice"))
         catalog = "/v1/rooms/catalog"

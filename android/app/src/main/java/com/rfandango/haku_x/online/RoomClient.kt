@@ -15,6 +15,7 @@ internal class RoomFailure(val code: String) : IOException(code)
 internal data class RoomProfile(
   val id: String, val revision: Int, val titleId: Long, val title: String, val edition: String,
   val xboxLive: Boolean, val xbeRevision: Long?, val xbeSha256: String?, val titleUpdate: Long?,
+  val matchLocalDisc: Boolean = false,
 ) {
   companion object {
     val halo2 = RoomProfile("halo2-usa-europe-base", 1, 0x4D530064L, "Halo 2", "USA / Europe",
@@ -26,11 +27,17 @@ internal data class RoomProfile(
       if (id == halo2.id && version == halo2.revision) return halo2
       val mode = value.getString("network")
       val gameId = value.getString("titleId")
+      if (!id.matches(Regex("[a-z0-9][a-z0-9-]{0,63}")) || version < 1 ||
+        mode !in setOf("system_link", "xbox_live") || !gameId.matches(Regex("[A-F0-9]{8}"))) {
+        throw RoomFailure("unsupported_profile")
+      }
+      if (id.startsWith("beta-disc-") && value.has("build") && value.isNull("build")) {
+        return RoomProfile(id, version, gameId.toLong(16), value.getString("title"), value.getString("edition"),
+          mode == "xbox_live", null, null, null, matchLocalDisc = true)
+      }
       val build = value.getJSONObject("build")
       val digest = build.getString("xbeSha256")
-      if (!id.matches(Regex("[a-z0-9][a-z0-9-]{0,63}")) || version < 1 ||
-        mode !in setOf("system_link", "xbox_live") || !gameId.matches(Regex("[A-F0-9]{8}")) ||
-        build.optString("titleId") != gameId || !digest.matches(Regex("[a-f0-9]{64}"))) {
+      if (build.optString("titleId") != gameId || !digest.matches(Regex("[a-f0-9]{64}"))) {
         throw RoomFailure("unsupported_profile")
       }
       return RoomProfile(id, version, gameId.toLong(16), value.getString("title"), value.getString("edition"),
@@ -89,7 +96,7 @@ internal class RoomClient(context: Context) : RoomMembership.Directory {
     }
 
   fun options(): RoomOptions {
-    val data = request("GET", "/v1/profiles", null, null)
+    val data = request("GET", "/v1/profiles?betaDisc=1", null, null)
     val profiles = data.getJSONArray("profiles")
     return RoomOptions(data.optJSONObject("catalog")?.let { CatalogOptions(it.optBoolean("voiceAvailable")) },
       data.optBoolean("moderation"), data.optBoolean("roomSettings"), data.optInt("maxRoomCapacity", 2).coerceIn(2, 4),
