@@ -6,6 +6,7 @@ import android.view.KeyEvent.*
 import android.view.MotionEvent
 import com.rfandango.haku_x.data.Binding
 import com.rfandango.haku_x.data.Controllers
+import com.rfandango.haku_x.data.HotkeyAction
 import com.rfandango.haku_x.data.PadOut
 import com.rfandango.haku_x.data.VirtualPadButton
 import com.rfandango.haku_x.data.XInput
@@ -13,12 +14,11 @@ import com.rfandango.haku_x.data.XInput.*
 
 internal class KeyboardPad {
   private val held = mutableSetOf<Pair<Int, Int>>()
-  private var byKey = actions.associateBy { VirtualPadButton(it) }
+  private var byKey = emptyMap<VirtualPadButton, Int>()
   private var byAxis = emptyMap<String?, List<Pair<Binding.Axis, Int>>>()
 
-  fun reload(bindings: Map<Int, VirtualPadButton>) {
-    byKey = actions.mapNotNull { action ->
-      val key = bindings[action] ?: VirtualPadButton(action)
+  fun reload(global: Map<Int, VirtualPadButton>, local: Map<Int, VirtualPadButton>) {
+    byKey = effectiveBindings(global, local).entries.mapNotNull { (action, key) ->
       if (key.binding == null) null else key to action
     }.toMap()
     byAxis = byKey.entries.mapNotNull { (source, action) ->
@@ -31,15 +31,23 @@ internal class KeyboardPad {
     return byKey[button] ?: if (isKeyboard(event)) byKey[VirtualPadButton(event.keyCode)] else null
   }
 
-  fun opensMenu(event: KeyEvent): Boolean = action(event) == KEYCODE_ESCAPE
-
-  fun onKey(event: KeyEvent): Boolean {
+  fun onKey(event: KeyEvent, onShortcut: (HotkeyAction, Boolean) -> Unit): Boolean {
     val code = action(event) ?: return false
-    if (code == KEYCODE_ESCAPE) return false
+    val shortcut = shortcuts[code]
     val key = event.deviceId to code
     return when (event.action) {
-      ACTION_DOWN -> { if (!event.isCanceled) held.add(key); true }
-      ACTION_UP -> { held.remove(key); true }
+      ACTION_DOWN -> {
+        if (!event.isCanceled && event.repeatCount == 0 && held.add(key) && shortcut?.held == true) {
+          onShortcut(shortcut, true)
+        }
+        true
+      }
+      ACTION_UP -> {
+        if (held.remove(key) && shortcut != null && (shortcut.held || !event.isCanceled)) {
+          onShortcut(shortcut, false)
+        }
+        true
+      }
       else -> false
     }
   }
@@ -74,7 +82,10 @@ internal class KeyboardPad {
     held.removeAll { (device, _) -> InputDevice.getDevice(device) == null }
   }
 
-  fun merge(physical: PadOut, result: PadOut): PadOut {
+  fun leftStick(deviceId: Int): Pair<Int, Int> =
+    axis(KEYCODE_A, KEYCODE_D, 0, deviceId) to axis(KEYCODE_S, KEYCODE_W, 0, deviceId)
+
+  fun merge(physical: PadOut, result: PadOut, suppressLeftStick: Boolean = false): PadOut {
     result.buttons = physical.buttons
     physical.analog.copyInto(result.analog)
     if (held.isNotEmpty()) for ((_, code) in held) {
@@ -83,16 +94,16 @@ internal class KeyboardPad {
       if (digital != null) result.buttons = result.buttons or digital
       else result.analog[PadOut.ANALOG.indexOf(input)] = 255
     }
-    result.lx = axis(KEYCODE_A, KEYCODE_D, physical.lx)
-    result.ly = axis(KEYCODE_S, KEYCODE_W, physical.ly)
+    result.lx = if (suppressLeftStick) physical.lx else axis(KEYCODE_A, KEYCODE_D, physical.lx)
+    result.ly = if (suppressLeftStick) physical.ly else axis(KEYCODE_S, KEYCODE_W, physical.ly)
     result.rx = axis(KEYCODE_J, KEYCODE_L, physical.rx)
     result.ry = axis(KEYCODE_K, KEYCODE_I, physical.ry)
     return result
   }
 
-  private fun axis(negative: Int, positive: Int, physical: Int): Int {
-    val neg = held.any { it.second == negative }
-    val pos = held.any { it.second == positive }
+  private fun axis(negative: Int, positive: Int, physical: Int, deviceId: Int? = null): Int {
+    val neg = held.any { it.second == negative && (deviceId == null || it.first == deviceId) }
+    val pos = held.any { it.second == positive && (deviceId == null || it.first == deviceId) }
     return when {
       neg && pos -> 0
       neg -> -32767
@@ -105,6 +116,10 @@ internal class KeyboardPad {
     fun isKeyboard(event: KeyEvent): Boolean =
       event.isFromSource(InputDevice.SOURCE_KEYBOARD) && !Controllers.isGameController(event.device) &&
         event.flags and FLAG_SOFT_KEYBOARD == 0
+
+    fun isPhysicalKeyboard(device: InputDevice?): Boolean =
+      device != null && !device.isVirtual && device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
+        device.supportsSource(InputDevice.SOURCE_KEYBOARD) && !Controllers.isGameController(device)
 
     fun source(event: KeyEvent): VirtualPadButton? {
       if (event.keyCode == KEYCODE_UNKNOWN || event.isSystem && event.keyCode != KEYCODE_BACK) return null
@@ -148,6 +163,45 @@ internal class KeyboardPad {
       KEYCODE_1 to LTHUMB, KEYCODE_2 to RTHUMB, KEYCODE_Q to LT, KEYCODE_E to RT,
     )
     private val sticks = setOf(KEYCODE_W, KEYCODE_A, KEYCODE_S, KEYCODE_D, KEYCODE_I, KEYCODE_J, KEYCODE_K, KEYCODE_L)
-    val actions = buttons.keys + sticks + KEYCODE_ESCAPE
+    // Stable IDs in existing keyboard-bindings.json and per-game overrides. Positive IDs
+    // are the original Xbox inputs and their built-in keyboard defaults.
+    val shortcuts = linkedMapOf(
+      KEYCODE_ESCAPE to HotkeyAction.MENU,
+      -1 to HotkeyAction.QUICK_SAVE,
+      -2 to HotkeyAction.QUICK_LOAD,
+      -3 to HotkeyAction.SAVE_MENU,
+      -4 to HotkeyAction.LOAD_MENU,
+      -5 to HotkeyAction.SCREENSHOT,
+      -6 to HotkeyAction.SAVE_VIDEO_REPLAY,
+      -7 to HotkeyAction.REWIND_BACK,
+      -8 to HotkeyAction.REWIND_FORWARD,
+      -9 to HotkeyAction.LOUPE,
+      -10 to HotkeyAction.MOVIE_ASPECT,
+      -11 to HotkeyAction.EXIT_LIBRARY,
+      -12 to HotkeyAction.EXIT_APP,
+    )
+    val actions = buttons.keys + sticks + shortcuts.keys
+
+    fun effectiveBindings(
+      global: Map<Int, VirtualPadButton>,
+      local: Map<Int, VirtualPadButton> = emptyMap(),
+    ): Map<Int, VirtualPadButton> {
+      val bindings = actions.associateWith { action ->
+        local[action] ?: global[action] ?: if (action > 0) VirtualPadButton(action) else VirtualPadButton(null)
+      }
+      // A game override keeps its source even if the global profile later assigns
+      // that same source to an inherited row. Show the suppressed row as unbound.
+      val used = mutableSetOf<VirtualPadButton>()
+      return (actions.filter { it in local } + actions.filter { it in global && it !in local } +
+        actions.filter { it !in global && it !in local }).associateWith { action ->
+        val source = bindings.getValue(action)
+        when {
+          source.binding == null -> source
+          action < 0 && source.binding !is Binding.Key -> VirtualPadButton(null)
+          used.add(source) -> source
+          else -> VirtualPadButton(null)
+        }
+      }
+    }
   }
 }

@@ -35,6 +35,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -60,6 +63,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.CheatInfo
 import com.rfandango.haku_x.data.Controllers
+import com.rfandango.haku_x.data.EmulationSpeed
 import com.rfandango.haku_x.data.ExperienceSetting
 import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.GameOverrides
@@ -86,6 +90,7 @@ import com.rfandango.haku_x.data.PlayerSlot
 import com.rfandango.haku_x.data.PostShaders
 import com.rfandango.haku_x.data.SlangPresets
 import com.rfandango.haku_x.data.ProblemReport
+import com.rfandango.haku_x.data.HudRating
 import com.rfandango.haku_x.data.PresentationMetrics
 import com.rfandango.haku_x.data.FrameDiagnostics
 import com.rfandango.haku_x.ui.FrameDiagnosticsGraph
@@ -98,6 +103,8 @@ import com.rfandango.haku_x.data.XboxTrainer
 import com.rfandango.haku_x.data.XboxTrainers
 import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.input.PadRouter
+import com.rfandango.haku_x.input.KeyboardPad
+import com.rfandango.haku_x.data.HotkeyAction
 import com.rfandango.haku_x.input.GameGyroscope
 import com.rfandango.haku_x.overlay.OverlayEditorBar
 import com.rfandango.haku_x.ui.theme.AppTheme
@@ -165,6 +172,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /* the settings' overlays, read as the game comes back (onResume) */
   private var fpsOn = false
   private var hudOptions = com.rfandango.haku_x.data.HudOptions()
+  private val showHudMetrics get() = fpsOn && hudOptions.hasMetrics
   private var hitchesOn = false
   private val temperatures by lazy { HudTemperatureMonitor(applicationContext) }
   private val fpsHandler = Handler(Looper.getMainLooper())
@@ -294,29 +302,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }
       linesWantedSince = 0L
       experience.checkTemperature(temperatures.readings)
-      val s = nativeGetFrameStats()
-      if (fpsOn && s != null && s.size >= 3) {
-        val speed = com.rfandango.haku_x.data.EmulationSpeed.read(s,
-          experience.options[com.rfandango.haku_x.data.ExperienceSetting.HUD_REFERENCE_FPS])
-        val speedText = buildList {
-          if (hudOptions.speed) {
-            add(if(speed.paused) getString(R.string.hud_speed_paused) else
-              getString(R.string.hud_clock_value, com.rfandango.haku_x.data.EmulationSpeed.percent(speed.clockPercent)))
-            if(speed.referenceFps>0) add(getString(R.string.hud_frame_speed_value,
-              com.rfandango.haku_x.data.EmulationSpeed.percent(speed.framePercent), speed.referenceFps))
-          }
-        }.joinToString(" | ")
-        val frames = PresentationMetrics.from(nativeGetPresentationStats(false))
-        val rates = buildList {
-          frames?.guest?.let { add(getString(R.string.hud_guest_fps, it.fps)) }
-          frames?.queued?.let { add(getString(R.string.hud_queued_fps, it.fps)) }
-          frames?.displayed?.let { add(getString(R.string.hud_displayed_fps, it.fps)) }
-          if (speedText.isNotEmpty()) add(speedText)
-        }
-        var text = rates.joinToString(" | ")
-        if (listOfNotNull(frames?.guest, frames?.queued, frames?.displayed).any { it.hasHitch }) text += " *"
-        fpsView?.text = text + temperatures.readings.hudText(hudOptions.cpu, hudOptions.gpu, hudOptions.battery)
-      }
+      if (showHudMetrics) updateHudReadings()
       hitchView?.takeIf { hitchesOn }?.let { v ->
         val hitches = nativeGetHleHitches()
         if (hitches.isNotEmpty()) {
@@ -468,6 +454,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         .putExtra(EXTRA_DVD_URI, discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI))
         .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_RESTART, true)
+        .putExtra(EXTRA_CONTROL_SESSION, controlSession())
         .putExtra(
           LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
           intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
@@ -745,6 +732,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (AppTheme.isDark(this)) {
       setTheme(R.style.Theme_HakuX_Game_Dark)
     }
+    val controls = (savedInstanceState ?: intent.extras)?.getBundle(EXTRA_CONTROL_SESSION)
+    controlsShown = controls?.takeIf { it.containsKey(SESSION_CONTROLS_SHOWN) }?.getBoolean(SESSION_CONTROLS_SHOWN)
+    keyboardUsed = controls?.getInt(SESSION_KEYBOARD_DEVICE, -1)?.takeIf {
+      KeyboardPad.isPhysicalKeyboard(InputDevice.getDevice(it))
+    }
     discArg = openDisc()
     val key = gameKey()
     if (TouchControlProfile.availableForGame(key).size > 1) {
@@ -820,6 +812,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
     if (sessionTouchProfile != null) outState.putString(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
+    outState.putBundle(EXTRA_CONTROL_SESSION, controlSession())
   }
 
   /**
@@ -832,9 +825,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var nativePaused: Boolean? = null
   private var pausePending = false
 
-  private fun heldHotkey(action: com.rfandango.haku_x.data.HotkeyAction, deviceId: Int, held: Boolean) {
+  private fun heldHotkey(action: HotkeyAction, deviceId: Int, held: Boolean, fromKeyboard: Boolean = false) {
     when (action) {
-      com.rfandango.haku_x.data.HotkeyAction.LOUPE -> setLoupeHeld(deviceId, held)
+      HotkeyAction.LOUPE -> setLoupeHeld(deviceId, held, fromKeyboard)
       com.rfandango.haku_x.data.HotkeyAction.REWIND_FORWARD -> {
         if (!held) {
           if (fastForwardOwner == deviceId) stopFastForward()
@@ -882,7 +875,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         allowStandalone = !navigation) { }
   }
 
-  private fun setLoupeHeld(deviceId: Int, held: Boolean) {
+  private fun setLoupeHeld(deviceId: Int, held: Boolean, fromKeyboard: Boolean) {
     if (!held) {
       if (loupe.owner == deviceId) stopLoupe()
       return
@@ -890,7 +883,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (loupe.owner != null || !hasWindowFocus() || !replayPlaying()) return
     val pads = router ?: return
     loupe.start(deviceId)
-    if (!pads.captureLoupe(deviceId)) loupe.stop()
+    if (!pads.captureLoupe(deviceId, fromKeyboard)) loupe.stop()
   }
 
   private fun stopLoupe() {
@@ -1074,6 +1067,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_LOADSTATE, path)
         .putExtra(EXTRA_REWIND_SESSION, rewindSession)
+        .putExtra(EXTRA_CONTROL_SESSION, controlSession())
         .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
         .putExtra(EXTRA_SESSION_RAM_REQUESTED, bootRamRequested)
         .putExtra(EXTRA_SESSION_READ_TIMING, bootReadTiming.id)
@@ -1116,6 +1110,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         ))
       }
     }
+    if (keyboardUsed?.let { !KeyboardPad.isPhysicalKeyboard(InputDevice.getDevice(it)) } == true) {
+      keyboardUsed = null
+    }
+    updateControllerVisibility()
     configureGyroscope()
     activityPaused = false
     syncPause() /* where it stopped (onPause), unless the menu is open */
@@ -1132,10 +1130,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if(!calibration.active) fpsHandler.postDelayed(calibrationPrompt,1000)
     if (calibrationRequested) { calibrationRequested=false;fpsHandler.postDelayed({ beginCalibration() },250) }
     hitchesOn = BuildConfig.DEBUG && prefs.getBoolean(PREF_SHOW_HITCHES, false)
-    fpsView?.visibility = if (fpsOn) View.VISIBLE else View.GONE
+    fpsView?.visibility = View.GONE
     if (!hitchesOn) hitchView?.visibility = View.GONE
     fpsHandler.removeCallbacks(fpsRunnable)
-    if (fpsOn || hitchesOn || thermalWarning) {
+    if (showHudMetrics || hitchesOn || thermalWarning) {
       fpsHandler.postDelayed(fpsRunnable, FPS_INTERVAL_MS)
     }
     fpsHandler.removeCallbacks(fatalRunnable)
@@ -1295,6 +1293,54 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * counts, the ongoing or last hang and the last stutter, with their causes.
    * Each has its own switch; the monitor takes the top with the FPS off.
    */
+  private fun updateHudReadings() {
+    val view = fpsView ?: return
+    val options = hudOptions
+    val reference = experience.options[ExperienceSetting.HUD_REFERENCE_FPS]
+    val line = SpannableStringBuilder()
+
+    fun appendMetric(text: String, rating: HudRating? = null) {
+      if (text.isEmpty()) return
+      if (line.isNotEmpty()) line.append(" | ")
+      val start = line.length
+      line.append(text)
+      if (options.colorMetrics && rating != null) {
+        val color = when (rating) {
+          HudRating.GOOD -> Color.rgb(118, 236, 139)
+          HudRating.FAIR -> Color.rgb(255, 181, 82)
+          HudRating.POOR -> Color.rgb(255, 117, 117)
+        }
+        line.setSpan(ForegroundColorSpan(color), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
+    }
+
+    if (options.frameRates) {
+      val frames = PresentationMetrics.from(nativeGetPresentationStats(false))
+      val guest = frames?.guest?.takeIf { options.guestFps }
+      val queued = frames?.queued?.takeIf { options.queuedFps }
+      val displayed = frames?.displayed?.takeIf { options.displayedFps }
+      guest?.let { appendMetric(getString(R.string.hud_guest_fps, it.fps), HudRating.fps(it.fps, reference)) }
+      queued?.let { appendMetric(getString(R.string.hud_queued_fps, it.fps), HudRating.fps(it.fps, reference)) }
+      displayed?.let { appendMetric(getString(R.string.hud_displayed_fps, it.fps), HudRating.fps(it.fps, reference)) }
+      if (options.hitchMarker && listOfNotNull(guest, queued, displayed).any { it.hasHitch }) line.append(" *")
+    }
+    if (options.speed) {
+      nativeGetFrameStats()?.takeIf { it.size >= 3 }?.let { stats ->
+        val speed = EmulationSpeed.read(stats, reference)
+        if (speed.paused) appendMetric(getString(R.string.hud_speed_paused))
+        else appendMetric(getString(R.string.hud_clock_value, EmulationSpeed.percent(speed.clockPercent)),
+          HudRating.speed(speed.clockPercent))
+        if (speed.referenceFps > 0) {
+          appendMetric(getString(R.string.hud_frame_speed_value,
+            EmulationSpeed.percent(speed.framePercent), speed.referenceFps), HudRating.speed(speed.framePercent))
+        }
+      }
+    }
+    appendMetric(temperatures.readings.hudText(options.cpu, options.gpu, options.battery))
+    view.text = line
+    view.visibility = if (line.isNotEmpty()) View.VISIBLE else View.GONE
+  }
+
   private fun applyHudStyle() {
     val fps = fpsView ?: return
     val margin = (4 * resources.displayMetrics.density).toInt()
@@ -1318,7 +1364,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun setupFpsOverlay() {
     val fps = TextView(this).apply {
       id = View.generateViewId()
-      text = "FPS: --"
+      visibility = View.GONE
       setTextColor(Color.WHITE)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
       typeface = Typeface.MONOSPACE
@@ -1729,7 +1775,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * attached. The ordinary controller defaults to shown without a gamepad.
    * An explicit choice lasts for the session.
    */
-  private fun onScreenControlsShown() = controlsShown ?: (touchLightGun || !hasGamepad())
+  private fun onScreenControlsShown() = controlsShown ?: (touchLightGun || (!hasGamepad() && keyboardUsed == null))
 
   private fun updateControllerVisibility() {
     val shown = onScreenControlsShown()
@@ -1759,6 +1805,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   /** The user's choice from the menu; null uses the default for the active controls. */
   private var controlsShown: Boolean? = null
+  private var keyboardUsed: Int? = null
+
+  private fun controlSession() = Bundle().apply {
+    controlsShown?.let { putBoolean(SESSION_CONTROLS_SHOWN, it) }
+    keyboardUsed?.let { putInt(SESSION_KEYBOARD_DEVICE, it) }
+  }
+
   private var editorBar: View? = null
 
   /**
@@ -2183,11 +2236,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       hudOptions = next
       fpsOn = next.enabled
       applyHudStyle()
-      fpsView?.visibility = if (fpsOn) View.VISIBLE else View.GONE
+      fpsView?.visibility = View.GONE
       val thermalWarning = experience.options.enabled(com.rfandango.haku_x.data.ExperienceSetting.THERMAL_WARNING)
       if ((fpsOn && hudOptions.temperatures) || thermalWarning) temperatures.start() else temperatures.stop()
       fpsHandler.removeCallbacks(fpsRunnable)
-      if (fpsOn || hitchesOn || thermalWarning) fpsHandler.post(fpsRunnable)
+      if (showHudMetrics || hitchesOn || thermalWarning) fpsHandler.post(fpsRunnable)
     }.onFailure {
       Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
     }
@@ -2909,6 +2962,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         .putExtra(EXTRA_DVD_URI, uri)
         .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
         .putExtra(EXTRA_BOOT_RAM, runningRamMb())
+        .putExtra(EXTRA_CONTROL_SESSION, controlSession())
         .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
         .putExtra(EXTRA_SESSION_RAM_REQUESTED, bootRamRequested)
         .putExtra(EXTRA_SESSION_READ_TIMING, bootReadTiming.id)
@@ -3070,11 +3124,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
       gameRoomVoice?.handleController(event) == true) return true
     if (editorBar == null && menuDialogs == 0) {
-      if (padRouter?.opensKeyboardMenu(event) == true) {
-        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) showMenu()
-        return true
+      if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled && event.repeatCount == 0 &&
+        keyboardUsed != event.deviceId && KeyboardPad.isKeyboard(event) && KeyboardPad.isPhysicalKeyboard(event.device)) {
+        keyboardUsed = event.deviceId
+        updateControllerVisibility()
+        syncGyroscope()
       }
-      if (padRouter?.onKeyboard(event) == true) return true
+      if (padRouter?.onKeyboard(event) { action, held ->
+        if (action.held) heldHotkey(action, event.deviceId, held, fromKeyboard = KeyboardPad.isKeyboard(event))
+        else runHotkey(action)
+      } == true) return true
       val selectOpensMenu = padRouter?.menuOnSelect(event) == true
       val gamepad = Controllers.isGameController(event.device) || selectOpensMenu
       val direct = experience.directShortcutKey(event, gamepad)
@@ -3126,6 +3185,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   override fun onInputDeviceAdded(deviceId: Int) = onControllersChanged()
   override fun onInputDeviceRemoved(deviceId: Int) {
+    if (keyboardUsed == deviceId) keyboardUsed = null
     gameRoomVoice?.controllerRemoved(deviceId)
     if (loupe.owner == deviceId) stopLoupe()
     if (fastForwardOwner == deviceId) stopFastForward()
@@ -3136,7 +3196,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   private fun onControllersChanged() {
     router?.reassign()
-    loupe.owner?.let { if (router?.assignment?.containsKey(it) != true) stopLoupe() }
+    loupe.owner?.let {
+      if (router?.assignment?.containsKey(it) != true && !KeyboardPad.isPhysicalKeyboard(InputDevice.getDevice(it))) stopLoupe()
+    }
     syncPads()
     updateControllerVisibility()
     syncGyroscope()
@@ -3229,6 +3291,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     internal const val EXTRA_LIBRARY_STARTED = "library_started"
     internal const val EXTRA_REWIND_SESSION = "rewind_session"
     internal const val EXTRA_SESSION_TOUCH_PROFILE = "session_touch_profile"
+    internal const val EXTRA_CONTROL_SESSION = "control_session"
+    private const val SESSION_CONTROLS_SHOWN = "controls_shown"
+    private const val SESSION_KEYBOARD_DEVICE = "keyboard_device"
     internal const val EXTRA_SESSION_RAM_REQUESTED = "session_ram_requested"
     internal const val EXTRA_SESSION_READ_TIMING = "session_read_timing"
     /** RelaunchActivity: the game started again from the start (no launch data, no savestate). */

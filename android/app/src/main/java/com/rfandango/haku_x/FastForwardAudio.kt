@@ -3,16 +3,19 @@ package com.rfandango.haku_x
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import com.rfandango.haku_x.data.BUILT_IN_VHS_TRACK
 import com.rfandango.haku_x.data.FastForwardSound
 import com.rfandango.haku_x.data.MenuAudioStore
 
 /** Mixes only emulator PCM and the selected local track. Voice has its own audio path. */
 internal class FastForwardAudio(
-  private val library: MenuAudioStore,
+  private val context: Context,
   private val setGameGain: (Float) -> Unit,
 ) {
+  private val library = MenuAudioStore(context)
   private var sound = FastForwardSound.GAME
   private var track: String? = null
   private var player: MediaPlayer? = null
@@ -21,7 +24,7 @@ internal class FastForwardAudio(
   private var fade: ValueAnimator? = null
 
   fun sync(mode: FastForwardSound, name: String?) {
-    val selected = name.takeIf { mode == FastForwardSound.MUSIC }
+    val selected = if (mode == FastForwardSound.MUSIC) name ?: BUILT_IN_VHS_TRACK else null
     if (sound == mode && track == selected) return
     sound = mode
     track = selected
@@ -37,12 +40,12 @@ internal class FastForwardAudio(
       FastForwardSound.MUSIC -> {
         releaseTrack()
         setGameGain(0f)
-        library.fileForTrack(selected)?.let { play(it.path) }
+        play(selected)
       }
     }
   }
 
-  private fun play(path: String) {
+  private fun play(selected: String?) {
     val media = MediaPlayer()
     player = media
     try {
@@ -50,7 +53,14 @@ internal class FastForwardAudio(
         .setUsage(AudioAttributes.USAGE_GAME)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         .build())
-      media.setDataSource(path)
+      val imported = if (selected == BUILT_IN_VHS_TRACK) null else library.fileForTrack(selected)
+      if (imported != null) {
+        media.setDataSource(imported.path)
+      } else {
+        context.resources.openRawResourceFd(R.raw.fast_forward_vhs).use { audio ->
+          media.setDataSource(audio.fileDescriptor, audio.startOffset, audio.length)
+        }
+      }
       media.setOnPreparedListener {
         if (player === it) {
           prepared = true

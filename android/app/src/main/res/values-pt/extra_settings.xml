@@ -9,8 +9,8 @@
   <string name="extra_profile_performance_desc">1× · FXAA desativado · Bilinear · Limite de 60 FPS</string>
   <string name="extra_profile_balanced_desc">1× · FXAA desativado · SGSR · Limite de 120 FPS</string>
   <string name="extra_profile_quality_desc">2× · FXAA ativado · SGSR · Limite de 120 FPS</string>
-  <string name="extra_hud">Aparência e sensores HUD</string>
-  <string name="extra_hud_desc">Uma linha de FPS, leituras de velocidade, tempos de quadros e temperaturas selecionadas. As alterações se aplicam quando você retornar ao jogo.</string>
+  <string name="extra_hud">Indicadores e aparência do HUD</string>
+  <string name="extra_hud_desc">Escolha os indicadores exibidos durante o jogo e a sua aparência.</string>
   <string name="extra_save_failed">Não foi possível salvar essas configurações. Verifique o armazenamento disponível.</string>
   <string name="extra_hud_appearance">Aparência</string>
   <string name="extra_hud_size">Tamanho do texto</string>

@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="keyboard_controls_title">Comando Xbox virtual</string>
+    <string name="keyboard_controls_title">Teclado e comando Xbox virtual</string>
     <string name="keyboard_controls_customize">Controlos do jogador 1 para teclados e comandos</string>
     <string name="keyboard_controls_press">Prima uma tecla ou botão, ou mova um analógico ou gatilho</string>
     <string name="keyboard_controls_pause">Menu de pausa</string>
     <string name="keyboard_controls_external">Dispositivo externo</string>
+    <string name="center_keyboard">Teclado</string>
+    <string name="keyboard_controls_inherit">O jogo usa as atribuições gerais até as alterares aqui.</string>
+    <string name="keyboard_controls_hotkeys">Atalhos do emulador</string>
+    <string name="keyboard_controls_press_key">Prime uma tecla do teclado</string>
+    <string name="keyboard_controls_reset_game">Usar atribuições gerais</string>
 </resources>

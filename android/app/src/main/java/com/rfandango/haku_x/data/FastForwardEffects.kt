@@ -8,6 +8,8 @@ internal enum class FastForwardSound(val id: String, val label: Int) {
   MUSIC("music", R.string.fast_forward_sound_music),
 }
 
+internal const val BUILT_IN_VHS_TRACK = "builtin:vhs"
+
 internal data class FastForwardEffects(
   val sound: FastForwardSound = FastForwardSound.GAME,
   val track: String? = null,

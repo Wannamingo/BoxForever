@@ -22,7 +22,7 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
   private var fastForwardEffects = FastForwardEffects()
   private var fastForwardVhs = false
   private var fastForwardGameGain = 1f
-  private val fastForwardAudio = FastForwardAudio(MenuAudioStore(activity)) { gain ->
+  private val fastForwardAudio = FastForwardAudio(activity) { gain ->
     fastForwardGameGain = gain
     applyOutputVolume()
   }

@@ -40,6 +40,6 @@ class TemperaturePolicyTest {
     assertNull(batteryOnly.gpu)
     assertFalse(batteryOnly.hudText().contains("CPU"))
     assertFalse(batteryOnly.hudText().contains("GPU"))
-    assertEquals(" | TEMP --", TemperaturePolicy.readings(emptyList(), null).hudText())
+    assertEquals("TEMP --", TemperaturePolicy.readings(emptyList(), null).hudText())
   }
 }

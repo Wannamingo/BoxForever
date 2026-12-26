@@ -53,7 +53,7 @@ internal object SettingsBackupFormat {
     "per_game_settings" -> key.length <= 4096 && key.substringBeforeLast('/', "").isNotEmpty() &&
       key.substringAfterLast('/').let { setting ->
         setting in setOf(GameOverrides.GPU_DRIVER_KEY, GameOverrides.GYROSCOPE_MODE_KEY,
-          GameOverrides.GYROSCOPE_SENSITIVITY_KEY, GameOverrides.PAD_PROFILES_KEY) ||
+          GameOverrides.GYROSCOPE_SENSITIVITY_KEY, GameOverrides.PAD_PROFILES_KEY, GameOverrides.KEYBOARD_BINDINGS_KEY) ||
           GameSetting.entries.any { it.key == setting }
       }
     else -> false
@@ -144,6 +144,7 @@ internal object SettingsBackupFormat {
         GameOverrides.GYROSCOPE_MODE_KEY -> GyroscopeMode.entries.any { it.id == value }
         GameOverrides.GYROSCOPE_SENSITIVITY_KEY -> GameOverrides.GYROSCOPE_SENSITIVITIES.any { it.toString() == value }
         GameOverrides.PAD_PROFILES_KEY -> GamePadProfiles.parse(value) != null
+        GameOverrides.KEYBOARD_BINDINGS_KEY -> KeyboardBindings.decode(value) != null
         else -> SettingsProfileStore.valid(GameSetting.entries.first { it.key == setting }, value)
       })
       return value
@@ -209,7 +210,9 @@ internal object SettingsBackupFormat {
         }
       }
       "hud-settings.json" -> {
-        for (key in setOf("enabled", "cpu", "gpu", "battery", "speed")) if (json.has(key)) require(json.get(key) is Boolean)
+        val switches = setOf("enabled", "cpu", "gpu", "battery", "speed",
+          "guest_fps", "queued_fps", "displayed_fps", "hitch_marker", "color_metrics")
+        for (key in switches) if (json.has(key)) require(json.get(key) is Boolean)
         if (json.has("size")) integer(json.get("size"), 8, 18)
         if (json.has("background")) integer(json.get("background"), 0, 100)
         if (json.has("position")) require(HudPosition.entries.any { it.name == json.getString("position") })

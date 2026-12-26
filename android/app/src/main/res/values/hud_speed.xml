@@ -1,11 +1,18 @@
 <resources>
   <string name="hud_speed_title">Emulation speed</string>
   <string name="hud_speed_desc" formatted="false">Shows Xbox virtual-clock progress: 100% means its clock keeps pace with real time. Frame rate is measured separately. Available after one second of running.</string>
-  <string name="hud_reference_title">Game FPS reference for speed estimate</string>
-  <string name="hud_reference_desc">Choose the game’s normal frame rate for an additional approximate pace percentage. The choice applies to this game when set in game settings. Menu and video frame rates can differ.</string>
+  <string name="hud_reference_title">Game FPS reference</string>
+  <string name="hud_reference_desc">Choose the game’s normal frame rate for FPS colors and an approximate pace percentage. A game setting overrides the global reference. Menu and video frame rates can differ.</string>
   <string name="hud_reference_none">Not set</string>
   <string name="hud_clock_value">SPEED %1$s</string>
   <string name="hud_frame_speed_value">PACE ≈%1$s (%2$d FPS)</string>
   <string name="hud_speed_paused">PAUSED</string>
   <string name="ui_hud_speed_format">FPS: %1$.0f | %4$s | %2$.1fms avg / %3$.1fms last</string>
+  <string name="hud_metrics_title">Displayed metrics</string>
+  <string name="hud_metric_guest_fps">Game FPS</string>
+  <string name="hud_metric_queued_fps">Queued FPS</string>
+  <string name="hud_metric_displayed_fps">Displayed FPS</string>
+  <string name="hud_metric_hitch_marker">Frame hitch marker</string>
+  <string name="hud_color_title">Color FPS and speed</string>
+  <string name="hud_color_desc">Speed is compared with 100%. FPS colors use the game\'s FPS reference when set.</string>
 </resources>

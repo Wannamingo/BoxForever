@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="keyboard_controls_title">Виртуальный геймпад Xbox</string>
+    <string name="keyboard_controls_title">Клавиатура и виртуальный геймпад Xbox</string>
     <string name="keyboard_controls_customize">Назначения первого игрока для клавиатур и геймпадов</string>
     <string name="keyboard_controls_press">Нажмите клавишу или кнопку, отклоните стик или нажмите курок</string>
     <string name="keyboard_controls_pause">Меню паузы</string>
     <string name="keyboard_controls_external">Внешнее устройство</string>
+    <string name="center_keyboard">Клавиатура</string>
+    <string name="keyboard_controls_inherit">Игра использует общие назначения, пока вы не измените их здесь.</string>
+    <string name="keyboard_controls_hotkeys">Команды эмулятора</string>
+    <string name="keyboard_controls_press_key">Нажмите клавишу на клавиатуре</string>
+    <string name="keyboard_controls_reset_game">Вернуть общие назначения</string>
 </resources>

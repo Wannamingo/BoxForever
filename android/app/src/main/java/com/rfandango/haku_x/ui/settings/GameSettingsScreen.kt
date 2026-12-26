@@ -165,6 +165,7 @@ fun GameSettingsScreen(
   val prefs = remember { AppPrefs(context) }
   val overrides = remember(gameKey) { GameOverrides(context, gameKey) }
   val sections = remember(gameKey) { gameSettingsSections(gameKey) }
+  var keyboardChanged by remember(overrides) { mutableStateOf(overrides.keyboardBindings.isNotEmpty()) }
   val values = remember(gameKey) {
     mutableStateMapOf<GameSetting, String?>().apply { GameSetting.entries.forEach { put(it, overrides[it]) } }
   }
@@ -211,6 +212,7 @@ fun GameSettingsScreen(
       SettingsEntry(R.string.game_light_gun, SettingsCategory.CONTROLS,
         "light gun touchscreen aim reticle прицел оружие световой пистолет", R.string.ux_gun_search_path),
       replayCommandEntry,
+      keyboardSettingsEntry,
       SettingsEntry(R.string.game_gyro_mode, SettingsCategory.CONTROLS, "gyro motion tilt steering aiming"),
       SettingsEntry(R.string.game_gyro_sensitivity, SettingsCategory.CONTROLS),
       SettingsEntry(R.string.game_settings_edit_layout, SettingsCategory.CONTROLS, "on-screen controls layout edit overlay"),
@@ -234,6 +236,7 @@ fun GameSettingsScreen(
       for (control in PictureControl.entries) if (values[control.setting] != null) add(pictureLabel(control))
       if (driverChoice != null) add(R.string.settings_gpu_driver_title)
       if (values[GameSetting.TOUCH_PROFILE] != null) add(R.string.game_touch_profile)
+      if (keyboardChanged) add(R.string.keyboard_controls_title)
     },
     searchValue = { id ->
       val item = sections.asSequence().flatMap { it.second.asSequence() }.firstOrNull { it.title == id }
@@ -344,6 +347,9 @@ fun GameSettingsScreen(
       ExperienceSettingsSection(selected, gameKey, panel, autoOnly = true)
     }
     if (panel == Panel.FPS) Hint(stringResource(R.string.game_restart_fps_hint))
+    if (panel == Panel.KEYBOARD) androidx.compose.runtime.key(experienceRevision) {
+      KeyboardSettings(overrides) { keyboardChanged = it }
+    }
     SettingsGroup(panel == Panel.PAD) {
       if (onMapGamePad != null) androidx.compose.runtime.key(experienceRevision) {
         GamePadProfileSection(overrides, onMapGamePad)
@@ -526,7 +532,10 @@ fun GameSettingsScreen(
           else -> emptyList()
         }
         overrides.clearSection(keys, driver = section == SettingsCategory.GRAPHICS, controls = section == SettingsCategory.CONTROLS)
-        if (section == SettingsCategory.CONTROLS) overrides.padProfiles = com.rfandango.haku_x.data.GamePadProfiles()
+        if (section == SettingsCategory.CONTROLS) {
+          overrides.padProfiles = com.rfandango.haku_x.data.GamePadProfiles()
+          keyboardChanged = overrides.keyboardBindings.isNotEmpty()
+        }
         keys.forEach { values[it] = overrides[it] }
         if (section == SettingsCategory.GRAPHICS) driverChoice = overrides.gpuDriver
         val experience = com.rfandango.haku_x.data.ExperienceStore(context)
@@ -540,6 +549,7 @@ fun GameSettingsScreen(
     title = stringResource(R.string.ui_reset_game_title), text = stringResource(R.string.ui_reset_game_desc),
     confirm = stringResource(R.string.game_settings_reset),
     onConfirm = { overrides.clear(); com.rfandango.haku_x.data.ExperienceStore(context).clear(gameKey)
+      keyboardChanged = overrides.keyboardBindings.isNotEmpty()
       experienceRevision++; GameSetting.entries.forEach { values[it] = null }; driverChoice = null; resetting = false },
     onDismiss = { resetting = false },
   )

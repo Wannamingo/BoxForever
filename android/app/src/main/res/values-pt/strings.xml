@@ -115,8 +115,8 @@
   <string name="native_boot_failed">%1$s\n\nSalve um registro para relatar o problema em Configurações → Exportar registros.</string>
   <string name="native_incompatible_title">Este jogo ainda não é compatível.</string>
   <string name="native_incompatible">BoxForever ainda não suporta este jogo, então não pode funcionar.</string>
-  <string name="settings_show_fps">Mostrar FPS e temperaturas</string>
-  <string name="settings_show_fps_desc">HUD de linha única: taxa de quadros, tempo de quadros e temperaturas de CPU/GPU/bateria disponíveis.</string>
+  <string name="settings_show_fps">Mostrar HUD no jogo</string>
+  <string name="settings_show_fps_desc">Exibe os indicadores selecionados durante o jogo.</string>
   <string name="settings_show_hitches">Mostrar monitor de engasgos</string>
   <string name="settings_show_hitches_desc">Em versões de depuração, mostra engasgos, travamentos e quadros perdidos abaixo do contador de FPS, com suas causas.</string>
   <string name="settings_games_folder_title">Pasta de jogos</string>

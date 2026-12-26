@@ -22,6 +22,9 @@ class GameSettingsProvider : ContentProvider() {
     val overrides = GameOverrides(app, arg)
     return when (method) {
       GET_PAD_PROFILES -> Bundle().apply { putString(GET_PAD_PROFILES, overrides.padProfiles.encode()) }
+      GET_KEYBOARD_BINDINGS -> Bundle().apply {
+        putString(GET_KEYBOARD_BINDINGS, KeyboardBindings.encode(overrides.keyboardBindings))
+      }
       GET_TOUCH_PROFILE -> Bundle().apply {
         putString(PROFILE, overrides[GameSetting.TOUCH_PROFILE])
         putBoolean(RACING_GYRO, overrides.racingGyro)
@@ -66,6 +69,7 @@ class GameSettingsProvider : ContentProvider() {
 
   companion object {
     private const val GET_PAD_PROFILES = "getPadProfiles"
+    private const val GET_KEYBOARD_BINDINGS = "getKeyboardBindings"
     private const val SET_PICTURE = "setPicture"
     private const val GET_TOUCH_PROFILE = "getTouchProfile"
     private const val SET_TOUCH_PROFILE = "setTouchProfile"
@@ -89,6 +93,16 @@ class GameSettingsProvider : ContentProvider() {
       GamePadProfiles.parse(context.contentResolver.call(endpoint, GET_PAD_PROFILES, game, null)
         ?.getString(GET_PAD_PROFILES))
     }.onFailure { Log.w("hakuX-settings", "Could not read the game's controller mappings", it) }.getOrNull()
+
+    internal fun keyboardBindings(context: Context, game: String): Map<Int, VirtualPadButton> {
+      if (game.isBlank()) return emptyMap()
+      return runCatching {
+        val endpoint = Uri.parse("content://${context.packageName}.game-settings")
+        KeyboardBindings.decode(context.contentResolver.call(endpoint, GET_KEYBOARD_BINDINGS, game, null)
+          ?.getString(GET_KEYBOARD_BINDINGS))
+      }.onFailure { Log.w("hakuX-settings", "Could not read the game's keyboard bindings", it) }
+        .getOrNull().orEmpty()
+    }
 
     internal fun replayDuration(context: Context): Int {
       val endpoint = Uri.parse("content://${context.packageName}.game-settings")

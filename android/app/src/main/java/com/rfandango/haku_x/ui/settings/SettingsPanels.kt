@@ -20,6 +20,7 @@ internal enum class Panel(val label: Int, val artwork: Mark) {
   HUD(R.string.center_hud, Mark.GAUGE),
   POST(R.string.shader_title, Mark.LAYERS),
   PAD(R.string.center_pad, Mark.PAD),
+  KEYBOARD(R.string.center_keyboard, Mark.KEYS),
   TOUCH(R.string.center_touch, Mark.GRID),
   GYRO(R.string.center_gyro, Mark.GAUGE),
   KEYS(R.string.center_hot, Mark.KEYS),
@@ -72,6 +73,7 @@ internal fun panelFor(category: SettingsCategory, title: Int): Panel = when (cat
   }
   SettingsCategory.CONTROLS -> when (title) {
     R.string.controllers_title, R.string.game_pad_profiles -> Panel.PAD
+    R.string.keyboard_controls_title -> Panel.KEYBOARD
     R.string.settings_overlay, R.string.game_touch_profile, R.string.game_light_gun -> Panel.TOUCH
     R.string.game_gyro_mode, R.string.game_gyro_sensitivity -> Panel.GYRO
     R.string.fast_forward_speed, R.string.fast_forward_sound, R.string.fast_forward_vhs -> Panel.SPEED

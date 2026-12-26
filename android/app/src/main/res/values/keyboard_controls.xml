@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="keyboard_controls_title">Virtual Xbox controller</string>
+    <string name="keyboard_controls_title">Keyboard and virtual Xbox controller</string>
     <string name="keyboard_controls_customize">Player 1 bindings for keyboards and controllers</string>
     <string name="keyboard_controls_press">Press a key or button, or move a stick or trigger</string>
     <string name="keyboard_controls_pause">Pause menu</string>
     <string name="keyboard_controls_external">External device</string>
+    <string name="center_keyboard">Keyboard</string>
+    <string name="keyboard_controls_inherit">This game uses the global bindings until you change them here.</string>
+    <string name="keyboard_controls_hotkeys">Emulator shortcuts</string>
+    <string name="keyboard_controls_press_key">Press a keyboard key</string>
+    <string name="keyboard_controls_reset_game">Use global bindings</string>
 </resources>

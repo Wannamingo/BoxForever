@@ -42,6 +42,8 @@ class SettingsPanelsTest {
   @Test fun shortcutsAndTransfersStayInTheirRespectiveScopes() {
     val index = GlobalSettingsIndex.associate { it.title to it.panel() }
     assertEquals(Panel.KEYS, index[R.string.replay_save])
+    assertEquals(Panel.KEYBOARD, index[R.string.keyboard_controls_title])
+    assertEquals(Panel.KEYBOARD, keyboardSettingsEntry.panel())
     assertEquals(Panel.MEDIA, index[R.string.replay_duration])
     assertEquals(Panel.FOLDERS, index[R.string.library_cover_export])
     assertEquals(Panel.BACKUP, index[R.string.settings_backup_title])

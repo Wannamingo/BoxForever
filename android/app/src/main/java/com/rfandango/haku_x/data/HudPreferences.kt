@@ -18,6 +18,11 @@ class HudPreferences(context: Context) {
       background = json.optInt("background", 40),
       cpu = json.optBoolean("cpu", true), gpu = json.optBoolean("gpu", true), battery = json.optBoolean("battery", true),
       speed = json.optBoolean("speed", true),
+      guestFps = json.optBoolean("guest_fps", true),
+      queuedFps = json.optBoolean("queued_fps", true),
+      displayedFps = json.optBoolean("displayed_fps", true),
+      hitchMarker = json.optBoolean("hitch_marker", true),
+      colorMetrics = json.optBoolean("color_metrics", true),
     ).sanitized()
   }.getOrDefault(HudOptions(enabled = defaultVisible))
 
@@ -27,6 +32,8 @@ class HudPreferences(context: Context) {
       .put("position", options.position.name).put("background", options.background)
       .put("cpu", options.cpu).put("gpu", options.gpu).put("battery", options.battery)
       .put("speed", options.speed)
+      .put("guest_fps", options.guestFps).put("queued_fps", options.queuedFps).put("displayed_fps", options.displayedFps)
+      .put("hitch_marker", options.hitchMarker).put("color_metrics", options.colorMetrics)
     val output = file.startWrite()
     try { output.write(json.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(output) }
     catch (e: Exception) { file.failWrite(output); throw e }

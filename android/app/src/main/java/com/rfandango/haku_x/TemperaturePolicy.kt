@@ -14,8 +14,8 @@ object TemperaturePolicy {
         if (showGpu) gpu?.let { "GPU" to it } else null,
         if (showBattery) battery?.let { "BAT" to it } else null,
       )
-      return if (values.isEmpty()) " | TEMP --" else
-        " | " + values.joinToString("  ") { (label, c) -> String.format(Locale.ROOT, "%s %.0f°C", label, c) }
+      return if (values.isEmpty()) "TEMP --" else
+        values.joinToString("  ") { (label, c) -> String.format(Locale.ROOT, "%s %.0f°C", label, c) }
     }
   }
 

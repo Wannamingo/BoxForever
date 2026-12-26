@@ -149,6 +149,17 @@ class GameOverrides(context: Context, val game: String) {
   private val gyroModeKey get() = "$game/$GYROSCOPE_MODE_KEY"
   private val gyroSensitivityKey get() = "$game/$GYROSCOPE_SENSITIVITY_KEY"
   private val padProfilesKey get() = "$game/$PAD_PROFILES_KEY"
+  private val keyboardBindingsKey get() = "$game/$KEYBOARD_BINDINGS_KEY"
+
+  internal val keyboardBindings: Map<Int, VirtualPadButton>
+    get() = KeyboardBindings.decode(sp.getString(keyboardBindingsKey, null)).orEmpty()
+
+  internal fun saveKeyboardBindings(bindings: Map<Int, VirtualPadButton>): Boolean {
+    val edit = sp.edit()
+    if (bindings.isEmpty()) edit.remove(keyboardBindingsKey)
+    else edit.putString(keyboardBindingsKey, KeyboardBindings.encode(bindings))
+    return edit.commit()
+  }
 
   internal var padProfiles: GamePadProfiles
     get() = GamePadProfiles.fromStored(sp.getString(padProfilesKey, null))
@@ -176,6 +187,7 @@ class GameOverrides(context: Context, val game: String) {
       remove(gyroModeKey)
       remove(gyroSensitivityKey)
       remove(padProfilesKey)
+      remove(keyboardBindingsKey)
     }
   }
 
@@ -186,6 +198,7 @@ class GameOverrides(context: Context, val game: String) {
     if (controls) {
       edit.remove(gyroModeKey)
       edit.remove(gyroSensitivityKey)
+      edit.remove(keyboardBindingsKey)
     }
     return edit.commit()
   }
@@ -213,7 +226,8 @@ class GameOverrides(context: Context, val game: String) {
   }
 
   val isEmpty: Boolean get() = !sp.contains(driverKey) && !sp.contains(gyroModeKey) &&
-    !sp.contains(gyroSensitivityKey) && !padProfiles.enabled && GameSetting.entries.none { sp.contains(key(it)) }
+    !sp.contains(gyroSensitivityKey) && !padProfiles.enabled && keyboardBindings.isEmpty() &&
+      GameSetting.entries.none { sp.contains(key(it)) }
 
   private fun key(setting: GameSetting) = "$game/${setting.key}"
 
@@ -223,6 +237,7 @@ class GameOverrides(context: Context, val game: String) {
     const val GYROSCOPE_MODE_KEY = "gyroscope_mode"
     const val GYROSCOPE_SENSITIVITY_KEY = "gyroscope_sensitivity"
     const val PAD_PROFILES_KEY = "pad_profiles"
+    internal const val KEYBOARD_BINDINGS_KEY = "keyboard_bindings"
     val GYROSCOPE_SENSITIVITIES = listOf(50, 75, 100, 125, 150, 200)
     private const val PATH = "path:"
 

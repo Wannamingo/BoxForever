@@ -115,8 +115,8 @@
   <string name="native_boot_failed">%1$s\n\nСохраните подробности через «Настройки → Экспорт журналов» и приложите их к сообщению об ошибке.</string>
   <string name="native_incompatible_title">Игра пока несовместима</string>
   <string name="native_incompatible">BoxForever пока не поддерживает запуск этой игры.</string>
-  <string name="settings_show_fps">Показывать FPS и температуры</string>
-  <string name="settings_show_fps_desc">Однострочный HUD: частота и время кадра, доступные температуры CPU, GPU и батареи.</string>
+  <string name="settings_show_fps">Показывать мониторинг в игре</string>
+  <string name="settings_show_fps_desc">Выводить выбранные показатели во время игры.</string>
   <string name="settings_show_hitches">Монитор задержек</string>
   <string name="settings_show_hitches_desc">В отладочной сборке: причины рывков, зависаний и пропусков кадров под счётчиком FPS.</string>
   <string name="settings_games_folder_title">Папка с играми</string>

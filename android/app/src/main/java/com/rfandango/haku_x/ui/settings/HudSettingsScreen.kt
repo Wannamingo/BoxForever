@@ -37,10 +37,34 @@ fun HudSettingsScreen(onBack: () -> Unit) {
       verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Hint(stringResource(R.string.extra_hud_desc))
       SettingsGroup(true) {
-        Section(stringResource(R.string.extra_hud_appearance))
+        Section(stringResource(R.string.hud_metrics_title))
+        SwitchItem(stringResource(R.string.hud_metric_guest_fps), null, options.guestFps) {
+          update(options.copy(guestFps = it))
+        }
+        SwitchItem(stringResource(R.string.hud_metric_queued_fps), null, options.queuedFps) {
+          update(options.copy(queuedFps = it))
+        }
+        SwitchItem(stringResource(R.string.hud_metric_displayed_fps), null, options.displayedFps) {
+          update(options.copy(displayedFps = it))
+        }
         SwitchItem(stringResource(R.string.hud_speed_title), stringResource(R.string.hud_speed_desc), options.speed) {
           update(options.copy(speed = it))
         }
+        SwitchItem(stringResource(R.string.hud_metric_hitch_marker), null, options.hitchMarker) {
+          update(options.copy(hitchMarker = it))
+        }
+        SwitchItem(stringResource(R.string.hud_color_title), stringResource(R.string.hud_color_desc), options.colorMetrics) {
+          update(options.copy(colorMetrics = it))
+        }
+      }
+      SettingsGroup(true) {
+        Section(stringResource(R.string.extra_hud_temperatures))
+        SwitchItem(stringResource(R.string.extra_hud_cpu), null, options.cpu) { update(options.copy(cpu = it)) }
+        SwitchItem(stringResource(R.string.extra_hud_gpu), null, options.gpu) { update(options.copy(gpu = it)) }
+        SwitchItem(stringResource(R.string.extra_hud_battery), null, options.battery) { update(options.copy(battery = it)) }
+      }
+      SettingsGroup(true) {
+        Section(stringResource(R.string.extra_hud_appearance))
         IntSettingSlider(stringResource(R.string.extra_hud_size), options.textSize, 8..18,
           label = { it.toString() }, onChange = { update(options.copy(textSize = it)) })
         ListItem(headlineContent = { Text(stringResource(R.string.extra_hud_position)) },
@@ -49,12 +73,6 @@ fun HudSettingsScreen(onBack: () -> Unit) {
         IntSettingSlider(stringResource(R.string.extra_hud_background), options.background, 0..100,
           label = { context.getString(R.string.extra_percent, it) }, step = 5,
           onChange = { update(options.copy(background = it)) })
-      }
-      SettingsGroup(true) {
-        Section(stringResource(R.string.extra_hud_temperatures))
-        SwitchItem(stringResource(R.string.extra_hud_cpu), null, options.cpu) { update(options.copy(cpu = it)) }
-        SwitchItem(stringResource(R.string.extra_hud_gpu), null, options.gpu) { update(options.copy(gpu = it)) }
-        SwitchItem(stringResource(R.string.extra_hud_battery), null, options.battery) { update(options.copy(battery = it)) }
       }
     }
   }

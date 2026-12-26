@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import com.rfandango.haku_x.data.Binding
 import com.rfandango.haku_x.data.Controllers
 import com.rfandango.haku_x.data.GameSettingsProvider
+import com.rfandango.haku_x.data.HotkeyAction
 import com.rfandango.haku_x.data.PadOut
 import com.rfandango.haku_x.data.PadProfile
 import com.rfandango.haku_x.data.PadState
@@ -48,8 +49,15 @@ class PadRouter(
   private val physicalFirst = PadOut()
   private val combinedFirst = PadOut()
   private val loupeStick = LoupeStickCapture()
+  private var keyboardLoupeDevice: Int? = null
 
-  fun captureLoupe(deviceId: Int): Boolean {
+  internal fun captureLoupe(deviceId: Int, fromKeyboard: Boolean = false): Boolean {
+    if (fromKeyboard) {
+      if (!loupeStick.capture(deviceId)) return false
+      keyboardLoupeDevice = deviceId
+      publishKeyboard()
+      return true
+    }
     val player = assignment[deviceId] ?: return false
     val device = InputDevice.getDevice(deviceId) ?: return false
     if (!loupeStick.capture(deviceId)) return false
@@ -79,24 +87,32 @@ class PadRouter(
     physicalFirst.ly = output.ly
     physicalFirst.rx = output.rx
     physicalFirst.ry = output.ry
-    send(0, keyboard.merge(physicalFirst, combinedFirst))
+    publishKeyboard()
   }
 
-  fun onKeyboard(event: KeyEvent): Boolean {
-    if (!keyboard.onKey(event)) return false
-    send(0, keyboard.merge(physicalFirst, combinedFirst))
+  private fun publishKeyboard() {
+    val captured = keyboardLoupeDevice
+    val suppress = if (captured != null) {
+      val (x, y) = keyboard.leftStick(captured)
+      if (loupeStick.owns(captured)) onLoupeStick(x, y)
+      loupeStick.blocks(captured, x, y).also { if (!it) keyboardLoupeDevice = null }
+    } else false
+    send(0, keyboard.merge(physicalFirst, combinedFirst, suppressLeftStick = suppress))
+  }
+
+  internal fun onKeyboard(event: KeyEvent, onShortcut: (HotkeyAction, Boolean) -> Unit): Boolean {
+    if (!keyboard.onKey(event, onShortcut)) return false
+    publishKeyboard()
     return true
   }
 
-  fun opensKeyboardMenu(event: KeyEvent): Boolean = keyboard.opensMenu(event)
-
   fun reloadKeyboard() {
     releaseKeyboard()
-    keyboard.reload(keyboardBindings.load())
+    keyboard.reload(keyboardBindings.load(), GameSettingsProvider.keyboardBindings(context, gameKey))
   }
 
   fun releaseKeyboard() {
-    if (keyboard.clear()) send(0, physicalFirst)
+    if (keyboard.clear()) publishKeyboard()
   }
 
   /** The configuration again (the settings or the menu changed it). */
@@ -124,7 +140,9 @@ class PadRouter(
     motors.clear()
     val ids = devices.map { it.id }.toSet()
     states.keys.retainAll(ids)
-    loupeStick.retain(assignment.keys)
+    val keyboardDevice = keyboardLoupeDevice?.takeIf { InputDevice.getDevice(it) != null }
+    loupeStick.retain(assignment.keys + listOfNotNull(keyboardDevice))
+    keyboardLoupeDevice = keyboardDevice
     for (p in 0 until Controllers.PLAYERS) {
       if (p !in assignment.values) publishOutput(p, PadOut())
     }
@@ -185,7 +203,7 @@ class PadRouter(
     if (e.actionMasked != MotionEvent.ACTION_MOVE) return false
     var openMenu = false
     val changed = if (onVirtualMenu != null) keyboard.onMotion(e) { openMenu = true } else false
-    if (changed) send(0, keyboard.merge(physicalFirst, combinedFirst))
+    if (changed) publishKeyboard()
     if (openMenu) onVirtualMenu?.invoke()
     if (!Controllers.isGameController(d)) return changed
     val st = states.getOrPut(d.id) { PadState() }

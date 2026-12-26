@@ -78,6 +78,9 @@ class RelaunchActivity : Activity() {
         if (intent.hasExtra(NativeCoreActivity.EXTRA_BOOT_RAM)) {
           putExtra(NativeCoreActivity.EXTRA_BOOT_RAM, intent.getIntExtra(NativeCoreActivity.EXTRA_BOOT_RAM, 64))
         }
+        intent.getBundleExtra(NativeCoreActivity.EXTRA_CONTROL_SESSION)?.let {
+          putExtra(NativeCoreActivity.EXTRA_CONTROL_SESSION, it)
+        }
         val touchProfile = intent.getStringExtra(NativeCoreActivity.EXTRA_SESSION_TOUCH_PROFILE)
         if (touchProfile != null) putExtra(NativeCoreActivity.EXTRA_SESSION_TOUCH_PROFILE, touchProfile)
         for (extra in listOf(NativeCoreActivity.EXTRA_SESSION_RAM_REQUESTED, NativeCoreActivity.EXTRA_SESSION_READ_TIMING)) {

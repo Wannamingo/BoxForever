@@ -184,9 +184,9 @@
   <string name="native_incompatible_title">This game isn\'t compatible yet</string>
   <string name="native_incompatible">BoxForever doesn\'t support this game yet, so it can\'t run.</string>
 
-  <string name="settings_show_fps">Show FPS and temperatures</string>
+  <string name="settings_show_fps">Show in-game HUD</string>
 
-  <string name="settings_show_fps_desc">Single-line HUD: frame rate, frame time and available CPU/GPU/battery temperatures.</string>
+  <string name="settings_show_fps_desc">Show the selected metrics while playing.</string>
   <string name="settings_show_hitches">Show stutter monitor</string>
   <string name="settings_show_hitches_desc">Debug builds: stutters, hangs and dropped frames with their causes, under the FPS counter.</string>
 

@@ -2,11 +2,18 @@
 <resources>
   <string name="hud_speed_title">Velocidad de emulación</string>
   <string name="hud_speed_desc" formatted="false">Muestra el progreso del reloj virtual Xbox: 100% significa que su reloj mantiene el ritmo con el tiempo real. La velocidad del marco se mide por separado. Disponible después de un segundo de ejecución.</string>
-  <string name="hud_reference_title">Referencia FPS del juego para la estimación de velocidad</string>
-  <string name="hud_reference_desc">Elija la tasa de fotogramas normal del juego para un porcentaje de ritmo aproximado adicional. La elección se aplica a este juego cuando se establece en la configuración del juego.</string>
+  <string name="hud_reference_title">Referencia de FPS del juego</string>
+  <string name="hud_reference_desc">Elige la frecuencia habitual del juego para el color de los FPS y el cálculo aproximado del ritmo. El ajuste del juego prevalece sobre el global. La frecuencia puede variar en menús y vídeos.</string>
   <string name="hud_reference_none">Sin configurar</string>
   <string name="hud_clock_value">Velocidad %1$s</string>
   <string name="hud_frame_speed_value">RITMO ≈%1$s (%2$d FPS)</string>
   <string name="hud_speed_paused">PAUSADO</string>
   <string name="ui_hud_speed_format">FPS: %1$.0f  |  %4$s  |  %2$.1f ms media  /  %3$.1f ms último</string>
+  <string name="hud_metrics_title">Indicadores visibles</string>
+  <string name="hud_metric_guest_fps">FPS del juego</string>
+  <string name="hud_metric_queued_fps">FPS en cola</string>
+  <string name="hud_metric_displayed_fps">FPS en pantalla</string>
+  <string name="hud_metric_hitch_marker">Marca de tirones</string>
+  <string name="hud_color_title">Color de los FPS y la velocidad</string>
+  <string name="hud_color_desc">La velocidad se compara con el 100%. El color de los FPS usa la referencia del juego si está configurada.</string>
 </resources>
