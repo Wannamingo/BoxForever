@@ -1,5 +1,11 @@
 # Changelog
 
+## BoxForever 3.2.6
+
+Adds a unified multiplayer hub, friends and profile recovery, per-game keyboard and touch controls, regional mods and XBE patch imports, a 45 FPS cap, a configurable HUD and built-in VHS audio for fast-forward.
+
+[Release notes in Russian and English](releases/3.2.6.md)
+
 ## BoxForever 3.2.4
 
 Adds an adaptive settings center and a shortcut for Xbox widescreen. Improves library focus, automatic System Link discovery on LAN, and FEX guest memory and timer handling.
