@@ -7,6 +7,8 @@ class GraphicsProfileTest {
   @Test fun fpsOverrideInheritsAndInvalidValuesFallBackToGlobal() {
     assertEquals(120, effectiveFpsLimit(null, 120))
     assertEquals(60, effectiveFpsLimit("60", 120))
+    assertEquals(45, effectiveFpsLimit(null, 45))
+    assertEquals(45, effectiveFpsLimit("45", 120))
     assertEquals(0, effectiveFpsLimit("0", 120))
     for (invalid in listOf("-1", "999", "no", "99999999999"))
       assertEquals(90, effectiveFpsLimit(invalid, 90))

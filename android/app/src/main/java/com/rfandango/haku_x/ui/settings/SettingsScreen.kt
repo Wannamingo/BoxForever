@@ -717,10 +717,7 @@ fun SettingsScreen(
   if (frameRateDialog) {
     ChoiceDialog(
       title = stringResource(R.string.settings_fps_limit),
-      options = listOf(0, 30, 60, 90, 120).map {
-        it to if (it == 0) stringResource(R.string.settings_fps_no_limit)
-              else stringResource(R.string.settings_fps_value, it)
-      },
+      options = FRAME_LIMITS.map { it to fpsLimitLabel(it) },
       current = frameRateLimit,
       onPick = { frameRateLimit = it; prefs.frameRateLimit = it; frameRateDialog = false },
       onDismiss = { frameRateDialog = false },
@@ -855,7 +852,7 @@ private fun themeLabel(value: String) = AppTheme.choices[value] ?: R.string.sett
 
 /** The render scales: native, then 2x to 4x. */
 
-internal val FRAME_LIMITS = listOf(0, 30, 60, 90, 120)
+internal val FRAME_LIMITS = listOf(0, 30, 45, 60, 90, 120)
 
 @Composable
 internal fun fpsLimitLabel(value: Int) = if (value == 0) stringResource(R.string.settings_fps_no_limit)
