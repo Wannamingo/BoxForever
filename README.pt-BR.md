@@ -2,16 +2,11 @@
 
 [Русский](README.md) | [English](README.en.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md)
 
-> [!IMPORTANT]
-> O desenvolvimento do BoxForever está temporariamente pausado enquanto reformulamos o núcleo do emulador. O desenvolvimento será retomado em janeiro de 2027. Agradecemos a compreensão.
->
-> **O BoxForever ficará ainda melhor e mais fácil de usar!**
-
 ![BoxForever, emulador do Xbox original para Android](assets/branding/BoxForever-README-EN.png)
 
 O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo ARM64 com Android 9 ou posterior.
 
-**[Baixar APK 3.2.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-3.2.4-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
+**[Baixar APK 4.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v4.0.0/BoxForever-4.0.0-release.apk)** · [Versão, código-fonte e SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0) · [Histórico de versões](https://github.com/Wannamingo/BoxForever/releases)
 
 [Site oficial do BoxForever](https://boxforever.net/pt-br/) · [Jogar pela internet](https://boxforever.net/pt-br/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-Host-Windows.exe)
 
@@ -19,15 +14,16 @@ O BoxForever é um emulador do Xbox original para Android. Requer um dispositivo
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribuir em rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novidades do BoxForever 3.2.4
+## Novidades do BoxForever 4.0.0
 
-- **Central de configurações.** As configurações gerais e por jogo têm um layout adaptável. A busca abre a seção correspondente e cada jogo mostra seus ajustes personalizados.
-- **Rede local.** Nos dispositivos testados, as partidas System Link na mesma rede são encontradas automaticamente.
-- **Tela ampla do Xbox.** O novo atalho ativa a tela ampla do Xbox e define a proporção de saída como Automática. [#91](https://github.com/Wannamingo/BoxForever/issues/91)
-- **Biblioteca.** O contorno de foco permanece dentro da grade e a seleção acompanha o jogo ao navegar e voltar. [#84](https://github.com/Wannamingo/BoxForever/issues/84)
-- **Núcleo FEX.** Melhorias na memória do sistema emulado, no carregamento de seções XBE, nos temporizadores e na restauração de estados.
+- **Tradução de jogos.** Escolha o idioma, baixe um modelo e ative a tradução de legendas ou o reconhecimento de fala em inglês para cada jogo.
+- **Vídeos.** O BoxForever ajusta a taxa de atualização da tela para vídeos Bink reconhecidos e restaura o modo anterior no fim. O monitor mostra os FPS do vídeo. Mantenha a taxa de atualização padrão do sistema para permitir a troca automática.
+- **Patches JMP.** Encontre e baixe patches compatíveis na seção de mods do jogo. A imagem original do disco permanece intacta.
+- **Controles.** O botão do menu se adapta ao dispositivo de entrada. Configure atalhos com dois ou três botões. Com o perfil opcional, segure LB + RB por três segundos para sair.
+- **Vídeo e áudio.** Limite a taxa de 30 a 120 FPS em passos de cinco, ajuste a resolução dinâmica, acompanhe o tempo de cada quadro e amplifique o áudio do jogo em até 12 dB.
+- **Partidas.** Acesse o histórico de salvamentos rápidos e desfaça um carregamento rápido. Faça uma cópia dos dados do Xbox e das partidas antes de atualizar.
 
-[Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4)
+[Notas completas da versão](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0)
 
 ## Modos da biblioteca
 
@@ -161,7 +157,7 @@ O BoxForever é compatível com ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), 
 
 ## Compilação e código-fonte
 
-O código da versão 3.2.4 está disponível na tag `boxforever-v3.2.4` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.4/android/README.md)
+O código da versão 4.0.0 está disponível na tag `boxforever-v4.0.0` e em um ZIP na página da versão. Para compilar, baixe o repositório com o submódulo FEX e instale as dependências nativas indicadas no guia. [Guia de compilação para Android (inglês)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v4.0.0/android/README.md)
 
 ## Licença e créditos
 

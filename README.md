@@ -6,7 +6,7 @@
 
 BoxForever — эмулятор первой Xbox для Android. Для установки требуется устройство ARM64 с Android 9 или новее.
 
-**[Скачать APK 3.2.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-3.2.4-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
+**[Скачать APK 4.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v4.0.0/BoxForever-4.0.0-release.apk)** · [Релиз, исходники и SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0) · [История выпусков](https://github.com/Wannamingo/BoxForever/releases)
 
 [Официальный сайт BoxForever](https://boxforever.net/) · [Игра через интернет](https://boxforever.net/#play-over-internet) · [Host для Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-Host-Windows.exe)
 
@@ -14,15 +14,16 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — поддержать в рублях](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Новое в BoxForever 3.2.4
+## Новое в BoxForever 4.0.0
 
-- **Оформление настроек.** Общие и игровые параметры собраны в новый центр. Поиск открывает нужный раздел, а изменённые параметры игры видны в списке.
-- **Локальная сеть.** Игры System Link обнаруживаются без ручного ввода IP-адресов на проверенных устройствах в одной сети.
-- **Широкий экран Xbox.** Новый пункт включает Widescreen Xbox и переводит пропорции вывода на «Авто». [#91](https://github.com/Wannamingo/BoxForever/issues/91)
-- **Библиотека.** Рамка выделения обрезается по границам сетки, выбор игры привязан к её записи при прокрутке и возврате. [#84](https://github.com/Wannamingo/BoxForever/issues/84)
-- **Ядро FEX.** Уточнена обработка гостевой памяти, загрузки секций XBE, таймеров и восстановления состояния.
+- **Перевод игр.** В отдельном разделе можно выбрать язык, загрузить модель и включить перевод субтитров или распознавание английской речи для конкретной игры.
+- **Видеоролики.** Для распознанных заставок Bink эмулятор подбирает частоту экрана и возвращает прежний режим после видео. В мониторинге видна исходная частота ролика. Для автоматического переключения оставьте системную частоту экрана.
+- **JMP-патчи.** Откройте моды в карточке игры, выберите совместимый патч и скачайте его прямо в приложении. Исходный образ диска останется без изменений.
+- **Управление.** Кнопка меню подстраивается под способ ввода. Можно назначить сочетания из двух или трёх кнопок. Для выхода по LB + RB требуется удержание в течение трёх секунд.
+- **Изображение и звук.** Лимит от 30 до 120 FPS с шагом 5, динамическое разрешение, график времени кадра и усиление звука игры до +12 дБ.
+- **Сохранения.** Доступны история быстрых сохранений и отмена быстрой загрузки. Перед обновлением сделайте резервную копию данных Xbox и сохранений.
 
-[Подробности релиза](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4)
+[Подробности релиза](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0)
 
 ## Виды библиотеки
 
@@ -156,7 +157,7 @@ BoxForever — эмулятор первой Xbox для Android. Для уст�
 
 ## Сборка и исходники
 
-Исходники 3.2.4 доступны по тегу `boxforever-v3.2.4` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.4/android/README.md)
+Исходники 4.0.0 доступны по тегу `boxforever-v4.0.0` и в ZIP на странице релиза. Для сборки используйте репозиторий с подмодулем FEX и установите нативные зависимости по инструкции. [Инструкция по сборке Android](https://github.com/Wannamingo/BoxForever/blob/boxforever-v4.0.0/android/README.md)
 
 ## Лицензия и авторство
 
