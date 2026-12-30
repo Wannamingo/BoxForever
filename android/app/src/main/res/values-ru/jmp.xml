@@ -1,0 +1,21 @@
+<resources>
+  <string name="jmp_import">Импорт патча игры</string>
+  <string name="jmp_summary">JMP, IPS, BPS или xdelta</string>
+  <string name="jmp_hub">Открыть Xbox Patch Hub</string>
+  <string name="jmp_offline">Используйте патчи офлайн. За игру с патчами в Insignia могут заблокировать аккаунт.</string>
+  <string name="jmp_unverified">В патче недостаточно данных для полной проверки. Сверьте версию игры.</string>
+  <string name="jmp_conflict">На default.xbe влияют другие моды (%1$s). Этот патч получит приоритет среди замен файла.</string>
+  <string name="jmp_confirm">Я проверил совместимость и хочу применить патч</string>
+  <string name="jmp_records">Выбрано изменений (%1$d из %2$d)</string>
+  <string name="jmp_invalid">Неверный формат или неподдерживаемая запись JMP.</string>
+  <string name="jmp_title">Не совпадает идентификатор или версия игры.</string>
+  <string name="jmp_region">Патч предназначен для другого региона.</string>
+  <string name="jmp_crc">CRC32 исходного XBE не совпадает с указанной в патче.</string>
+  <string name="jmp_limit">Превышен лимит обработки патча.</string>
+  <string name="jmp_match">В этом XBE нет нужной последовательности байтов.</string>
+  <string name="jmp_range">Смещение выходит за границы XBE.</string>
+  <string name="jmp_image">Некорректный заголовок XBE или границы секций.</string>
+  <string name="jmp_empty">Нет изменений для применения.</string>
+  <string name="jmp_changed">Исходный файл или активные моды изменились. Выберите патч заново.</string>
+  <string name="jmp_remove">Удалить патч JMP</string>
+</resources>

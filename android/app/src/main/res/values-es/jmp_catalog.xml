@@ -1,0 +1,21 @@
+<resources>
+  <string name="jmp_catalog">Parches JMP disponibles</string>
+  <string name="jmp_catalog_sub">Busca e instala parches para este juego</string>
+  <string name="jmp_refresh">Actualizar</string>
+  <string name="jmp_empty_catalog">No hay parches JMP para este Title ID.</string>
+  <string name="jmp_seed">Catálogo incluido</string>
+  <string name="jmp_cached">Última consulta %1$s</string>
+  <string name="jmp_stale">No se pudo actualizar. Se muestra el catálogo guardado.</string>
+  <string name="jmp_download">Descargar</string>
+  <string name="jmp_update">Descargar actualización</string>
+  <string name="jmp_install">Instalar parche JMP</string>
+  <string name="jmp_download_failed">No se pudo descargar o verificar el parche. Comprueba la conexión y actualiza el catálogo.</string>
+  <string name="jmp_check">Verificar compatibilidad</string>
+  <string name="jmp_matches">CRC32 coincide</string>
+  <string name="jmp_region_ok">Región compatible · Sin CRC32</string>
+  <string name="jmp_installed">Instalado</string>
+  <string name="jmp_reconfigure">Cambiar opciones</string>
+  <string name="jmp_replacing">Al aplicar se sustituirá y activará el parche. Revisa los cambios.</string>
+  <string name="jmp_checking">Comprobando catálogo…</string>
+  <string name="jmp_checking_crc">Comprobando CRC32…</string>
+</resources>

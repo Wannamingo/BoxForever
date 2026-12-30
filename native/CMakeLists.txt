@@ -186,3 +186,11 @@ endif()
 
 # The hakuX app's native core library (native/app, cmake/app.cmake).
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/app.cmake")
+
+# Optional local speech recognizer. Use a static library built for this ABI.
+if(ANDROID AND TARGET hakuxcore AND BF_TINYASR_ROOT AND BF_TINYASR_LIB)
+  target_compile_definitions(hakux_apu PRIVATE BF_TINYASR=1)
+  target_compile_definitions(hakuxcore PRIVATE BF_TINYASR=1)
+  target_include_directories(hakuxcore PRIVATE "${BF_TINYASR_ROOT}/include")
+  target_link_libraries(hakuxcore PRIVATE "${BF_TINYASR_LIB}" unwind)
+endif()

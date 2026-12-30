@@ -15,6 +15,7 @@ import com.rfandango.haku_x.data.XInput.*
 internal class KeyboardPad {
   private val held = mutableSetOf<Pair<Int, Int>>()
   private var byKey = emptyMap<VirtualPadButton, Int>()
+  internal val menuMappingKey get() = byKey.toString()
   private var byAxis = emptyMap<String?, List<Pair<Binding.Axis, Int>>>()
 
   fun reload(global: Map<Int, VirtualPadButton>, local: Map<Int, VirtualPadButton>) {

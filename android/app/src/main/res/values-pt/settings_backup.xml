@@ -13,4 +13,5 @@
   <string name="settings_backup_failed">Não foi possível ler ou salvar o backup. Use um arquivo de configurações do BoxForever.</string>
   <string name="settings_backup_working">Processando configurações…</string>
   <string name="settings_backup_game_running">Feche o jogo antes de importar configurações.</string>
+  <string name="settings_backup_export_failed">Não foi possível salvar o backup das configurações.</string>
 </resources>

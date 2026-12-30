@@ -169,6 +169,20 @@ static void merge_pad(NcPadState *s, const NcPadState *o)
 /* Router input goes to the pad as it comes, not at the SDL loop's next pass
  * (a refresh later). Under g_overlay_lock: two setters publish in the order
  * they stored. */
+#ifdef BF_TINYASR
+#include "native/app/speech_jni.h"
+#endif
+extern void hle_pb_input_mode(unsigned mode);
+extern void hle_pb_input_arrived(void);
+extern void nc_audio_effects(int gain, int low, int mid, int high, int flags);
+
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetPlayControls(
+    JNIEnv *env, jclass cls, jint gain, jint low, jint mid, jint high, jint flags, jint latency)
+{
+    nc_audio_effects(gain, low, mid, high, flags);
+    hle_pb_input_mode((unsigned)latency);
+}
+
 static void publish_pad(unsigned player)
 {
     NcPadState s = g_phys[player];
@@ -176,6 +190,7 @@ static void publish_pad(unsigned player)
         merge_pad(&s, &g_overlay);
     }
     nc_pad_set(player, &s);
+    if (!player) hle_pb_input_arrived();
 }
 
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetOverlayPad(
@@ -244,9 +259,14 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 
 /* native/dev/apu/out.c: the output stream paused with the emulation */
 void nc_audio_set_paused(bool on);
-void nc_audio_report_gaps(uint64_t *callbacks, uint64_t *frames);
 void nc_audio_replay_enable(bool enabled);
 int64_t nc_audio_replay_read(void *dst, int64_t capacity);
+
+EXPORT JNIEXPORT jlong JNICALL Java_com_rfandango_haku_1x_GameVideoReplay_nativeWindowTimestamp(
+    JNIEnv *env, jobject receiver)
+{
+    return (jlong)hle_last_window_present_ns();
+}
 
 EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_GameVideoReplay_nativeAudioEnabled(
     JNIEnv *env, jobject receiver, jboolean enabled)
@@ -320,13 +340,11 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
 }
 
 EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetProblemStats(
-    JNIEnv *env, jclass cls)
+    JNIEnv *env, jclass cls, jlong count, jlong p95, jlong p99)
 {
-    const HleFrameSnapshot frames = hle_frames_snapshot(hle_now_ns());
-    const HleFrameIntervals guest = frames.series[HLE_FRAMES_GUEST];
     uint64_t callbacks, samples;
     nc_audio_report_gaps(&callbacks, &samples);
-    jlong fields[] = { (jlong)guest.count, (jlong)guest.p95_us, (jlong)guest.p99_us,
+    jlong fields[] = { count, p95, p99,
                        (jlong)callbacks, (jlong)samples };
     jlongArray result = (*env)->NewLongArray(env, 5);
     if (result) (*env)->SetLongArrayRegion(env, result, 0, 5, fields);
@@ -382,14 +400,14 @@ EXPORT JNIEXPORT jintArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity
     return result;
 }
 
-/* v1: header and counters, then guest, queued and displayed (eight values each). */
+/* v2 appends 1% lows after the v1 series to keep their offsets stable. */
 EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeGetPresentationStats(
-    JNIEnv *env, jclass cls, jboolean for_report)
+    JNIEnv *env, jclass cls, jboolean for_report, jboolean rates_only)
 {
     const uint64_t now = hle_now_ns();
-    const HleFrameSnapshot s = for_report ? hle_frames_report_snapshot(now) : hle_frames_snapshot(now);
-    jlong values[22 + 8 * HLE_FRAMES_SERIES] = {
-        1, (jlong)(s.sampled_ns / 1000), (jlong)s.producer, (jlong)s.guest, (jlong)s.queued,
+    const HleFrameSnapshot s = for_report ? hle_frames_report_snapshot(now) : rates_only ? hle_frames_rates(now) : hle_frames_snapshot(now);
+    jlong values[22 + 9 * HLE_FRAMES_SERIES] = {
+        2, (jlong)(s.sampled_ns / 1000), (jlong)s.producer, (jlong)s.guest, (jlong)s.queued,
         (jlong)s.accepted, (jlong)s.displayed, (jlong)s.repeated, (jlong)s.shader, (jlong)s.no_front,
         (jlong)s.fallback, (jlong)s.planned, (jlong)s.coalesced,
         (jlong)s.failures[HLE_FRAME_ACQUIRE], (jlong)s.failures[HLE_FRAME_SUBMIT], (jlong)s.failures[HLE_FRAME_PRESENT],
@@ -407,6 +425,7 @@ EXPORT JNIEXPORT jlongArray JNICALL Java_com_rfandango_haku_1x_NativeCoreActivit
         v[5] = (jlong)f->long_gaps;
         v[6] = (jlong)f->age_us;
         v[7] = (jlong)f->fps_milli;
+        values[22 + 8 * HLE_FRAMES_SERIES + i] = f->low_milli;
     }
     const jsize length = sizeof(values) / sizeof(*values);
     jlongArray result = (*env)->NewLongArray(env, length);
@@ -496,6 +515,17 @@ EXPORT JNIEXPORT jstring JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_n
 {
     const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
     const char *err = nc_state_compat(path);
+    (*env)->ReleaseStringUTFChars(env, jpath, path);
+    return err ? (*env)->NewStringUTF(env, err) : NULL;
+}
+
+EXPORT JNIEXPORT jstring JNICALL
+Java_com_rfandango_haku_1x_NativeCoreActivity_nativeStateCheckForRam(JNIEnv *env, jclass cls,
+                                                                    jstring jpath, jint ram_mb)
+{
+    const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
+    if (!path) return NULL; /* pending JVM exception */
+    const char *err = nc_state_compat_for_ram(path, (unsigned)ram_mb);
     (*env)->ReleaseStringUTFChars(env, jpath, path);
     return err ? (*env)->NewStringUTF(env, err) : NULL;
 }
@@ -627,6 +657,13 @@ EXPORT JNIEXPORT jboolean JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_
                                                                                                 jclass cls)
 {
     return nc_present_shown() ? JNI_TRUE : JNI_FALSE;
+}
+
+EXPORT JNIEXPORT jint JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeMovieMilliFps(JNIEnv *env, jclass cls, jfloat change_hz)
+{
+    if (change_hz >= 45 && change_hz <= 180)
+        nc_dev_nv2a_display_changed((uint64_t)(1000000000.0 / change_hz + 0.5));
+    return (jint)nc_present_movie_rate();
 }
 
 /* FPS, pacing, push-buffer mode; appended virtual-clock percent and status.

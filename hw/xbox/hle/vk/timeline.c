@@ -154,6 +154,20 @@ static VkResult land(uint64_t v)
  * stores ordered by the wait but `completed` still behind). */
 static void wait_failed(VkResult result, const char *operation, uint64_t expected);
 
+static HleCond pace_changed;
+static unsigned pace_waiters;
+
+void hle_tl_pace(uint64_t value, uint64_t deadline_ns)
+{
+    const struct timespec deadline = {deadline_ns / 1000000000ull, deadline_ns % 1000000000ull};
+    hle_mutex_lock(&g_land.lock);
+    ++pace_waiters;
+    while (!hle_vk_lost() && hle_tl_completed() < value &&
+           hle_cond_wait_until(&pace_changed, &g_land.lock, &deadline)) {}
+    --pace_waiters;
+    hle_mutex_unlock(&g_land.lock);
+}
+
 static bool publish(uint64_t v)
 {
     hle_mutex_lock(&g_land.lock);
@@ -170,6 +184,7 @@ static bool publish(uint64_t v)
     }
     if (v > hle_atomic_read(&g_tl.completed)) {
         hle_atomic_set(&g_tl.completed, v);
+        if (pace_waiters) hle_cond_broadcast(&pace_changed);
     }
     hle_mutex_unlock(&g_land.lock);
     bool measure=hle_atomic_read(&g_queue_measure.enabled);
@@ -379,6 +394,7 @@ static void *watch_thread(void *opaque)
 
 int hle_tl_init(void (*on_complete)(uint64_t))
 {
+    hle_cond_init(&pace_changed);
     hle_mutex_init(&g_queue_measure.lock);
     VkSemaphoreTypeCreateInfo ti = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,

@@ -49,7 +49,7 @@ internal fun SettingsBackupSection() {
         }
         report(R.string.settings_backup_exported)
       } catch (cancelled: CancellationException) { throw cancelled }
-      catch (e: Exception) { Log.w("settings-backup", "Export failed", e); report(R.string.settings_backup_failed) }
+      catch (e: Exception) { Log.w("settings-backup", "Export failed", e); report(R.string.settings_backup_export_failed) }
       finally { busy = false }
     }
   }

@@ -70,14 +70,21 @@ object GpuDriverHelper {
 
   private val choices get() = appContext.getSharedPreferences("gpu_driver_choices", Context.MODE_PRIVATE)
 
-  private fun prepareBundledDriver(): Boolean {
-    return try {
-      for (bundle in bundles) {
+  // The launcher and the SDL process share the same private archives.
+  @Synchronized
+  private fun ensureBundle(bundle: BundledDriver): File {
+    java.io.RandomAccessFile(File(appContext.filesDir, "bundled-drivers.lock"), "rw").use { file ->
+      file.channel.lock().use {
         BundledDriverArchive.ensure(bundle.file, bundle.sha256) {
-          appContext.assets.open("gpu_drivers/${bundle.archive}")
+          appContext.assets.open("gpu_drivers/" + bundle.archive)
         }
       }
+    }
+    return bundle.file
+  }
 
+  private fun prepareBundledDriver(): Boolean {
+    return try {
       val installedMarker = File(driverInstallDir, PACKAGE_MARKER)
       if (installedMarker.isFile &&
           GpuDriverPolicy.isRetiredBundle(installedMarker.readText(), bundles.map { it.marker })) {
@@ -86,6 +93,7 @@ object GpuDriverHelper {
       }
 
       val done = choices.getBoolean(BOOTSTRAPPED, false)
+      if (!done) ensureBundle(maliSX2)
       val active = getActiveDriver()
       val installedLibrary = File(driverInstallDir, GpuDriverPolicy.MALISX2_LIBRARY)
       val identical = !done && active?.libraryName == GpuDriverPolicy.MALISX2_LIBRARY &&
@@ -94,20 +102,19 @@ object GpuDriverHelper {
             BundledDriverArchive.sha256(it) == BundledDriverArchive.sha256(installedLibrary)
           }
         }
-      if (GpuDriverPolicy.selectBundled(done, AppPrefs(appContext).setupComplete, active != null, identical,
+      if (!done && GpuDriverPolicy.selectBundled(done, AppPrefs(appContext).setupComplete, active != null, identical,
           allowAutoSelection = GpuDriverPolicy.allowsAutomaticBundle(rg477mMali, rgVitaProMali)) &&
           readMetadata(maliSX2.file)?.let(::canLoadDriver) == true) {
         if (!useDriver(maliSX2.file)) throw IOException("Could not select bundled MaliSX2")
         Log.i(TAG, "Selected bundled MaliSX2 0.6.1 for the initial setup")
       }
-      choices.edit().putBoolean(BOOTSTRAPPED, true).commit()
+      if (!done) choices.edit().putBoolean(BOOTSTRAPPED, true).commit()
 
       val activeBundles = bundles.map { it.file }
       activeBundles.first().parentFile?.listFiles()?.forEach { file ->
         if (file.isFile && file.name.startsWith("hakux-bundled-") && file.extension == "zip" &&
             file !in activeBundles) file.delete()
       }
-      Log.i(TAG, "Bundled drivers ready: ${bundles.joinToString { it.archive }}")
       true
     } catch (e: Exception) {
       Log.e(TAG, "Could not prepare bundled GPU drivers", e)
@@ -292,8 +299,11 @@ object GpuDriverHelper {
    * The stored package put in use: unpacked beside the one in use, which it replaces only once it is
    * whole (a package that fails to unpack leaves the driver in use as it was).
    */
-  fun useDriver(driverZip: File): Boolean =
-    installDriver(driverZip, File(driverInstallDir), packageId(driverZip))
+  fun useDriver(driverZip: File): Boolean {
+    val bundle = bundleFor(driverZip)
+    if (bundle != null && runCatching { ensureBundle(bundle) }.isFailure) return false
+    return installDriver(driverZip, File(driverInstallDir), packageId(driverZip))
+  }
 
   private fun installDriver(driverZip: File, installDir: File, marker: String): Boolean {
     val meta = readMetadata(driverZip) ?: return false
@@ -370,7 +380,9 @@ object GpuDriverHelper {
 
   fun getGameDriver(id: String): DriverMetadata? {
     if (id == SYSTEM_DRIVER || !validGameDriverId(id)) return null
-    val file = bundles.firstOrNull { it.marker == id }?.file
+    val file = bundles.firstOrNull { it.marker == id }?.let {
+      if (it.file.isFile) it.file else runCatching { ensureBundle(it) }.getOrNull()
+    }
       ?: id.takeIf { it.endsWith(".zip") && ':' !in it && it != "driver_tmp.zip" }
         ?.let { File(driverStorageDir, it) }
       ?: return null
@@ -384,13 +396,15 @@ object GpuDriverHelper {
       return LaunchDriver(driverInstallDir, library, isBundledInUse())
     }
     if (override == SYSTEM_DRIVER) return null
+    val bundle = bundles.firstOrNull { it.marker == override }
+    if (bundle != null && runCatching { ensureBundle(bundle) }.isFailure) return null
     val meta = getGameDriver(override) ?: return null
     val zip = File(checkNotNull(meta.path))
     val library = checkNotNull(meta.libraryName)
     val installDir = File(appContext.cacheDir, "game_gpu_driver")
     // The native process has its own install directory. Updating the global choice
     // in the main process must never replace a game's extracted driver.
-    val hash = runCatching { BundledDriverArchive.sha256(zip) }.getOrNull() ?: return null
+    val hash = bundle?.sha256 ?: runCatching { BundledDriverArchive.sha256(zip) }.getOrNull() ?: return null
     val installedHash = runCatching { File(installDir, PACKAGE_MARKER).readText() }.getOrNull()
     if ((installedHash != hash || !File(installDir, library).isFile) &&
         !installDriver(zip, installDir, hash)) return null
@@ -417,7 +431,7 @@ object GpuDriverHelper {
       ?.mapNotNull { readMetadata(it)?.copy(path = it.absolutePath) }
       ?.sortedBy { it.name?.lowercase() }
       ?: emptyList()
-    val bundled = bundles.mapNotNull { readMetadata(it.file) }
+    val bundled = bundles.mapNotNull { runCatching { readMetadata(ensureBundle(it)) }.getOrNull() }
     return bundled + stored
   }
 

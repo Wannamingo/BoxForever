@@ -1,0 +1,49 @@
+{
+  "libdatachannel": {
+    "files": 6827,
+    "sha256": "5353f575baccd681ab4c7cd5dc7c054ffca8bd6ef6a1ba83e834ea3b7c78f3ed"
+  },
+  "mbedtls": {
+    "files": 124,
+    "sha256": "9dece5be7148a4cf42aaca88f09298d8b41b8c582fa1803138db96003a6d4943"
+  },
+  "zerofg": {
+    "files": 155,
+    "sha256": "80e0323a9698f4f8ab376c6a36e6f8b03f92e3b7263ed9e288f0edfb462ed05c"
+  },
+  "librashader-headers": {
+    "files": 2,
+    "sha256": "0f4e4202d76e2af201a0f13611b165a47ebf1a7e9f249199bd4a8a8333c09f18"
+  },
+  "adrenotools": {
+    "files": 51,
+    "sha256": "d8cd0d544330082ed93fbf9f6af96cd3a1161c53cdc28073d8c37eb9017bcd07"
+  },
+  "SDL3": {
+    "files": 2194,
+    "sha256": "f204d8aa30276d6178cd4a33eef11e4edbd1ee3607c9986d84303e2561a0e932"
+  },
+  "glslang": {
+    "files": 3193,
+    "sha256": "e62ace1f0f7cb6d7577cf0e7f61d72cf01083f65867a9d950a60b257f35bbd77"
+  },
+  "libslirp": {
+    "files": 76,
+    "sha256": "9089c3173c3c11162b5ccc7875835632061bc9268292f27a8b57e01a242f31ad"
+  },
+  "spirv_reflect": {
+    "files": 396,
+    "sha256": "de8e89922ae790d3202f1e02b284710decb9158a8d3fa0f2569e5f28a3f22ae6"
+  },
+  "vma": {
+    "files": 266,
+    "sha256": "21819d0da68fdec3dac6b404d869df99a2ec5a3cccba1def970c2ee69f242974"
+  },
+  "volk": {
+    "files": 19,
+    "sha256": "39ecafda6339c9fb43aba24cb6d03325b5079875e65e8f53b9d00041fedc0232"
+  },
+  "fex": "52018bf46a8279b22bce738548ab3f40db467064",
+  "clang": "f2e1b93d9dd27b847773e7de61b00f1b49ae27eb20ba434297cc020f768a1dfb",
+  "slang": "7543b8a235f3843fbdab1ed9ba16c1428624c28fb2ee54c6604c3a3853a95037"
+}

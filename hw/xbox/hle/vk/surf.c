@@ -8,6 +8,8 @@
 #include "hw/xbox/hle/tex/xdk.h"
 #include "hw/xbox/hle/vk/back_int.h"
 #include "hw/xbox/hle/vk/display.h"
+#include "hw/xbox/hle/vk/quirks.h"
+#include "hw/xbox/hle/vk/surface_sync.h"
 #include "hw/xbox/hle/vk/scale_copy.h"
 
 #define T (g_hvk.t)
@@ -608,15 +610,15 @@ void hle_surf_destroy_all(void)
     }
 }
 
-static void barrier_range(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect,
+static void barrier_to(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect,
                           VkImageLayout from, VkImageLayout to, uint32_t level,
-                          uint32_t nlevels, uint32_t layer, uint32_t nlayers)
+                          uint32_t nlevels, uint32_t layer, uint32_t nlayers, VkPipelineStageFlags2 dst)
 {
     VkImageMemoryBarrier2 b = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
         .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        .dstStageMask = dst,
         .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
         .oldLayout = from, .newLayout = to,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -626,6 +628,13 @@ static void barrier_range(VkCommandBuffer cb, VkImage img, VkImageAspectFlags as
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b };
     T.vkCmdPipelineBarrier2(cb, &di);
+}
+
+static void barrier_range(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect,
+                          VkImageLayout from, VkImageLayout to, uint32_t level,
+                          uint32_t nlevels, uint32_t layer, uint32_t nlayers)
+{
+    barrier_to(cb, img, aspect, from, to, level, nlevels, layer, nlayers, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
 }
 
 void hle_img_barrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect,
@@ -819,7 +828,16 @@ void hle_surf_transition(VkCommandBuffer cb, HleVkSurf *s, VkImageLayout to)
         return;
     }
     if (s->layout != to) {
-        hle_img_barrier(cb, s->img, s->aspect, s->layout, to);
+        const bool overlap = !hle_quirk(HLE_QUIRK_FULL_SURFACE_BARRIER);
+        const VkPipelineStageFlags2 dst = hle_surface_dst_stage(to, overlap);
+        if (dst != VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT) {
+            static bool logged;
+            if (!logged) {
+                logged = true;
+                hle_log("hakuX-hle-back", "NV2A surface barriers: consumer stages on %s", g_hvk.props.deviceName);
+            }
+        }
+        barrier_to(cb, s->img, s->aspect, s->layout, to, 0, 1, 0, 1, dst);
         s->layout = to;
     }
 }
@@ -935,4 +953,3 @@ VkImageView hle_surf_order_view(HleVkSurf *s, uint32_t ord)
     s->oview_gen = ++g_view_gen;
     return s->oview;
 }
-

@@ -1,0 +1,34 @@
+{
+  "en-ru": [
+    "onnx-community/opus-mt-en-ru",
+    "c6967b328d292f9f3d14bab6e9de40f9bd367114"
+  ],
+  "en-de": [
+    "onnx-community/opus-mt-en-de",
+    "b4306231768977e5956c21c26c3ae14d6b2713c4"
+  ],
+  "en-ROMANCE": [
+    "Xenova/opus-mt-en-ROMANCE",
+    "9d2ba69ac80c8e8453c3d9a1e2323a0e7b8ca3cd"
+  ],
+  "ROMANCE-en": [
+    "onnx-community/opus-mt-ROMANCE-en",
+    "e7df677a597e18650e347503e4e16c39bf347a11"
+  ],
+  "de-en": [
+    "onnx-community/opus-mt-de-en",
+    "85f2f23c5f1863b741db8b9128cfbe7a5cbc0653"
+  ],
+  "ja-en": [
+    "onnx-community/opus-mt-ja-en",
+    "05470cd69b62aa32e3ee64ccfd41279789ee4b1e"
+  ],
+  "es-ru": [
+    "Xenova/opus-mt-es-ru",
+    "268ccd60bde3cabde17068d482ca6930512f1a85"
+  ],
+  "fr-ru": [
+    "Xenova/opus-mt-fr-ru",
+    "c2ec732b045ae9f0e1ae1ea9267840145a8c03fe"
+  ]
+}

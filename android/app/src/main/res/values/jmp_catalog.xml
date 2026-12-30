@@ -1,0 +1,21 @@
+<resources>
+  <string name="jmp_catalog">Available JMP patches</string>
+  <string name="jmp_catalog_sub">Find and install patches for this game</string>
+  <string name="jmp_refresh">Refresh</string>
+  <string name="jmp_empty_catalog">No indexed JMP patches for this Title ID.</string>
+  <string name="jmp_seed">Built-in catalog</string>
+  <string name="jmp_cached">Last checked %1$s</string>
+  <string name="jmp_stale">Could not refresh. Showing the saved catalog.</string>
+  <string name="jmp_download">Download</string>
+  <string name="jmp_update">Download update</string>
+  <string name="jmp_install">Install JMP patch</string>
+  <string name="jmp_download_failed">Could not download or verify the patch. Check the connection and refresh the catalog.</string>
+  <string name="jmp_check">Check compatibility</string>
+  <string name="jmp_matches">CRC32 matches</string>
+  <string name="jmp_region_ok">Region matches · CRC32 not specified</string>
+  <string name="jmp_installed">Installed</string>
+  <string name="jmp_reconfigure">Choose options again</string>
+  <string name="jmp_replacing">Applying will replace the installed patch and enable it. Review the selected changes.</string>
+  <string name="jmp_checking">Checking catalog…</string>
+  <string name="jmp_checking_crc">Checking CRC32…</string>
+</resources>

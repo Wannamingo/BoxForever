@@ -6,7 +6,7 @@
 
 BoxForever is an original Xbox emulator for Android. It requires an ARM64 device running Android 9 or later.
 
-**[Download APK 3.2.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-3.2.4-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
+**[Download APK 4.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v4.0.0/BoxForever-4.0.0-release.apk)** · [Release, source and SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0) · [Release history](https://github.com/Wannamingo/BoxForever/releases)
 
 [Official BoxForever website](https://boxforever.net/en/) · [Play over the internet](https://boxforever.net/en/#play-over-internet) · [Host for Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-Host-Windows.exe)
 
@@ -14,15 +14,34 @@ BoxForever is an original Xbox emulator for Android. It requires an ARM64 device
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — contribute in RUB](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## What's new in BoxForever 3.2.4
+## What's new in BoxForever 4.0.0
 
-- **Settings center.** Global and per-game settings share an adaptive layout, search opens the matching section, and each game shows its overrides.
-- **Local networking.** System Link games on the same local network can be discovered automatically on the tested devices.
-- **Xbox widescreen.** A new shortcut enables Xbox Widescreen and sets output aspect ratio to Auto. [#91](https://github.com/Wannamingo/BoxForever/issues/91)
-- **Library.** The focus outline stays within the grid viewport, and selection follows the game during navigation and return. [#84](https://github.com/Wannamingo/BoxForever/issues/84)
-- **FEX core.** Improved guest memory handling, XBE section loading, timers, and state restoration.
+- **Game translation.** Choose a language, download a model and enable subtitle translation or English speech recognition for each game.
+- **Video playback.** BoxForever can match the display refresh rate to recognized Bink clips, then restore the previous mode. The HUD shows the source frame rate. Leave display refresh rate on System default for automatic switching.
+- **JMP patches.** Open a game's mods to find and download matching patches. The original disc image stays intact.
+- **Controls.** The menu button adapts to your input device. Assign two- or three-button shortcuts. Hold LB + RB for three seconds to exit with the optional preset.
+- **Video and audio.** Set a frame cap from 30 to 120 FPS in steps of five, adjust dynamic resolution, track frame times and boost game audio by up to 12 dB.
+- **Saves.** Keep a history of quick saves and undo a quick load. Back up your Xbox data and saves before updating.
 
-[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4)
+[Full release notes](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0)
+
+## Library views
+
+### Pulse
+
+<a href="docs/screenshots/3.2.3/pulse.png"><img src="docs/screenshots/3.2.3/pulse.png" alt="A four-column grid of Xbox game covers." width="760"></a>
+
+| Showcase | Compact list |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/showcase.png"><img src="docs/screenshots/3.2.3/showcase.png" alt="A large Fable cover at left and a grid of other games at right." width="340"></a> | <a href="docs/screenshots/3.2.3/compact-list.png"><img src="docs/screenshots/3.2.3/compact-list.png" alt="Two columns of game titles, thumbnails, and genres." width="340"></a> |
+
+| Edge-to-edge carousel | Perspective carousel |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/edge-to-edge-carousel.png"><img src="docs/screenshots/3.2.3/edge-to-edge-carousel.png" alt="The Beyond Good &amp; Evil cover centered in a row of game boxes." width="340"></a> | <a href="docs/screenshots/3.2.3/perspective-carousel.png"><img src="docs/screenshots/3.2.3/perspective-carousel.png" alt="Beyond Good &amp; Evil at left, with the other game boxes receding to the right." width="340"></a> |
+
+| Arc | Filmstrip |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/arc.png"><img src="docs/screenshots/3.2.3/arc.png" alt="Game titles on an arc at left, the selected cover at right, and its description below." width="340"></a> | <a href="docs/screenshots/3.2.3/filmstrip.png"><img src="docs/screenshots/3.2.3/filmstrip.png" alt="A vertical row of covers at left and the Beyond Good &amp; Evil title and description at right." width="340"></a> |
 
 ## Game compatibility database
 
@@ -138,7 +157,7 @@ BoxForever supports the ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG Vita 
 
 ## Building and sources
 
-The 3.2.4 source is available under the `boxforever-v3.2.4` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.4/android/README.md)
+The 4.0.0 source is available under the `boxforever-v4.0.0` tag and as a ZIP on the release page. To build it, check out the repository with the FEX submodule and install the native dependencies listed in the build instructions. [Android build instructions](https://github.com/Wannamingo/BoxForever/blob/boxforever-v4.0.0/android/README.md)
 
 ## License and credits
 

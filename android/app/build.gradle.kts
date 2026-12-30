@@ -22,12 +22,15 @@ val hasReleaseKeystore = hasKeystoreProperties &&
     !keystoreProperties.getProperty(it).isNullOrBlank()
   }
 
+val compactQa = providers.gradleProperty("boxForeverCompactQa").orNull == "true"
 val boxForeverBridge = providers.gradleProperty("boxForeverBridge").orNull == "true"
 val httpXisoPrototype = providers.gradleProperty("boxForeverHttpXisoPrototype").orNull == "true"
 val frameGenerationQa = providers.gradleProperty("boxForeverFrameGenerationQa").orNull == "true"
 val frameGenerationRelease = providers.gradleProperty("boxForeverFrameGenerationRelease").orNull == "true"
+val fullFexQaId = "io.github.wannamingo.boxforever.fexp0full"
+val fullFexQa = providers.gradleProperty("hakuxApplicationId").orNull == fullFexQaId
 require(!frameGenerationQa || providers.gradleProperty("hakuxApplicationId").orNull in setOf(
-  "io.github.wannamingo.boxforever.zerofg", "io.github.wannamingo.boxforever.zerofgadaptive",
+  "io.github.wannamingo.boxforever.zerofg", "io.github.wannamingo.boxforever.zerofgadaptive", fullFexQaId,
 )) { "ZeroFG requires its isolated QA package" }
 val traceApuIdle = providers.gradleProperty("boxForeverTraceApuIdle").orNull == "true"
 val onlineM0 = providers.gradleProperty("boxForeverOnlineM0").orNull == "true"
@@ -35,6 +38,10 @@ val onlineOrigin = providers.gradleProperty("boxForeverOnlineOrigin").getOrElse(
 val onlineVoice = providers.gradleProperty("boxForeverOnlineVoice").orNull == "true"
 val onlineProduction = providers.gradleProperty("boxForeverOnlineProduction").orNull == "true"
 val publicApplicationId = "io.github.wannamingo.boxforever"
+require(!fullFexQa || (frameGenerationQa && onlineVoice && onlineOrigin == "https://boxforever.net" &&
+  !onlineProduction && !onlineM0 && !boxForeverBridge && !httpXisoPrototype)) {
+  "Full FEX QA requires ZeroFG, Online and voice on the isolated HTTPS profile"
+}
 require(!onlineVoice || onlineOrigin.isNotEmpty()) { "Room voice needs a configured room service" }
 val onlineEndpoint = onlineOrigin.takeIf(String::isNotEmpty)?.let(::URI)
 val onlinePackage = providers.gradleProperty("hakuxApplicationId").orNull
@@ -46,7 +53,7 @@ require(!onlineM0 || providers.gradleProperty("hakuxApplicationId").orNull ==
   "io.github.wannamingo.boxforever.onlinem0") { "Online M0 requires the isolated QA package" }
 val onlineLoopbackPackages = setOf("io.github.wannamingo.boxforever.onlinem1", "io.github.wannamingo.boxforever.onlinem2")
 require(onlineEndpoint == null || (!onlineM0 &&
-  (onlineProduction || onlinePackage in onlineLoopbackPackages || onlinePackage == "io.github.wannamingo.boxforever.onlinem1https"))) {
+  (onlineProduction || fullFexQa || onlinePackage in onlineLoopbackPackages || onlinePackage in setOf("io.github.wannamingo.boxforever.onlinem1https","io.github.wannamingo.boxforever.qa327")))) {
   "Online rooms require an isolated QA package"
 }
 val onlineLoopback = onlineEndpoint?.let { it.scheme == "http" && it.host == "127.0.0.1" } == true
@@ -64,9 +71,31 @@ val compatibilityUrl = providers.gradleProperty("boxForeverCompatibilityUrl")
 val compatibilityReportUrl = providers.gradleProperty("boxForeverCompatibilityReportUrl")
   .getOrElse("https://boxforever.net/api/reports")
 require(!compatibilityReportUrl.any { it == '"' || it == '\\' || it.isWhitespace() })
-val compatibilityCoreHash = MessageDigest.getInstance("SHA-256")
-  .digest(file("src/main/jniLibs/arm64-v8a/libhakuxcore.so").readBytes())
-  .joinToString("") { "%02x".format(it) }
+// The APK can include the assets and libraries while the selected core was
+// built without their entry points. Check the prebuilt input before packaging.
+val compatibilityCoreHash = run {
+  val libs = file("src/main/jniLibs/arm64-v8a")
+  val core = libs.resolve("libhakuxcore.so").readBytes()
+  val needsFg = frameGenerationQa || (frameGenerationRelease && !boxForeverBridge)
+  val needsRooms = onlineM0 || onlineEndpoint != null
+  if (needsFg || needsRooms) {
+    // Cheap preflight on NUL-terminated ELF names. The P0 artifact checks
+    // also verify the exported symbol and DT_NEEDED using llvm-readelf.
+    val symbols = core.toString(Charsets.ISO_8859_1)
+    if (needsFg) {
+      require(symbols.contains("Java_com_rfandango_haku_1x_NativeCoreActivity_nativeSetFrameGeneration\u0000")) {
+        "ZeroFG needs a core built with HAKUX_ZEROFG_DIR (nativeSetFrameGeneration missing)"
+      }
+    }
+    if (needsRooms) {
+      require(libs.resolve("libdatachannel.so").isFile && symbols.contains("libdatachannel.so\u0000") &&
+        symbols.contains("rtcCreatePeerConnection\u0000")) {
+        "Online needs libdatachannel.so and a core built with HAKUX_ONLINE_M0"
+      }
+    }
+  }
+  MessageDigest.getInstance("SHA-256").digest(core).joinToString("") { "%02x".format(it) }
+}
 if (compatibilityUrl.isNotEmpty()) {
   require(!compatibilityUrl.any { it == '"' || it == '\\' || it.isWhitespace() })
 }
@@ -90,8 +119,8 @@ android {
     minSdk = 28
     targetSdk = 36
 
-    versionCode = if (boxForeverBridge) 42 else 70
-    versionName = if (boxForeverBridge) "1.9.1" else "3.2.6"
+    versionCode = if (boxForeverBridge) 42 else 73
+    versionName = if (boxForeverBridge) "1.9.1" else "4.0.0"
     buildConfigField("boolean", "BOX_FOREVER_BRIDGE", boxForeverBridge.toString())
     buildConfigField("boolean", "HTTP_XISO_PROTOTYPE", httpXisoPrototype.toString())
     buildConfigField("boolean", "TRACE_APU_IDLE", traceApuIdle.toString())
@@ -133,9 +162,13 @@ android {
   buildTypes {
     debug {
       applicationIdSuffix = ".debug"
-      resValue("string", "app_name", if (frameGenerationQa) "BoxForever ZeroFG QA" else "BoxForever Debug")
+      resValue("string", "app_name", when {
+        fullFexQa -> "BoxForever FEX QA"
+        frameGenerationQa -> "BoxForever ZeroFG QA"
+        else -> "BoxForever Debug"
+      })
       buildConfigField("boolean", "FRAME_GENERATION_AVAILABLE", frameGenerationQa.toString())
-      if (frameGenerationQa) versionNameSuffix = "-ZeroFG-QA"
+      if (frameGenerationQa) versionNameSuffix = if (fullFexQa) "-FEX-P0-QA" else "-ZeroFG-QA"
       ndk {
         debugSymbolLevel = "NONE"
       }
@@ -145,6 +178,7 @@ android {
       // library stuttered on fast scrolls. R8 shrinks and optimizes it as in
       // release; names are kept (proguard-debug.pro).
       // Instrumentation calls app symbols that R8 may inline or remove in a standalone APK.
+      isShrinkResources = compactQa
       isMinifyEnabled = providers.gradleProperty("boxForeverUiTests").orNull != "true"
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -155,6 +189,7 @@ android {
     release {
       resValue("string", "app_name", providers.gradleProperty("hakuxAppName").getOrElse("BoxForever"))
       isDebuggable = false
+      isShrinkResources = true
       isMinifyEnabled = true
       buildConfigField("boolean", "FRAME_GENERATION_AVAILABLE", (frameGenerationRelease && !boxForeverBridge).toString())
       if (onlineProduction) {
@@ -181,7 +216,11 @@ android {
       "META-INF/NOTICE*"
     )
     jniLibs.useLegacyPackaging = true
-    jniLibs.keepDebugSymbols += setOf("**/*.so")
+    // Keep originals outside the APK. Retain the exact pre-hashed core bytes.
+    jniLibs.keepDebugSymbols += setOf("**/libhakuxcore.so", "**/liblibrashader_capi.so",
+      "**/liblivekit_ffi.so", "**/liblkjingle_peerconnection_so.so", "**/libjnidispatch.so",
+      "**/lib*_hook.so", "**/libVkLayer_khronos_validation.so")
+    if (compactQa) jniLibs.excludes += "**/libVkLayer_khronos_validation.so"
   }
 
   compileOptions {
@@ -216,6 +255,12 @@ val syncModAssets = tasks.register<Sync>("syncModAssets") {
 tasks.named("preBuild") { dependsOn(syncModAssets) }
 
 dependencies {
+  implementation("com.google.mlkit:translate:17.0.3")
+  implementation("com.google.mlkit:text-recognition:16.0.1")
+  implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+  val ortAar = providers.gradleProperty("boxForeverOrtAar").orNull
+  if (ortAar != null) implementation(files(ortAar))
+  else implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
   if (onlineVoice) implementation("io.livekit:livekit-android:2.30.0")
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("androidx.documentfile:documentfile:1.0.1")

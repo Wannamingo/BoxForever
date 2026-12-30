@@ -27,6 +27,7 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
     applyOutputVolume()
   }
   private var bindings = emptyMap<HotkeyAction, Int>()
+  internal val menuBindingKey get() = bindings.toString()
   private class Keys { val gate = HotkeyGate(); var modifier: KeyEvent? = null; var forwarded = false }
   private val keys = mutableMapOf<Int, Keys>()
   private var lastWarning = 0L
@@ -34,13 +35,11 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
 
   fun reload(game: String) {
     val store = ExperienceStore(activity)
-    options = store.effective(game); bindings = store.hotkeys()
+    options = store.effective(game); bindings = store.hotkeys(game)
     fastForwardEffects = store.fastForwardEffects()
     applyOutputVolume()
-    NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(options, fastForwardVhs))
-    if (BuildConfig.SLANG_PRESETS) {
-      NativeCoreActivity.nativeSetSlangPreset(SlangPresets(activity).find(store.slangPreset(game))?.file?.path)
-    }
+    applyPlayControls()
+    applyFilters()
     NativeCoreActivity.nativeSetMoviePolicy(options[ExperienceSetting.MOVIE_ASPECT])
     NativeCoreActivity.nativeSetDynamicResolution(
       if (options.enabled(ExperienceSetting.DYNAMIC) && !GameCalibration.isTrial(activity))
@@ -62,6 +61,65 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
     }
   }
 
+  private var comparing: Int? = null
+  private fun applyPlayControls() {
+    val o = options
+    NativeCoreActivity.nativeSetPlayControls(o[ExperienceSetting.GAIN], o[ExperienceSetting.EQ_LOW],
+      o[ExperienceSetting.EQ_MID], o[ExperienceSetting.EQ_HIGH], PlayControls.flags(o), o[ExperienceSetting.INPUT_LATENCY])
+    if (Build.VERSION.SDK_INT >= 30) {
+      activity.window.decorView.requestUnbufferedDispatch(
+        if (o.enabled(ExperienceSetting.INPUT_LATENCY)) android.view.InputDevice.SOURCE_CLASS_JOYSTICK else 0)
+    }
+  }
+
+  fun gain(value: Int?) {
+    val store = ExperienceStore(activity)
+    runCatching { store.set(ExperienceSetting.GAIN,value,gameKey) }.onSuccess {
+      options = store.effective(gameKey)
+      applyPlayControls()
+    }.onFailure { Toast.makeText(activity,R.string.extra_save_failed,Toast.LENGTH_SHORT).show() }
+  }
+
+  private fun applyFilters() {
+    val bypass = comparing != null
+    NativeCoreActivity.nativeSetPostShaderControls(
+      if (bypass) PostShaders.controls(ExperienceOptions()) else PostShaders.controls(options,fastForwardVhs))
+    if (BuildConfig.SLANG_PRESETS) {
+      val id = if (bypass) null else ExperienceStore(activity).slangPreset(gameKey)
+      NativeCoreActivity.nativeSetSlangPreset(id?.let { SlangPresets(activity).find(it)?.file?.path })
+    }
+  }
+
+  fun compare(id: Int, held: Boolean) {
+    if (held && comparing == null) comparing = id
+    else if (!held && comparing == id) comparing = null
+    else return
+    if (!held) options = ExperienceStore(activity).effective(gameKey)
+    applyFilters()
+  }
+
+  fun releaseComparison() { comparing?.let { compare(it,false) } }
+
+  fun cycleFilter(delta: Int) {
+    runCatching {
+      val store = ExperienceStore(activity)
+      val current = store.slangPreset(gameKey)
+      val available = if (delta != 0 && BuildConfig.SLANG_PRESETS && NativeCoreActivity.nativeSlangAvailable())
+        SlangPresets(activity).installed(current) else emptyList()
+      val builtIns = PostShaders.modes
+      val position = available.indexOfFirst { it.id == current }.let {
+        if (it >= 0) builtIns.size + it else builtIns.indexOf(store.effective(gameKey)[ExperienceSetting.POST_SHADER])
+      }
+      val next = if (delta == 0) 0 else Math.floorMod(position + delta,builtIns.size + available.size)
+      val preset = available.getOrNull(next - builtIns.size)
+      val mode = builtIns.getOrNull(next) ?: 0
+      store.selectFilter(gameKey,mode,preset?.id)
+      options = store.effective(gameKey)
+      applyFilters()
+      Toast.makeText(activity,preset?.label ?: activity.getString(PostShaders.label(mode)),Toast.LENGTH_SHORT).show()
+    }.onFailure { Toast.makeText(activity,R.string.extra_save_failed,Toast.LENGTH_SHORT).show() }
+  }
+
   fun setSessionVolume(percent: Int) {
     sessionVolume = percent
     applyOutputVolume()
@@ -78,7 +136,7 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
       fastForwardVhs = vhs
       // The presenter can layer this preset over the current Slang output.
       val shaderOptions = ExperienceStore(activity).effective(gameKey)
-      NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(shaderOptions, vhs))
+      if (comparing == null) NativeCoreActivity.nativeSetPostShaderControls(PostShaders.controls(shaderOptions, vhs))
     }
     fastForwardAudio.sync(if (active) fastForwardEffects.sound else FastForwardSound.GAME, fastForwardEffects.track)
   }
@@ -94,26 +152,27 @@ class GameExperience(private val activity: NativeCoreActivity, private val gameK
 
   /** Every prefix is delayed separately per device. Other input devices can only send a bound extra key. */
   fun onKey(event: KeyEvent, rewindOnly: Boolean = false, directKey: Int? = null,
-    gamepad: Boolean = true, allowStandalone: Boolean = true, selectOpensMenu: Boolean = false,
+    gamepad: Boolean = true, allowStandalone: Boolean = true,
     forward: (KeyEvent) -> Unit): Boolean {
     val active = if (!gamepad || rewindOnly || !allowStandalone) bindings.filter { (action, code) ->
       (gamepad || code < 0) && (!rewindOnly || action.rewind) && (allowStandalone || code >= 0)
     } else bindings
-    val selectFallback = HotkeyAction.MENU.takeIf { selectOpensMenu && gamepad && allowStandalone && !rewindOnly }
-    if (selectFallback == null && active.values.none { it != 0 }) return false
+    if (active.values.none { it != 0 }) return false
     if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
     val session = keys.getOrPut(event.deviceId) { Keys() }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
       session.modifier = KeyEvent(event); session.forwarded = false
     }
     val result = session.gate.event(directKey ?: event.keyCode, event.action == KeyEvent.ACTION_DOWN,
-      event.repeatCount != 0, active, selectFallback)
+      event.repeatCount != 0, active)
     if (result.flushModifier) { session.modifier?.let(forward); session.forwarded = true }
     if (event.keyCode == HotkeyGate.MODIFIER && event.action == KeyEvent.ACTION_UP) {
       session.modifier = null; session.forwarded = false
     }
     for ((action, held) in result.held) if (!held || !event.isCanceled) hold(action, event.deviceId, held)
-    if (!event.isCanceled) result.action?.let(action)
+    if (!event.isCanceled) result.action?.let {
+      if (it == HotkeyAction.MENU) activity.openHardwareMenu(event.deviceId) else action(it)
+    }
     return result.consume
   }
 

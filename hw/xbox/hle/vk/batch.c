@@ -36,12 +36,18 @@ void hle_draw_ibuf_lost(void);
 
 static struct VolkDeviceTable R;    /* the real entry points */
 
-static struct {
-    bool on;
+typedef struct BatchSlot {
     VkBuffer buf;
     VkDeviceMemory mem;
     uint32_t *map;
-    uint32_t slot_base, pos;        /* the current slot's first index, the next free */
+    uint32_t capacity, demand;
+} BatchSlot;
+static BatchSlot slots[SLOTS], *current;
+static bool reserve_indices(BatchSlot *slot, uint32_t need);
+
+static struct {
+    bool on;
+    uint32_t pos;        /* the current slot's first index, the next free */
     /* the run held */
     VkCommandBuffer cb;             /* NULL: none */
     VkPrimitiveTopology prim;
@@ -61,7 +67,7 @@ static void flush(void)
         R.vkCmdDraw(cb, g_b.count, 1, g_b.first, 0);
         return;
     }
-    R.vkCmdBindIndexBuffer(cb, g_b.buf, (VkDeviceSize)g_b.istart * 4, VK_INDEX_TYPE_UINT32);
+    R.vkCmdBindIndexBuffer(cb, current->buf, (VkDeviceSize)g_b.istart * 4, VK_INDEX_TYPE_UINT32);
     R.vkCmdSetPrimitiveRestartEnable(cb, VK_TRUE);
     R.vkCmdDrawIndexed(cb, g_b.n, 1, 0, (int32_t)g_b.base, 0);
     R.vkCmdSetPrimitiveRestartEnable(cb, VK_FALSE);
@@ -90,10 +96,12 @@ void hle_batch_install(struct VolkDeviceTable *t)
 static bool put(uint32_t first, uint32_t count, bool restart)
 {
     uint32_t need = count + (restart ? 1 : 0);
-    if (g_b.pos + need > SLOT_INDICES || first < g_b.base) {
+    if (first < g_b.base) return false;
+    if (need > current->capacity - g_b.pos) {
+        current->demand = SLOT_INDICES;
         return false;
     }
-    uint32_t *p = g_b.map + g_b.slot_base + g_b.pos;
+    uint32_t *p = current->map + g_b.pos;
     if (restart) {
         *p++ = RESTART;
     }
@@ -107,12 +115,23 @@ static bool put(uint32_t first, uint32_t count, bool restart)
 
 bool hle_batch_draw(VkCommandBuffer cb, VkPrimitiveTopology prim, uint32_t first, uint32_t count)
 {
-    if (!g_b.on || !count) {
+    if (!g_b.on || !count || !current) {
         return false;
     }
     if (g_b.cb == cb && g_b.prim == prim) {
         if (g_b.draws == 1) {           /* a second strip: the first goes in as indices too */
-            g_b.istart = g_b.slot_base + g_b.pos;
+            if (first < g_b.base || (!current->map && (current->demand || !reserve_indices(current, 65536)))) {
+                if (!current->map) current->demand = 1;
+                flush();
+                goto start;
+            }
+            if (g_b.count >= current->capacity - g_b.pos ||
+                count > current->capacity - g_b.pos - g_b.count - 1) {
+                current->demand = SLOT_INDICES;
+                flush();
+                goto start;
+            }
+            g_b.istart = g_b.pos;
             g_b.n = 0;
             if (!put(g_b.first, g_b.count, false)) {
                 flush();
@@ -143,7 +162,11 @@ start:
 
 void hle_batch_slot(unsigned slot)
 {
-    g_b.slot_base = (slot % SLOTS) * SLOT_INDICES;
+    /* The old fence for this slot is complete. Never resize a buffer in use. */
+    current = &slots[slot % SLOTS];
+    if (current->demand && current->capacity < SLOT_INDICES)
+        reserve_indices(current, MIN(current->capacity * 2, SLOT_INDICES));
+    current->demand = 0;
     g_b.pos = 0;
 }
 
@@ -175,24 +198,32 @@ static bool batch_wanted(void)
 
 void hle_batch_init(void)
 {
-    if (g_b.buf || !batch_wanted()) {
-        hle_log("hakuX-hle-back", "strip batching %s", g_b.buf ? "on" : "off");
+    if (g_b.on || !batch_wanted()) {
+        hle_log("hakuX-hle-back", "strip batching %s", g_b.on ? "on" : "off");
         return;
     }
     if (!g_hvk.caps.eds2) {             /* restart is the pipelines' then, off (vk/draw.c) */
         hle_log("hakuX-hle-back", "strip batching off: no dynamic primitive restart");
         return;
     }
-    const VkDeviceSize size = (VkDeviceSize)SLOTS * SLOT_INDICES * 4;
+    g_b.on = true;
+    hle_log("hakuX-hle-back", "strip batching on (lazy index slots)");
+}
+
+static bool reserve_indices(BatchSlot *slot, uint32_t need)
+{
+    if (!need) return false;
+    const VkDeviceSize size = (VkDeviceSize)need * 4;
+    BatchSlot next = {.capacity = need};
     VkBufferCreateInfo bci = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
         .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE };
-    if (R.vkCreateBuffer(g_hvk.dev, &bci, NULL, &g_b.buf) != VK_SUCCESS) {
-        g_b.buf = VK_NULL_HANDLE;
-        return;
+    if (R.vkCreateBuffer(g_hvk.dev, &bci, NULL, &next.buf) != VK_SUCCESS) {
+        next.buf = VK_NULL_HANDLE;
+        return false;
     }
     VkMemoryRequirements req;
-    R.vkGetBufferMemoryRequirements(g_hvk.dev, g_b.buf, &req);
+    R.vkGetBufferMemoryRequirements(g_hvk.dev, next.buf, &req);
     VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     int mt = hle_vk_memtype(req.memoryTypeBits, hv | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
     if (mt < 0) {
@@ -201,16 +232,24 @@ void hle_batch_init(void)
     VkMemoryAllocateInfo mai = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = req.size, .memoryTypeIndex = (uint32_t)mt };
-    if (mt < 0 || R.vkAllocateMemory(g_hvk.dev, &mai, NULL, &g_b.mem) != VK_SUCCESS) {
-        R.vkDestroyBuffer(g_hvk.dev, g_b.buf, NULL);
-        g_b.buf = VK_NULL_HANDLE;
-        hle_log("hakuX-hle-back", "strip batching off: no index memory");
-        return;
+    if (mt < 0 || R.vkAllocateMemory(g_hvk.dev, &mai, NULL, &next.mem) != VK_SUCCESS) {
+        R.vkDestroyBuffer(g_hvk.dev, next.buf, NULL);
+        next.buf = VK_NULL_HANDLE;
+        hle_log("hakuX-hle-back", "strip batching: index allocation deferred");
+        return false;
     }
-    R.vkBindBufferMemory(g_hvk.dev, g_b.buf, g_b.mem, 0);
-    R.vkMapMemory(g_hvk.dev, g_b.mem, 0, size, 0, (void **)&g_b.map);
-    g_b.on = g_b.map != NULL;
-    hle_log("hakuX-hle-back", "strip batching %s (%u KiB of indices per frame slot)", g_b.on ? "on" : "off",
-            SLOT_INDICES * 4 / 1024);
+    if (R.vkBindBufferMemory(g_hvk.dev, next.buf, next.mem, 0) != VK_SUCCESS ||
+        R.vkMapMemory(g_hvk.dev, next.mem, 0, size, 0, (void **)&next.map) != VK_SUCCESS) {
+        R.vkDestroyBuffer(g_hvk.dev, next.buf, NULL);
+        R.vkFreeMemory(g_hvk.dev, next.mem, NULL);
+        return false;
+    }
+    if (slot->map) {
+        R.vkUnmapMemory(g_hvk.dev, slot->mem);
+        R.vkDestroyBuffer(g_hvk.dev, slot->buf, NULL);
+        R.vkFreeMemory(g_hvk.dev, slot->mem, NULL);
+    }
+    *slot = next;
+    hle_log("hakuX-hle-back", "strip slot indices %u KiB", need / 256);
+    return true;
 }
-

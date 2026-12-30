@@ -24,6 +24,7 @@ internal class GameRoomVoice(private val activity: Activity) {
   private var held = false
   private var touchOwner: Int? = null
   private var controllerOwner: Int? = null
+  private var ownerKey: Int? = null
   private val hats = mutableMapOf<Int, Int>()
   private val header = Button(activity).apply { setText(R.string.room_voice_title) }
   private val panel = LinearLayout(activity).apply {
@@ -35,7 +36,49 @@ internal class GameRoomVoice(private val activity: Activity) {
   private val listen = Button(activity)
   private val mic = Button(activity)
   private val ptt = Button(activity).apply { setText(R.string.room_voice_hold) }
-  private val controls = listOf(listen, mic, ptt)
+  private val assign = Button(activity).apply { setText(R.string.bindptt) }
+  private val route = Button(activity).apply { setText(R.string.voice_route) }
+  private val options = activity.getSharedPreferences("room_voice_controller",0)
+  private var code = options.getInt("ptt",-1)
+  private val controls = listOf(listen,mic,ptt,assign) + if(android.os.Build.VERSION.SDK_INT>=31) listOf(route) else emptyList()
+  private var routed=false
+  private var listening=false
+  private val audioManager by lazy { activity.getSystemService(android.media.AudioManager::class.java) }
+  private val devices=object:android.media.AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(added:Array<out android.media.AudioDeviceInfo>)=refreshRoute()
+    override fun onAudioDevicesRemoved(removed:Array<out android.media.AudioDeviceInfo>)=refreshRoute()
+  }
+  private fun refreshRoute() {
+    if(android.os.Build.VERSION.SDK_INT>=31 && listening) route.postDelayed({
+      if(listening) route.text=activity.getString(R.string.voice_route)+" · "+
+        (runCatching { audioManager.communicationDevice?.productName }.getOrNull()
+          ?: activity.getString(R.string.default_route))
+    },500)
+  }
+  fun dispose() {
+    if(listening) audioManager.unregisterAudioDeviceCallback(devices)
+    listening=false
+    clearRoute()
+  }
+  fun clearRoute() {
+    if(routed && android.os.Build.VERSION.SDK_INT>=31)
+      runCatching { activity.getSystemService(android.media.AudioManager::class.java).clearCommunicationDevice() }
+    routed=false
+  }
+  private fun audioRoute() {
+    if(android.os.Build.VERSION.SDK_INT<31) return
+    val audio=activity.getSystemService(android.media.AudioManager::class.java)
+    val devices=runCatching { audio.availableCommunicationDevices }.getOrDefault(emptyList())
+    val labels=listOf(activity.getString(R.string.default_route))+devices.map { "${it.productName} · ${it.type}" }
+    android.app.AlertDialog.Builder(activity).setTitle(R.string.voice_route).setItems(labels.toTypedArray()) { _,index ->
+      if(index==0) clearRoute() else {
+        val selected=devices[index-1]
+        if(runCatching { audio.setCommunicationDevice(selected) }.getOrDefault(false)) routed=true
+        else android.widget.Toast.makeText(activity,R.string.route_failed,android.widget.Toast.LENGTH_LONG).show()
+      }
+      refreshRoute()
+    }.show()
+  }
   val view = LinearLayout(activity).apply {
     orientation = LinearLayout.VERTICAL
     visibility = View.GONE
@@ -55,6 +98,26 @@ internal class GameRoomVoice(private val activity: Activity) {
   })
 
   init {
+    route.setOnClickListener { audioRoute() }
+    fun showKey() { assign.text=activity.getString(R.string.bindptt)+if(code>0) " · "+KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_BUTTON_") else "" }
+    showKey()
+    assign.setOnClickListener {
+      releaseHold()
+      android.app.AlertDialog.Builder(activity).setMessage(R.string.ptt_press)
+        .setNegativeButton(android.R.string.cancel,null)
+        .setOnKeyListener { dialog,key,event ->
+          if(key!=KeyEvent.KEYCODE_BACK && (!KeyEvent.isGamepadButton(key) ||
+            !com.rfandango.haku_x.data.Controllers.isGameController(event.device))) false else {
+            if(event.action==KeyEvent.ACTION_UP && !event.isCanceled) {
+              code=if(key==KeyEvent.KEYCODE_BACK) -1 else key
+              options.edit().putInt("ptt",code).apply()
+              showKey()
+              dialog.dismiss()
+            }
+            true
+          }
+        }.show()
+    }
     panel.addView(label)
     controls.forEach { button ->
       button.isFocusableInTouchMode = true
@@ -81,11 +144,17 @@ internal class GameRoomVoice(private val activity: Activity) {
   }
 
   fun bind(binder: IBinder) {
+    if(!listening && android.os.Build.VERSION.SDK_INT>=31) {
+      listening=true
+      audioManager.registerAudioDeviceCallback(devices,Handler(Looper.getMainLooper()))
+      refreshRoute()
+    }
     peer = Messenger(binder)
     send(RoomVoiceBridge.OBSERVE, reply = observer)
   }
 
   fun disconnected() {
+    dispose()
     peer = null
     stopTalking()
     status = RoomVoiceState()
@@ -106,6 +175,7 @@ internal class GameRoomVoice(private val activity: Activity) {
     held = false
     touchOwner = null
     controllerOwner = null
+    ownerKey=null
     send(RoomVoiceBridge.TALK, false)
   }
 
@@ -115,6 +185,19 @@ internal class GameRoomVoice(private val activity: Activity) {
   }
 
   fun handleController(event: KeyEvent): Boolean {
+    // Route the matching release first, even if the overlay or the binding changed.
+    if(controllerOwner==event.deviceId && event.keyCode==ownerKey) {
+      if(event.action==KeyEvent.ACTION_UP || event.isCanceled) releaseHold()
+      return true
+    }
+    if (event.keyCode==code && available && panel.visibility!=View.VISIBLE && status.link==VoiceLink.READY) {
+      if(event.action==KeyEvent.ACTION_DOWN && !event.isCanceled && event.repeatCount==0 && controllerOwner==null) {
+        ownerKey=event.keyCode
+        controllerOwner=event.deviceId
+        startTalking(true)
+      } else if((event.action==KeyEvent.ACTION_UP || event.isCanceled) && controllerOwner==event.deviceId) releaseHold()
+      return true
+    }
     if (panel.visibility != View.VISIBLE) return false
     val focus = panel.findFocus()?.takeIf(View::isEnabled) ?: listen
     val active = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
@@ -122,7 +205,8 @@ internal class GameRoomVoice(private val activity: Activity) {
       KeyEvent.KEYCODE_BUTTON_B -> if (event.action == KeyEvent.ACTION_UP) collapse()
       KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> {
         if (focus === ptt) {
-          if (active) {
+          if (active && controllerOwner==null) {
+            ownerKey=event.keyCode
             controllerOwner = event.deviceId
             startTalking(hold = true)
           }
@@ -176,6 +260,7 @@ internal class GameRoomVoice(private val activity: Activity) {
   private fun render() {
     view.visibility = if (available) View.VISIBLE else View.GONE
     if (!available) collapse()
+    if(status.link!=VoiceLink.READY) { if(held) releaseHold(); clearRoute() }
     label.text = status.speakingLabel(activity) ?: activity.getString(status.link.statusLabel())
     listen.setText(if (status.link == VoiceLink.OFF) R.string.room_voice_listen_on else R.string.room_voice_listen_off)
     mic.setText(if (status.requested) R.string.room_voice_mic_off else R.string.room_voice_mic_on)
@@ -197,6 +282,7 @@ internal class GameRoomVoice(private val activity: Activity) {
     if (held) stopTalking()
     touchOwner = null
     controllerOwner = null
+    ownerKey=null
   }
 
   private fun send(what: Int, enabled: Boolean = false, reply: Messenger? = null) {

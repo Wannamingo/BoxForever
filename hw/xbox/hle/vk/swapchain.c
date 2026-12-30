@@ -66,6 +66,7 @@ typedef struct PsFrame {
     VkFence done;               /* completion when timelines are unavailable */
 #ifdef HAKUX_FRAME_GENERATION_QA
     uint64_t fg_token;
+    bool fg_async;
 #endif
     bool ramp_stale;            /* its share of the ramp buffer is behind */
 } PsFrame;
@@ -136,15 +137,23 @@ static struct {
     uint64_t source_ns, key, serial, report_ns;
     uint64_t next_token;
     HleFgBudget budget;
+    HleFgSlow slow;
+    unsigned slow_midpoints, relit;
+    bool previous_mid, previous_cut;
     HleFgState state;
     unsigned real, generated, scene_fallbacks;
-    bool enabled, have_history, show_real, synthetic;
+    uint64_t gpu_total_ns;
+    unsigned gpu_samples, async_presents;
+    bool enabled, have_history, show_real, synthetic, tried_reduced;
 } g_fg;
 
 static void reset_framegen_history(void)
 {
     g_fg.have_history = false;
-    g_fg.budget.stable = 0;
+    g_fg.budget.stable = g_fg.budget.good_samples = 0;
+    g_fg.budget.previous_interval_ns = 0;
+    g_fg.slow = (HleFgSlow){0};
+    g_fg.previous_mid = g_fg.previous_cut = false;
     g_fg.source_ns = 0;
     g_fg.show_real = false;
 }
@@ -172,6 +181,7 @@ bool hle_present_framegen_enable(bool enable, uint64_t slot_ns, HleFgState bypas
         g_fg.enabled = enable;
         g_fg.report_ns = 0;
         g_fg.real = g_fg.generated = g_fg.scene_fallbacks = 0;
+        g_fg.gpu_total_ns = g_fg.gpu_samples = g_fg.async_presents = g_fg.slow_midpoints = g_fg.relit = 0;
         if (enable) framegen_state(HLE_FG_WARMING_UP);
     }
     if (slot_ns) g_fg.budget.slot_ns = slot_ns;
@@ -179,7 +189,8 @@ bool hle_present_framegen_enable(bool enable, uint64_t slot_ns, HleFgState bypas
         if (bypass == HLE_FG_OFF) g_fg.budget = (HleFgBudget){0};
         framegen_state(bypass);
     }
-    return g_fg.show_real || (enable && g_fg.engine && g_fg.budget.stable == HLE_FG_STABLE_INTERVALS &&
+    return g_fg.show_real || (enable && g_fg.engine &&
+                             (g_fg.budget.stable == HLE_FG_STABLE_INTERVALS || g_fg.slow.active) &&
                              (uint64_t)hle_now_ns() >= g_fg.budget.cooldown_until_ns);
 }
 
@@ -204,12 +215,18 @@ static void collect_framegen(void)
         const bool complete = frame->value <= g_ps.completed ||
             (!g_hvk.caps.timeline && T.vkGetFenceStatus(g_hvk.dev, frame->done) == VK_SUCCESS);
         if (!complete) continue;
-        bool fallback = false;
+        bool fallback = false, relit = false;
         uint64_t gpu_ns = 0;
-        if (hle_fg_result(g_fg.engine, slot, &fallback, &gpu_ns)) {
+        if (hle_fg_result(g_fg.engine, slot, &fallback, &relit, &gpu_ns)) {
             hle_frames_fg_result(frame->fg_token, fallback, gpu_ns);
-            hle_fg_cost(&g_fg.budget, hle_now_ns(), gpu_ns);
+            hle_fg_cost(&g_fg.budget, hle_now_ns(), gpu_ns, frame->fg_async);
+            if (gpu_ns) {
+                g_fg.gpu_total_ns += gpu_ns;
+                ++g_fg.gpu_samples;
+            }
             g_fg.scene_fallbacks += fallback;
+            g_fg.relit += relit;
+            g_fg.previous_cut = fallback;
         }
         frame->fg_token = 0;
     }
@@ -229,7 +246,7 @@ uint64_t hle_presented_frames(uint64_t *interval_ns)
 
 uint64_t hle_last_window_present_ns(void)
 {
-    return g_window_present_ns;
+    return __atomic_load_n(&g_window_present_ns, __ATOMIC_RELAXED);
 }
 
 /* Kept outside the surface's lifetime. Neutral values retain the old gamma/SGSR path exactly. */
@@ -1210,19 +1227,24 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
         }
         if (g_fg.enabled) {
             if (!g_fg.report_ns) g_fg.report_ns = (uint64_t)start;
+            if (synthetic && !cpu_wait) ++g_fg.async_presents;
+            if (synthetic && g_fg.slow.active) ++g_fg.slow_midpoints;
             if (synthetic) ++g_fg.generated;
             else if (g_ps.have && (g_ps.f.gen != g_presented_gen || g_ps.f.swap_id != g_presented_swap)) ++g_fg.real;
             const uint64_t sample = (uint64_t)start - g_fg.report_ns;
             if (sample >= 1000000000ull) {
-                hle_log("BoxForever-ZeroFG", "queued: real=%.1f midpoints=%.1f total=%.1f fps, scene-fallbacks=%u",
+                hle_log("BoxForever-ZeroFG", "queued: real=%.1f midpoints=%.1f total=%.1f fps, scene-fallbacks=%u gpu-us=%.0f samples=%u async=%u slow=%u relit=%u",
                         g_fg.real * 1e9 / sample, g_fg.generated * 1e9 / sample,
-                        (g_fg.real + g_fg.generated) * 1e9 / sample, g_fg.scene_fallbacks);
+                        (g_fg.real + g_fg.generated) * 1e9 / sample, g_fg.scene_fallbacks,
+                        g_fg.gpu_samples ? g_fg.gpu_total_ns / (1000.0 * g_fg.gpu_samples) : 0.0, g_fg.gpu_samples,
+                        g_fg.async_presents, g_fg.slow_midpoints, g_fg.relit);
                 g_fg.report_ns = (uint64_t)start;
                 g_fg.real = g_fg.generated = g_fg.scene_fallbacks = 0;
+                g_fg.gpu_total_ns = g_fg.gpu_samples = g_fg.async_presents = g_fg.slow_midpoints = g_fg.relit = 0;
             }
         }
 #endif
-        g_window_present_ns = (uint64_t)start;
+        __atomic_store_n(&g_window_present_ns, (uint64_t)start, __ATOMIC_RELAXED);
         g_ps.shown = true;
         g_ps.shown_key = key;
         if (g_ps.have && !synthetic) {
@@ -1231,9 +1253,9 @@ static void present_submitted(bool cpu_wait, uint64_t key, uint32_t shader_gen, 
                 g_presented_gen = g_ps.f.gen;
                 g_presented_swap = g_ps.f.swap_id;
                 if (g_guest_present_ns) {
-                    g_guest_present_interval = g_window_present_ns - g_guest_present_ns;
+                    g_guest_present_interval = (uint64_t)start - g_guest_present_ns;
                 }
-                g_guest_present_ns = g_window_present_ns;
+                g_guest_present_ns = (uint64_t)start;
                 g_presented_frames++;
             }
             shader_presented(shader_gen, shader_fallback);
@@ -1277,6 +1299,11 @@ HlePresentFlush hle_present_flush_pending(void)
     return g_ps.failed ? HLE_PRESENT_FAILED : HLE_PRESENT_READY;
 }
 
+bool hle_present_timing_available(void)
+{
+    return g_hvk.caps.display_timing && T.vkGetPastPresentationTimingGOOGLE;
+}
+
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key)
 {
 #ifdef HAKUX_FRAME_GENERATION_QA
@@ -1301,8 +1328,9 @@ bool hle_present_wait_for_front(uint64_t deadline_ns)
     return hle_disp_wait_for_front(g_ps.have, g_ps.unchanged_gen, g_ps.f.swap_id, deadline_ns);
 }
 
-bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h)
+bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h, bool *retry)
 {
+    *retry = false;
     if (g_ps.failed || !hle_vk_ready() || hle_vk_lost()) {
         return false;
     }
@@ -1354,6 +1382,7 @@ bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h)
     const int64_t ta0 = hle_now_ns();
     r = hle_present_acquire_image(T.vkAcquireNextImageKHR, g_hvk.dev, g_ps.sc, f->acquired, &g_ps.idx);
     const int64_t acquire_elapsed = hle_now_ns() - ta0;
+    *retry = r == VK_TIMEOUT || r == VK_NOT_READY;
     g_acquire_ns += acquire_elapsed;
     hle_frame_trace("acquire", "%u %u vk_epoch=%u start=%lld duration=%lld result=%d",
                     attempted.epoch, attempted.swap, g_ps.timing_epoch, (long long)ta0,
@@ -1648,6 +1677,13 @@ static void loupe_axis(float *dst0, float *dst1, float *uv0, float *uv1, float p
 }
 
 #ifdef HAKUX_FRAME_GENERATION_QA
+static HleFrameGen *create_framegen(const HleDispFrame *f, bool reduced)
+{
+    return hle_fg_create(&T, g_hvk.inst, g_hvk.phys, g_hvk.dev,
+                         g_hvk.caps.framegen_api, g_hvk.qfam, g_hvk.caps.sync2,
+                         g_hvk.caps.framegen_float16, f->w, f->h, PS_FRAMES, reduced);
+}
+
 static VkImageView framegen_source(VkCommandBuffer cmd, uint64_t key, bool eligible, uint64_t desired_ns)
 {
     g_fg.synthetic = false;
@@ -1672,13 +1708,24 @@ static VkImageView framegen_source(VkCommandBuffer cmd, uint64_t key, bool eligi
     const uint64_t interval = g_fg.source_ns && f->source_ns > g_fg.source_ns ?
                               f->source_ns - g_fg.source_ns : 0;
     g_fg.source_ns = f->source_ns;
-    if (!hle_fg_cadence(&g_fg.budget, interval)) {
+    const uint64_t now = hle_now_ns();
+    const bool async_capable = hle_fg_async_capable(g_hvk.caps.timeline, hle_quirk(HLE_QUIRK_PRESENT_CPU_WAIT),
+                                                    g_hvk.props.vendorID, g_hvk.props.deviceName, f->w, f->h);
+    const uint64_t origin = hle_fg_budget_origin(now, f->source_ns, f->front_ns,
+                                                 g_fg.budget.slot_ns, async_capable);
+    const bool normal = hle_fg_queued_cadence(&g_fg.budget, interval, now, f->source_ns, origin);
+    const bool slow = hle_fg_slow_cadence(&g_fg.slow, interval, normal);
+    const bool rest = hle_fg_rest_history(&g_fg.budget, &g_fg.slow, g_fg.previous_mid);
+    const bool late = hle_fg_late_original(slow, g_fg.budget.slot_ns, now, g_guest_present_ns);
+    if ((!normal && !slow) || rest || late) {
+        g_fg.previous_mid = false;
         g_fg.have_history = false;
         framegen_state(HLE_FG_WARMING_UP);
         return VK_NULL_HANDLE;
     }
 
-    if (!hle_fg_has_budget(&g_fg.budget, hle_now_ns(), f->source_ns, desired_ns, framegen_in_flight())) {
+    if (!hle_fg_has_budget(&g_fg.budget, now, origin, desired_ns, framegen_in_flight())) {
+        g_fg.previous_mid = false;
         g_fg.have_history = false;
         framegen_state(HLE_FG_BUDGET);
         return VK_NULL_HANDLE;
@@ -1689,20 +1736,39 @@ static VkImageView framegen_source(VkCommandBuffer cmd, uint64_t key, bool eligi
             wait_value(g_ps.submitted, 1000000000ull) != VK_SUCCESS) return VK_NULL_HANDLE;
         collect_framegen();
         hle_fg_destroy(g_fg.engine);
+        g_fg.tried_reduced = hle_fg_start_reduced(g_hvk.props.vendorID, g_hvk.props.deviceName, f->w, f->h);
+        g_fg.budget.slow_samples = g_fg.budget.good_samples = 0;
         g_fg.width = f->w;
         g_fg.height = f->h;
         g_fg.have_history = false;
-        g_fg.engine = hle_fg_create(&T, g_hvk.inst, g_hvk.phys, g_hvk.dev,
-                                   g_hvk.caps.framegen_api, g_hvk.qfam, g_hvk.caps.sync2,
-                                   g_hvk.caps.framegen_float16, f->w, f->h, PS_FRAMES);
+        g_fg.engine = create_framegen(f, g_fg.tried_reduced);
+        if (!g_fg.engine && g_fg.tried_reduced) {
+            /* Some drivers may support the original path but lack linear blit. */
+            g_fg.engine = create_framegen(f, false);
+        }
+    } else if (g_fg.engine && !g_fg.tried_reduced && hle_fg_reduce(&g_fg.budget, f->w, f->h)) {
+        /* Retire all users before swapping the engine. A failed trial must
+         * leave the original engine usable and avoid a retry every frame. */
+        if (wait_value(g_ps.submitted, 1000000000ull) != VK_SUCCESS) return VK_NULL_HANDLE;
+        collect_framegen();
+        g_fg.tried_reduced = true;
+        HleFrameGen *reduced = create_framegen(f, true);
+        if (reduced) {
+            hle_fg_destroy(g_fg.engine);
+            g_fg.engine = reduced;
+            g_fg.have_history = false;
+            g_fg.budget.gpu_ns = 0;
+        }
     }
     if (!g_fg.engine) {
         framegen_state(HLE_FG_UNAVAILABLE);
         return VK_NULL_HANDLE;
     }
 
-    VkImageView midpoint = hle_fg_record(g_fg.engine, cmd, g_ps.cur, f->img, f->view,
-                                         g_fg.have_history);
+    const bool interpolate = g_fg.have_history &&
+        hle_fg_allow_midpoint(&g_fg.budget, &g_fg.slow, g_fg.previous_mid, g_fg.previous_cut);
+    VkImageView midpoint = hle_fg_record(g_fg.engine, cmd, g_ps.cur, f->img, f->view, interpolate);
+    g_fg.previous_mid = midpoint != VK_NULL_HANDLE;
     framegen_state(midpoint ? HLE_FG_ACTIVE : HLE_FG_WARMING_UP);
     g_fg.have_history = true;
     g_fg.synthetic = g_fg.show_real = midpoint != VK_NULL_HANDLE;
@@ -1878,7 +1944,21 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
      * which waited (3-6 ms a refresh) with the queue's lock held, the render
      * thread's submits waiting on it; Halo 2 lost 2% of its frames to GL's
      * presenter. The wait is ours there, unlocked. */
-    const bool cpu_wait = !g_hvk.caps.timeline || hle_quirk(HLE_QUIRK_PRESENT_CPU_WAIT);
+    bool cpu_wait = !g_hvk.caps.timeline || hle_quirk(HLE_QUIRK_PRESENT_CPU_WAIT);
+#ifdef HAKUX_FRAME_GENERATION_QA
+    /* WSI waits on the per-image semaphore. Keep the driver's original
+     * path while warming up or bypassing generation, including 60 Hz. */
+    const bool capable = g_ps.have &&
+        hle_fg_async_capable(g_hvk.caps.timeline, cpu_wait, g_hvk.props.vendorID,
+                             g_hvk.props.deviceName, g_ps.f.w, g_ps.f.h);
+    const bool fg_async = g_fg.synthetic && capable;
+    const bool plain = !fxaa && !shader && !slang_view && !loupe && upscale == HLE_UPSCALE_BILINEAR;
+    const bool async_real = !g_fg.synthetic &&
+        hle_fg_async_original(capable, plain, g_fg.enabled, g_fg.have_history);
+    if (fg_async || async_real) {
+        cpu_wait = false;
+    }
+#endif
     const uint64_t value = g_ps.submitted + 1;
     VkSemaphoreSubmitInfo wait = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = f->acquired,
                                    .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT };
@@ -1909,7 +1989,10 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
         g_ps.submitted = value;
         f->value = value;
 #ifdef HAKUX_FRAME_GENERATION_QA
-        if (g_fg.synthetic) f->fg_token = ++g_fg.next_token;
+        if (g_fg.synthetic) {
+            f->fg_token = ++g_fg.next_token;
+            f->fg_async = fg_async;
+        }
 #endif
     } else {
         hle_frames_failure(presented_id(), HLE_FRAME_SUBMIT);
@@ -1939,7 +2022,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
                 "held it %.1f ms/s, its presents %.1f; it waited %.1f ms/s for its passes (%s), %.1f for images",
                 hle_vk_queue_wait_ns() / 1e6 / s, g_submit_ns / 1e6 / s, g_present_ns / 1e6 / s,
                 g_wait_ns / 1e6 / s,
-                hle_quirk(HLE_QUIRK_PRESENT_CPU_WAIT) ? "each before its present" : "the present waits on the GPU",
+                hle_quirk(HLE_QUIRK_PRESENT_CPU_WAIT) ? "host wait by default" : "the present waits on the GPU",
                 g_acquire_ns / 1e6 / s);
         g_submit_ns = g_present_ns = g_wait_ns = g_acquire_ns = 0;
         s_t0 = now;

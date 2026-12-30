@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Quarter steps. Round shared edges identically for scissors, clears and copies. */
-enum { HLE_SCALE_MIN = 2, HLE_SCALE_NATIVE = 4, HLE_SCALE_DYNAMIC_MAX = 8, HLE_SCALE_MAX = 16 };
+enum { HLE_SCALE_MIN = 2, HLE_SCALE_NATIVE = 4, HLE_SCALE_DYNAMIC_MAX = 12, HLE_SCALE_MAX = 16 };
 
 static inline int32_t hle_scale_edge(int32_t edge, uint32_t steps)
 {

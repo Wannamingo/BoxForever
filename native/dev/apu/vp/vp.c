@@ -933,10 +933,11 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
         break;
     case SE2FE_IDLE_VOICE:
         if (d->regs[NV_PAPU_FETFORCE1] & NV_PAPU_FETFORCE1_SE2FE_IDLE_VOICE) {
-            d->regs[NV_PAPU_FECTL] &= ~NV_PAPU_FECTL_FEMETHMODE;
-            d->regs[NV_PAPU_FECTL] |= NV_PAPU_FECTL_FEMETHMODE_TRAPPED;
-            d->regs[NV_PAPU_FECTL] &= ~NV_PAPU_FECTL_FETRAPREASON;
-            d->regs[NV_PAPU_FECTL] |= NV_PAPU_FECTL_FETRAPREASON_REQUESTED;
+            /* The handler must see the method, parameter and reason together. */
+            const uint32_t ctl = apu_ld(&d->regs[NV_PAPU_FECTL]);
+            apu_st_rel(&d->regs[NV_PAPU_FECTL],
+                       (ctl & ~(NV_PAPU_FECTL_FEMETHMODE | NV_PAPU_FECTL_FETRAPREASON)) |
+                       NV_PAPU_FECTL_FEMETHMODE_TRAPPED | NV_PAPU_FECTL_FETRAPREASON_REQUESTED);
             apu_idle_trace(APU_IDLE_RAISE, argument);
             DPRINTF("idle voice %d\n", argument);
             apu_st(&d->set_irq, true);
@@ -2497,6 +2498,35 @@ static void voice_work_finalize(MCPXAPUState *d)
     vwd->workers = NULL;
 }
 
+/* The frame releases an idle voice's lock during the walk. Between
+ * voice_take and the trap the guest may unlink, lock or restart it. Only
+ * walk again when submitting a trap, under fe_spin, without taking a
+ * batch voice lock. An invalid link or a cycle must not stall the SE. */
+static bool idle_still_listed(MCPXAPUState *d, uint16_t voice)
+{
+    uint8_t *c = apu_ld_acq(&d->vp.voice_cache);
+    if (is_voice_locked(d, voice) ||
+        voice_get_mask_nolock(d, c, voice, NV_PAVS_VOICE_PAR_STATE,
+                              NV_PAVS_VOICE_PAR_STATE_ACTIVE_VOICE)) {
+        return false;
+    }
+    for (unsigned list = 0; list < ARRAY_SIZE(voice_list_regs); ++list) {
+        uint32_t v = apu_ld(&d->regs[voice_list_regs[list].top]);
+        for (unsigned i = 0; i < MCPX_HW_MAX_VOICES && v < MCPX_HW_MAX_VOICES; ++i) {
+            if (v == voice) return true;
+            v = voice_get_mask_nolock(d, c, v, NV_PAVS_VOICE_TAR_PITCH_LINK,
+                                      NV_PAVS_VOICE_TAR_PITCH_LINK_NEXT_VOICE_HANDLE);
+        }
+    }
+    return false;
+}
+
+static bool fe_running(MCPXAPUState *d)
+{
+    return (apu_ld_acq(&d->regs[NV_PAPU_FECTL]) & NV_PAPU_FECTL_FEMETHMODE) ==
+           NV_PAPU_FECTL_FEMETHMODE_FREE_RUNNING;
+}
+
 /* The SE reports the idle voices on its lists to the FE, one trap at a time:
  * on the hardware a pass reports each of them, in list order, and the guest
  * releases those it wants gone. Here a frame reports one, the next after the
@@ -2524,7 +2554,7 @@ static void idle_report(MCPXAPUState *d, const uint16_t *idle, unsigned n)
      * the guest's methods run on its CPU meanwhile); only tried: the walk
      * holds the voice locks of its batch, which a guest write may be waiting
      * on (a voice not reported now is in a later frame: it stays listed) */
-    if ((d->regs[NV_PAPU_FECTL] & NV_PAPU_FECTL_FEMETHMODE) != NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
+    if (fe_running(d) && idle_still_listed(d, idle[k])) {
         fe_method(d, SE2FE_IDLE_VOICE, idle[k]);
         off_notify_now(d, idle[k]);     /* its VOICE_OFF's, with the trap (voice_off) */
         g_idle_last = idle[k];
@@ -2547,6 +2577,10 @@ void mcpx_apu_vp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_P
     uint64_t listed[MCPX_HW_MAX_VOICES / 64] = {0};   /* the voices on a list now */
     uint16_t idle[MCPX_HW_MAX_VOICES];  /* the idle voices on them, in list order */
     unsigned nidle = 0;
+    /* A walk started during an earlier trap can retain the handle the
+     * handler has just released. Retry on the next GP frame after its
+     * acknowledgement. Do not pause mixing or discard pending VOICE_OFF. */
+    const bool may_report = fe_running(d);
 
     /* Process all voices, mixing each into the affected MIXBINs */
     for (int list = 0; list < 3; list++) {
@@ -2596,7 +2630,17 @@ void mcpx_apu_vp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_P
             d->regs[current] = d->regs[next];
         }
     }
-    idle_report(d, idle, nidle);
+    if (may_report) {
+        idle_report(d, idle, nidle);
+    }
+#ifdef HAKUX_FRAME_GENERATION_QA
+    else if (nidle && fe_running(d)) {
+        static unsigned deferred;
+        if (++deferred <= 4 || !(deferred % 128)) {
+            nc_log("hakuX-apu-idle", "walk crossed trap ack, deferred=%u", deferred);
+        }
+    }
+#endif
     /* the guest's VOICE_OFFs (voice_off): notified once their voice has
      * left the lists, its release done */
     for (unsigned w = 0; w < MCPX_HW_MAX_VOICES / 64; w++) {

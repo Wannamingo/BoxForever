@@ -302,13 +302,13 @@ object Controllers {
   fun connected(): List<InputDevice> =
     InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }.filter { isGameController(it) }
 
-  /** Some digital controllers expose Start/Select but no Guide button or analog sticks. */
-  fun menuOnSelect(d: InputDevice?): Boolean {
+  /** Digital pads can send Select + Start even when they have no analog sticks. */
+  fun supportsMenuChord(d: InputDevice?): Boolean {
     if (d == null || d.isVirtual ||
       !(d.supportsSource(InputDevice.SOURCE_GAMEPAD) || d.supportsSource(InputDevice.SOURCE_JOYSTICK) ||
         d.supportsSource(InputDevice.SOURCE_DPAD))) return false
-    val keys = d.hasKeys(KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_MODE)
-    return keys[0] && keys[1] && !keys[2]
+    val keys = d.hasKeys(KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT)
+    return keys[0] && keys[1]
   }
 
   /**

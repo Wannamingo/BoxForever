@@ -92,6 +92,13 @@ class GameOverrides(context: Context, val game: String) {
     profile in TouchControlProfile.availableForGame(game) &&
       sp.edit().putString(key(GameSetting.TOUCH_PROFILE), profile.id).commit()
 
+  internal fun saveLimits(fps:Int?,scale:Float?):Boolean {
+    val editor=sp.edit()
+    if(fps!=null) editor.putString(key(GameSetting.FPS_LIMIT),fps.toString())
+    if(scale!=null) editor.putString(key(GameSetting.RENDER_SCALE),RenderScale.format(scale))
+    return editor.commit()
+  }
+
   internal fun saveAspect(value: String): Boolean =
     sp.edit().putString(key(GameSetting.ASPECT), value).commit()
 
@@ -131,8 +138,9 @@ class GameOverrides(context: Context, val game: String) {
     .putString(key(GameSetting.GAMMA), PictureControl.GAMMA.sanitize(gamma).toString())
     .commit()
 
-  fun applyGraphicsProfile(profile: GraphicsProfile) = sp.edit {
-    val options = profile.options
+  fun applyGraphicsProfile(profile: GraphicsProfile) = applyMeasured(profile.options)
+
+  fun applyMeasured(options: GraphicsOptions) = sp.edit {
     putString(key(GameSetting.RENDER_SCALE), RenderScale.format(options.scale))
     putString(key(GameSetting.FXAA), options.fxaa.toString())
     putString(key(GameSetting.UPSCALE), options.upscale)

@@ -35,6 +35,8 @@ const char *nc_state_load(const char *path);
 /* Whether the state at path can load into the running game: NULL, or why
  * not (another game or disc, a section this core can't read). */
 const char *nc_state_compat(const char *path);
+/* Preflight a restart with explicitly selected RAM. Zero keeps the current RAM. */
+const char *nc_state_compat_for_ram(const char *path, unsigned ram_mb);
 
 /* The state file being saved or loaded (its folder holds the game's blob
  * store, cache.c). */

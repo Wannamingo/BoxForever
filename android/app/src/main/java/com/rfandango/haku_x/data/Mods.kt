@@ -25,6 +25,7 @@ data class ModInfo(
   val sourceDigest: String? = null,
   /** The regions its "region:" line lists (ModRegions); 0: no such line, it fits every disc. */
   val regions: Int = 0,
+  val jmpBlob: String? = null,
 )
 
 /** A cheat (mods/README.md): its name, note, once, and its code lines as written. */
@@ -131,6 +132,7 @@ object ModCatalog {
       patches = patches,
       refresh = fields["refresh"]?.toIntOrNull() ?: 0,
       sourceDigest = fields["sourcedigest"],
+      jmpBlob = fields["jmpblob"],
       regions = fields["region"]?.let { ModRegions.parse(it) } ?: 0,
     )
   }

@@ -1,0 +1,67 @@
+<resources>
+<string name="hud_cycle">Режим мониторинга</string>
+<string name="classic_theme">Классический зелёный</string>
+<string-array name="hud_presets"><item>Свой режим</item><item>Минимальный</item><item>Стандартный</item><item>Расширенный</item><item>Диагностика</item></string-array>
+<string name="hud_refresh">Интервал обновления</string>
+<string name="hud_auto_color">Учитывать лимит при выборе цвета FPS</string>
+<string name="hud_drag">Перемещать панель касанием в игре</string>
+<string name="hud_graph">Время кадра Xbox и 1% Low</string>
+<string name="hw_only">Если датчик доступен</string>
+<string name="replace_binding">Заменить конфликтующее назначение?</string>
+<string name="restore_keys">Вернуть общие сочетания</string>
+<string name="capture_pair">Записать 2 или 3 кнопки</string>
+<string name="pad_test">Проверить геймпад</string>
+<string name="pad_prompt">Нажимайте кнопки и двигайте стики</string>
+<string name="long_binding">Удерживать 700 мс (для выхода всегда 3 с)</string>
+<string-array name="game_orientation"><item>Авто</item><item>Горизонтально</item><item>Обратная горизонтальная</item></string-array>
+<string name="orientation_label">Ориентация игры</string>
+<string name="periodic">Автосохранение каждые N минут</string>
+<string name="keep_versions">Хранить три предыдущих быстрых сохранения</string>
+<string name="undo_load">Создавать точку возврата перед быстрой загрузкой</string>
+<string name="quick_vibration">Вибрация при быстром сохранении</string>
+<string name="pre_update">Копировать игровые сохранения перед обновлением из приложения</string>
+
+<string name="recovery327">Восстановить сохранение или отменить загрузку</string>
+<string name="undo327">Отменить быструю загрузку</string>
+<string name="history327">Предыдущее быстрое сохранение</string>
+<string name="trash327">Удалённый слот</string>
+<string name="no_free327">Освободите ручной слот для восстановления копии</string>
+<string name="state_version327">Состояние создано в другой версии. Проверить совместимость и продолжить?</string>
+<string name="graphics327">Графика · следующий запуск</string>
+<string name="bindptt">Назначить кнопку рации</string>
+<string name="ptt_press">Нажмите кнопку геймпада. Назад сбрасывает назначение.</string>
+<string name="voice_route">Аудиоустройство голосового чата</string>
+<string name="default_route">Выбор системы</string>
+<string name="route_failed">Аудиоустройство недоступно</string>
+
+<string name="manual327">Применение отключит автоматический профиль для этой игры.</string>
+
+<string name="layout327">Раскладка геймпада</string>
+<string name="layout_hint327">Заменить назначения кнопок, сохранив настройку стиков и макросы</string>
+<string-array name="layout_names327"><item>Xbox · A B X Y</item><item>PlayStation · × ○ □ △</item><item>Nintendo · B A Y X</item><item>Портативная консоль · Android</item></string-array>
+<string name="recommended327">Применить профиль по результатам замера</string>
+<string name="experimental327">Экспериментально</string>
+<string name="risk327">Влияет на совместимость</string>
+<string name="restart327">После перезапуска</string>
+<string name="live327">Во время игры</string>
+<string name="export327">Экспорт копии сохранений перед обновлением</string>
+<string name="hold327">Удерживайте для выхода · %1$d с</string>
+
+<string name="shown_desc">Уникальные кадры игры, показ которых подтвердил Android. При отсутствии данных оценка помечена знаком ≈.</string>
+<string name="guest_desc">Новые кадры виртуальной Xbox до вывода через Android.</string>
+<string name="queued_desc">Уникальные кадры, переданные на вывод. Часть может не попасть на экран.</string>
+<string name="fps_estimate">≈ %1$.1f FPS</string>
+
+<string name="normal327">Обычный режим</string>
+<string name="advanced327">Расширенный режим</string>
+<string name="performance327">Производительность</string>
+<string name="network327">Мультиплеер</string>
+<string name="storage327">Требуется %1$d МБ. Доступно %2$d МБ.</string>
+<string name="unknown327">Для архива нужен идентификатор игры. Слот сохранён без изменений.</string>
+<string name="reset327">Сбросить ввод</string>
+<string name="pad_help327">Зажмите две или три кнопки. Start подтверждает, Назад отменяет.</string>
+<string name="short327">Короткое нажатие</string>
+<string name="delete327">Удалить архив без возможности восстановления?</string>
+<string name="free327">Доступно %1$d МБ</string>
+<string name="pause_dynamic327">Включено динамическое разрешение. Масштаб ниже относится к фиксированному разрешению.</string>
+</resources>

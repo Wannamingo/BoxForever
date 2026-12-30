@@ -6,6 +6,7 @@
  * system ops (including the kernel-call trampolines' INT 0x3F) arrive through
  * the syscall path and are handed to the core's callback.
  */
+#include "native/cpu/jit_policy.h"
 #include "native/cpu/cpu.h"
 #include "native/cpu/rep_fault.h"
 
@@ -290,6 +291,17 @@ extern "C" NcCpu* nc_cpu_create(const NcCpuConfig* cfg, uint32_t fs_base) {
   FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "0");
   FEXCore::Config::Set(FEXCore::Config::CONFIG_TSOENABLED, "0");
   FEXCore::Config::Set(FEXCore::Config::CONFIG_MULTIBLOCK, "1");
+  // Keep multiblock linking, but bound the decoder's speculative work
+  // on a cold code path. This also applies when loading a state into a new CPU.
+  // Leave the upstream limit available for controlled comparisons.
+  char jit_request[PROP_VALUE_MAX] = "";
+#ifdef __ANDROID__
+  hle_prop_get("debug.hakux.jit_limit", jit_request);
+#endif
+  if (const char* limit = nc_jit_limit(getenv("NC_FEX_STOCK_BLOCKS"), jit_request)) {
+    FEXCore::Config::Set(FEXCore::Config::CONFIG_MAXINST, limit);
+    nc_log("hakuX-native", "cpu: FEX multiblock limit %s instructions", limit);
+  }
   // x87 at 64-bit precision: Xbox titles set the FPU to single/double precision.
   // A/B switch (NC_FEX_X87=80, or debug.hakux.fex_x87=80): the full 80-bit x87.
   bool x87_full = false;

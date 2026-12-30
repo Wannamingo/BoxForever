@@ -105,6 +105,30 @@ static void test_mvc2_sounds_entry(int fd, const char *host)
     HT_CHECK(!disc.mvc2_sounds_fix);
 }
 
+static void test_read_stats(int fd)
+{
+    const NcDisc disc = {.fd = fd};
+    const NcDiscFile file = {.sector = 0, .size = 32768};
+    uint8_t bytes[32768] = {0};
+    HT_CHECK(pwrite(fd, bytes, sizeof(bytes), 0) == sizeof(bytes));
+    const NcDiscStats bg = nc_disc_stats(false);
+    HT_CHECK(nc_disc_read_file(&disc, &file, 0, bytes, 2048));
+    HT_CHECK(nc_disc_stats(false).ops == bg.ops + 1);
+    nc_disc_mark_vcpu();
+    HT_CHECK(nc_disc_read_file(&disc, &file, 0, bytes, 0));
+    HT_CHECK(!nc_disc_read_file(&disc, &file, 1, bytes, sizeof(bytes)));
+    HT_CHECK(nc_disc_stats(true).ops == 0);
+    HT_CHECK(nc_disc_read_orig(&disc, &file, 0, bytes, 2048));
+    HT_CHECK(nc_disc_read_file(&disc, &file, 0, bytes, sizeof(bytes)));
+    const NcDiscStats s = nc_disc_stats(true);
+    HT_CHECK(s.ops == 2 && s.bytes == 34816 && s.small == 1 && s.errors == 0);
+    HT_CHECK(s.small_ns <= s.ns && s.small_slow == (s.small_ns > 2000000u));
+    const NcDisc bad = {.fd = -1};
+    HT_CHECK(!nc_disc_read_file(&bad, &file, 0, bytes, 1));
+    HT_CHECK(nc_disc_stats(true).errors == 1 && nc_disc_stats(true).bytes == s.bytes);
+    HT_CHECK(nc_disc_stats(false).ops == bg.ops + 1);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -116,6 +140,7 @@ int main(int argc, char **argv)
     if (fd >= 0) {
         test_tournament_file_lookup(fd);
         test_mvc2_sounds_entry(fd, argv[1]);
+        test_read_stats(fd);
         close(fd);
         unlink(argv[1]);
     }

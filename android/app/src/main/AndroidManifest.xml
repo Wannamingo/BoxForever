@@ -1,6 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:tools="http://schemas.android.com/tools"
+  xmlns:android="http://schemas.android.com/apk/res/android">
 
   <!-- The games' rumble, on the controllers (and a handheld's body). -->
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
   <uses-permission android:name="android.permission.VIBRATE" />
   <!-- hakuX's releases on GitHub: the check for a newer one and its APK
        (data/Updates.kt), installed by the system installer, which asks. -->
@@ -30,6 +32,12 @@
     android:appCategory="game"
     android:supportsRtl="true"
     android:theme="@style/Theme.HakuX">
+
+    <!-- Translation runs locally. ORT's optional telemetry initializer calls a
+         JNI method absent from the bundled Android runtime before app startup. -->
+    <provider
+      android:name="ai.onnxruntime.TelemetryInitializer"
+      tools:node="remove" />
 
     <service
       android:name=".data.CompatibilityReportJob"

@@ -13,4 +13,5 @@
   <string name="settings_backup_failed">Не удалось прочитать или сохранить резервную копию настроек. Выберите файл настроек BoxForever.</string>
   <string name="settings_backup_working">Обработка настроек…</string>
   <string name="settings_backup_game_running">Перед импортом настроек закройте запущенную игру.</string>
+  <string name="settings_backup_export_failed">Не удалось сохранить резервную копию настроек.</string>
 </resources>

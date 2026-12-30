@@ -1,0 +1,25 @@
+<resources>
+    <string name="menu_button_title">Кнопка меню</string>
+    <string name="menu_mode">Видимость</string>
+    <string name="menu_size">Размер относительно раскладки</string>
+    <string name="menu_opacity">Непрозрачность кнопки</string>
+    <string name="menu_gesture">Удержание тремя пальцами</string>
+    <string name="menu_timeout">Скрывать через</string>
+    <string name="menu_seconds">%1$d с</string>
+    <string name="menu_mode_auto">Автоматически</string>
+    <string name="menu_mode_always">Всегда показывать</string>
+    <string name="menu_mode_timed">Автоскрытие</string>
+    <string name="menu_mode_hidden">Скрыть после проверки</string>
+    <string name="menu_hint">Переместить кнопку можно в редакторе раскладки. Эти параметры действуют только на кнопку меню во время игры.</string>
+    <string name="menu_gesture_note">Чтобы открыть меню, удерживайте три пальца одну секунду на свободном участке экрана вне элементов управления.</string>
+    <string name="menu_auto_note">При сенсорном управлении кнопка видна всегда. С внешним геймпадом она исчезает и возвращается по касанию свободного места. Со встроенным геймпадом она скроется после первого открытия меню с него.</string>
+    <string name="menu_always_note">Кнопка остаётся на экране даже при скрытом сенсорном управлении.</string>
+    <string name="menu_timed_note">Коснитесь свободного места, чтобы вернуть кнопку. В режиме светового пистолета отдельная кнопка паузы остаётся доступной.</string>
+    <string name="menu_hidden_note">Кнопка останется на экране до открытия меню физической кнопкой или сочетанием. При отключении устройства или смене назначения она вернётся.</string>
+    <string name="menu_layout_opacity">Использовать непрозрачность из раскладки</string>
+    <string name="menu_shortcut_hint">Удерживая Select, нажмите Start. Ниже можно выбрать другое сочетание. Меню также открывается свободной кнопкой Guide или горячей клавишей клавиатуры.</string>
+    <string name="menu_verify">Проверка управления</string>
+    <string name="menu_verify_note">Назначение на геймпаде · %1$s\n\nВо время игры откройте меню этим сочетанием, кнопкой Guide или с физической клавиатуры. До успешной проверки экранная кнопка останется доступной.</string>
+    <string name="menu_verify_play">Проверить в игре</string>
+    <string name="menu_check_play">Чтобы скрыть экранную кнопку, откройте меню с геймпада или клавиатуры.</string>
+</resources>

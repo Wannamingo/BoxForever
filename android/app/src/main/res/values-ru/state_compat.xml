@@ -1,0 +1,4 @@
+<resources>
+  <string name="state_other_build">Состояние создано в другой версии BoxForever. Если игра сообщит о повреждении сохранения, откажитесь от удаления. Запустите игру без состояния и загрузите сохранение с диска Xbox.</string>
+  <string name="state_load_anyway">Загрузить состояние</string>
+</resources>

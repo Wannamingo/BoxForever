@@ -22,6 +22,7 @@
  * interrupt line 5, its frame thread, and its settings. */
 
 #include "native/dev/apu/apu_int.h"
+#include "native/dev/apu/output_policy.h"
 #include "native/kernel/kernel.h"
 #include "native/core/mmio.h"
 #include "native/core/vm.h"
@@ -29,6 +30,7 @@
 
 /* HAKUX_APU_STATS=1 -> 1 Hz hakuX-apu line (audio evidence) */
 static bool g_apu_stats;
+static uint32_t g_output_title;
 static int g_apu_fifo_min = INT_MAX, g_apu_fifo_max;
 extern uint32_t g_vp_oob_clamps;
 extern uint32_t g_vp_held_skips, g_vp_held_waits, g_vp_held_wait_max_us, g_vp_held_run_max; /* vp.c voice_take */
@@ -135,7 +137,8 @@ static void update_irq(MCPXAPUState *d)
     pthread_mutex_lock(&d->irq_lock);
     const bool trace = __atomic_load_n(&nc_apu_timeline_enabled, __ATOMIC_RELAXED);
     const bool was_up = trace && (nc_irq_lines() & (1u << MCPX_APU_IRQ));
-    if (d->regs[NV_PAPU_FECTL] & NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
+    if ((apu_ld_acq(&d->regs[NV_PAPU_FECTL]) & NV_PAPU_FECTL_FEMETHMODE) ==
+        NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
         apu_or(&d->regs[NV_PAPU_ISTS], NV_PAPU_ISTS_FETINTSTS);
     }
     if ((d->regs[NV_PAPU_IEN] & NV_PAPU_ISTS_GINTSTS) &&
@@ -243,7 +246,8 @@ static void mcpx_apu_write(MCPXAPUState *d, uint32_t addr, uint64_t val,
             apu_ld(&d->regs[NV_PAPU_FEDECMETH]) == SE2FE_IDLE_VOICE) {
             apu_idle_trace(APU_IDLE_ACK, apu_ld(&d->regs[NV_PAPU_FEDECPARAM]));
         }
-        apu_st(&d->regs[addr], val);
+        /* Publish the guest's voice list edits before the next SE walk. */
+        apu_st_rel(&d->regs[addr], val);
         pthread_cond_broadcast(&d->cond);
         break;
     case NV_PAPU_SECTL:
@@ -365,6 +369,21 @@ static void sleep_until(MCPXAPUState *d, int64_t deadline_us)
     }
 }
 
+static ApuOutputLimits output_limits(const MCPXAPUState *d, unsigned speed)
+{
+    const int rewind = apu_out_rewind_buffered() ? apu_out_rewind_reserve(speed) : 0;
+    ApuOutputLimits limits = apu_output_limits(apu_ld(&g_output_title), speed,
+                                               d->monitor.device_buffer_bytes,
+                                               d->monitor.fifo_capacity_bytes,
+                                               sizeof(d->monitor.frame_buf), rewind,
+                                               apu_out_burst_frames());
+    if (!d->monitor.primed) {
+        limits.low = MAX(limits.low, d->monitor.prime_bytes);
+        limits.high = MAX(limits.high, limits.low);
+    }
+    return limits;
+}
+
 static void throttle(MCPXAPUState *d)
 {
     const unsigned speed = nc_ke_speed();
@@ -391,17 +410,8 @@ static void throttle(MCPXAPUState *d)
 
     int64_t start_us = apu_host_us();
     int queued_bytes = apu_out_queued();
-    int low = d->monitor.queued_bytes_low;
-    int high = d->monitor.queued_bytes_high;
-    if (apu_out_rewind_buffered()) {
-        /* At 2x on the G57 the APU can take longer to catch up after the
-         * snapshot. Size the reserve in output time and leave one EP frame. */
-        const int room = d->monitor.fifo_capacity_bytes - (int)sizeof(d->monitor.frame_buf);
-        const int step = d->monitor.device_buffer_bytes;
-        const int reserve = apu_out_rewind_reserve(speed);
-        low = MAX(low, MIN(reserve, room - step));
-        high = MIN(room, MAX(high, low + 2 * step));
-    }
+    const ApuOutputLimits limits = output_limits(d, speed);
+    const int low = limits.low, high = limits.high;
 
     while (!apu_ld(&d->exiting) && !nc_paused() &&
            queued_bytes >= high) {
@@ -547,6 +557,12 @@ static void se_frame(MCPXAPUState *d)
 
         if (d->monitor.fifo_capacity_bytes > 0) {
             apu_out_push(d->monitor.frame_buf, sizeof(d->monitor.frame_buf));
+            /* Prime once with real PCM, before AAudio can request its first
+             * block. The callback never waits and retains all gap counters. */
+            if (!d->monitor.primed && apu_out_queued() >= output_limits(d, nc_ke_speed()).low) {
+                d->monitor.primed = true;
+                apu_out_start();
+            }
         }
         memset(d->monitor.frame_buf, 0, sizeof(d->monitor.frame_buf));
     }
@@ -592,25 +608,24 @@ static void monitor_init(MCPXAPUState *d)
 {
     const char *st = getenv("HAKUX_APU_STATS");
     g_apu_stats = st && atoi(st) != 0;
-    d->monitor.queued_bytes_low = 0;
-    d->monitor.queued_bytes_high = 0;
+#ifdef HAKUX_FRAME_GENERATION_QA
+    if (!st) g_apu_stats = true;
+#endif
+    d->monitor.primed = false;
 
     int fifo_frames = getenv_int_clamped("NC_APU_FIFO_FRAMES", 3, 128, 48);
     int audio_samples = getenv_int_clamped("NC_APU_SAMPLES", 256, 4096, 512);
     int fifo_frame_bytes = sizeof(d->monitor.frame_buf);
     int fifo_capacity_bytes = fifo_frames * fifo_frame_bytes;
 
-    int drain_bytes = apu_out_open(fifo_capacity_bytes, audio_samples, &d->cond);
+    int drain_bytes = apu_out_open(fifo_capacity_bytes, audio_samples, &d->cond,
+                                   &d->monitor.prime_bytes);
     if (drain_bytes <= 0) {
         drain_bytes = audio_samples * 2 * sizeof(int16_t);
     }
     drain_bytes = MAX(drain_bytes, fifo_frame_bytes);
     d->monitor.fifo_capacity_bytes = fifo_capacity_bytes;
-    int max_high = MAX(d->monitor.fifo_capacity_bytes - fifo_frame_bytes,
-                       fifo_frame_bytes);
     d->monitor.device_buffer_bytes = drain_bytes;
-    d->monitor.queued_bytes_high = MIN(3 * drain_bytes, max_high);
-    d->monitor.queued_bytes_low = MIN(drain_bytes, d->monitor.queued_bytes_high);
 }
 
 void mcpx_apu_reset(MCPXAPUState *d)
@@ -755,6 +770,9 @@ static void config_init(void)
     g_apu_config.num_workers = getenv_int_clamped("NC_APU_WORKERS", 0, 64, g_apu_config.num_workers);
     g_trap_park = getenv_int_clamped("NC_APU_TRAP_PARK", 0, 1, 0);
     g_idle_trace_enabled = getenv_int_clamped("NC_TRACE_APU_IDLE", 0, 1, 0);
+#ifdef HAKUX_FRAME_GENERATION_QA
+    if (!getenv("NC_TRACE_APU_IDLE")) g_idle_trace_enabled = true;
+#endif
     if (g_idle_trace_enabled) {
         nc_log("hakuX-apu-idle", "idle voice fault history enabled");
     }
@@ -810,6 +828,14 @@ static void *apu_trace_thread(void *arg)
 
 void nc_dev_apu_title_loaded(uint32_t title_id)
 {
+    apu_st(&g_output_title, title_id);
+    if (g_apu_stats) {
+        const ApuOutputLimits limits = apu_output_limits(title_id, 100,
+            g_state->monitor.device_buffer_bytes, g_state->monitor.fifo_capacity_bytes,
+            sizeof(g_state->monitor.frame_buf), 0, apu_out_burst_frames());
+        nc_log("hakuX-apu", "APU reserve at 1x: title=%08x low=%d high=%d prime=%d bytes burst=%d frames",
+               title_id, limits.low, limits.high, g_state->monitor.prime_bytes, apu_out_burst_frames());
+    }
     /* Carbon sends engine and speech as a packed centre/LFE stereo voice. */
     apu_st(&g_apu_config.fold_center_pair, title_id == 0x4541009eu);
 }

@@ -21,17 +21,22 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.doOnNextLayout
 import com.rfandango.haku_x.R
-import com.rfandango.haku_x.ui.theme.AppTheme
+import com.rfandango.haku_x.ui.theme.gamePalette
+import androidx.compose.ui.graphics.toArgb
 
-/** View-based sidebar: fits SDL's Activity and preserves the existing menu pause lifecycle. */
+/** The action grid shares its buttons with the single-column reorder editor. */
 internal class PauseMenu(private val context: Context, gameTitle: String?, actions: List<Action>) {
   data class Action(val id: PauseActionId, val label: String, val run: () -> Unit, val showByDefault: Boolean = true)
 
   private val density = context.resources.displayMetrics.density
   private fun dp(value: Int) = (value * density).toInt()
-  private val dark = AppTheme.isDark(context)
-  private val menuTextColor = if (dark) Color.rgb(235, 242, 235) else Color.rgb(18, 32, 20)
-  private val accent = if (dark) Color.rgb(149, 236, 94) else Color.rgb(35, 111, 44)
+  private val compact = context.resources.configuration.screenHeightDp < 420
+  private val panelWidth = minOf(dp(680), (context.resources.configuration.screenWidthDp * density * .92f).toInt())
+  private val twoColumns = panelWidth >= dp(448) * context.resources.configuration.fontScale.coerceAtLeast(1f)
+  private val gap = dp(if (compact) 6 else 10)
+  private val colors = gamePalette(context)
+  private val menuTextColor = colors.onSurface.toArgb()
+  private val accent = colors.primary.toArgb()
   private fun background(fill: Int, outline: Int) = GradientDrawable().apply {
     setColor(fill); cornerRadius = dp(18).toFloat(); setStroke(dp(1), outline)
   }
@@ -49,7 +54,8 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
       return if (consumed) true else super.dispatchTouchEvent(event)
     }
   }.apply {
-    setPadding(dp(10), dp(10), dp(10), dp(10))
+    val inset = dp(if (compact) 4 else 10)
+    setPadding(inset, inset, inset, inset)
   }
   private val prefs = context.getSharedPreferences("pause_menu", Context.MODE_PRIVATE)
   private var savedOrder = PauseOrder.read(prefs.getString("order", "").orEmpty())
@@ -57,7 +63,16 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   private val visibilityOverrides = savedVisibility.toMutableMap()
   private val defaults = actions.associate { it.id to it.showByDefault }
   private val required = setOf(PauseActionId.EXIT, PauseActionId.RESUME, PauseActionId.QUICK_SETTINGS)
-  private val defaultOrder = actions.map { it.id }
+  private val primary = listOf(
+    PauseActionId.RESUME, PauseActionId.QUICK_SETTINGS,
+    PauseActionId.QUICK_SAVE, PauseActionId.QUICK_LOAD,
+    PauseActionId.GAME_CONTROLS, PauseActionId.GRAPHICS,
+    PauseActionId.FAST_FORWARD, PauseActionId.SCREENSHOT,
+    PauseActionId.RESTART, PauseActionId.EXIT,
+  )
+  private val defaultOrder = actions.map { it.id }.sortedBy { id ->
+    primary.indexOf(id).takeIf { it >= 0 } ?: primary.size
+  }
   private val order = PauseOrder.arrange(defaultOrder, savedOrder).toMutableList()
   private val buttons: Map<PauseActionId, Button>
   private val checks: Map<PauseActionId, CheckBox>
@@ -65,6 +80,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   private val scroll: ScrollView
   private val column: LinearLayout
   private val editor: LinearLayout
+  private val header: LinearLayout
   private var editing = false
   private var useDefault = savedOrder.isEmpty()
   private var held: PauseActionId? = null
@@ -79,18 +95,24 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   init {
     val panel = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(18), dp(18), dp(18), dp(18))
-      background = background(if (dark) Color.rgb(15, 23, 17) else Color.rgb(246, 250, 245), accent)
+      val inset = dp(if (compact) 10 else 18)
+      setPadding(inset, inset, inset, inset)
+      background = background(colors.surface.toArgb(), accent)
       clipToOutline = true
     }
     view.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    header.addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(48), dp(48)))
+    header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    val iconSize = dp(if (compact) 36 else 48)
+    header.addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(iconSize, iconSize))
     val titles = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
     titles.addView(TextView(context).apply { text = context.getString(R.string.ui_pause_title); textSize = 20f; setTextColor(menuTextColor); setTypeface(typeface, Typeface.BOLD) })
-    if (!gameTitle.isNullOrBlank()) titles.addView(TextView(context).apply { text = gameTitle; textSize = 14f; setTextColor(accent); maxLines = 2 })
+    if (!gameTitle.isNullOrBlank()) titles.addView(TextView(context).apply {
+      text = gameTitle; textSize = 14f; setTextColor(accent)
+      maxLines = if (compact) 1 else 2
+      ellipsize = android.text.TextUtils.TruncateAt.END
+    })
     header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    panel.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
+    panel.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
 
     scroll = ScrollView(context).apply {
       isFillViewport = true
@@ -105,8 +127,11 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     scroll.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     buttons = actions.associate { action ->
       action.id to MenuButton(context).apply {
-        text = action.label; isAllCaps = false; textSize = 16f; gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        minHeight = dp(48); setPadding(dp(16), dp(8), dp(16), dp(8)); setTextColor(menuTextColor)
+        text = action.label; isAllCaps = false; textSize = if (compact) 14f else 16f
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        if (action.id == PauseActionId.RESUME) setTypeface(typeface, Typeface.BOLD)
+        minHeight = dp(if (compact) 48 else 54)
+        setPadding(dp(12), dp(6), dp(12), dp(6)); setTextColor(menuTextColor)
         isFocusableInTouchMode = true
         setOnFocusChangeListener { _, _ -> style(action.id) }
         setOnClickListener {
@@ -135,7 +160,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     rows = actions.associate { action ->
       action.id to LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        addView(buttons.getValue(action.id), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(buttons.getValue(action.id), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         checks[action.id]?.let { addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
       }
     }
@@ -180,11 +205,16 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     val button = buttons.getValue(id)
     val selected = button.hasFocus() || id == held
     val fill = when {
-      selected && dark -> Color.rgb(48, 77, 35)
-      selected -> Color.rgb(201, 231, 184)
-      dark -> Color.rgb(30, 43, 32)
-      else -> Color.rgb(230, 240, 228)
+      selected -> accent
+      id == PauseActionId.EXIT -> colors.errorContainer.toArgb()
+      id == PauseActionId.RESUME -> colors.primaryContainer.toArgb()
+      else -> colors.surfaceContainerHigh.toArgb()
     }
+    button.setTextColor(when {
+      selected -> colors.onPrimary.toArgb()
+      id == PauseActionId.EXIT -> colors.onErrorContainer.toArgb()
+      else -> menuTextColor
+    })
     button.background = background(fill, if (selected) accent else Color.TRANSPARENT)
     button.contentDescription = if (id == held)
       context.getString(R.string.pause_reorder_picked, button.text) else null
@@ -195,8 +225,13 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     order.clear()
     order.addAll(next)
     column.removeAllViews()
+    // Cells in the grid belong to horizontal bands. In edit mode each row must
+    // be a direct child of column so its position matches the drag index.
+    val grid = twoColumns && !editing
+    var band: LinearLayout? = null
     for (id in order) {
       val row = rows.getValue(id)
+      (row.parent as? ViewGroup)?.removeView(row)
       row.animate().cancel()
       row.translationY = 0f
       val shown = id in required || (visibilityOverrides[id] ?: defaults.getValue(id))
@@ -205,8 +240,19 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
         isChecked = shown
         visibility = if (editing) View.VISIBLE else View.GONE
       }
-      column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+      if (grid) {
+        val line = band ?: LinearLayout(context).also {
+          column.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+        }
+        line.addView(row, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+          if (line.childCount != 0) marginStart = gap
+        })
+        band = line.takeIf { it.childCount == 1 }
+      } else {
+        column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+      }
       style(id)
     }
   }
@@ -225,6 +271,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
 
   fun startEdit() {
     editing = true
+    if (compact) header.visibility = View.GONE
     editor.visibility = View.VISIBLE
     showOrder(order)
     focus(PauseActionId.RESUME)
@@ -247,6 +294,7 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
     visibilityOverrides.putAll(savedVisibility)
     useDefault = savedOrder.isEmpty()
     editing = false
+    header.visibility = View.VISIBLE
     editor.visibility = View.GONE
     showOrder(PauseOrder.arrange(defaultOrder, savedOrder))
     focus(PauseActionId.RESUME)
@@ -357,8 +405,8 @@ internal class PauseMenu(private val context: Context, gameTitle: String?, actio
   fun attach(dialog: AlertDialog) {
     dialog.window?.apply {
       setBackgroundDrawableResource(android.R.color.transparent)
-      setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-      setLayout(minOf((context.resources.displayMetrics.widthPixels * .7f).toInt(), dp(400)), ViewGroup.LayoutParams.MATCH_PARENT)
+      setGravity(Gravity.CENTER)
+      setLayout(panelWidth, minOf(dp(760), context.resources.displayMetrics.heightPixels))
       setDimAmount(.55f)
     }
     val initial = buttons[PauseActionId.RESUME]

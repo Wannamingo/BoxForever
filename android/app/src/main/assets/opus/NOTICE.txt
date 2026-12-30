@@ -1,0 +1,29 @@
+OPUS-MT • University of Helsinki / Language Technology Research Group
+https://opus.nlpl.eu/ • https://github.com/Helsinki-NLP/Opus-MT
+Unigram vocabularies converted to binary tables. Quantized model files downloaded separately.
+ONNX Community conversions: CC BY 4.0 • https://creativecommons.org/licenses/by/4.0/
+Helsinki-NLP originals: see the linked model cards.
+
+https://huggingface.co/Helsinki-NLP/opus-mt-en-ru
+https://huggingface.co/onnx-community/opus-mt-en-ru/tree/c6967b328d292f9f3d14bab6e9de40f9bd367114
+
+https://huggingface.co/Helsinki-NLP/opus-mt-en-de
+https://huggingface.co/onnx-community/opus-mt-en-de/tree/b4306231768977e5956c21c26c3ae14d6b2713c4
+
+https://huggingface.co/Helsinki-NLP/opus-mt-en-ROMANCE
+https://huggingface.co/Xenova/opus-mt-en-ROMANCE/tree/9d2ba69ac80c8e8453c3d9a1e2323a0e7b8ca3cd
+
+https://huggingface.co/Helsinki-NLP/opus-mt-ROMANCE-en
+https://huggingface.co/onnx-community/opus-mt-ROMANCE-en/tree/e7df677a597e18650e347503e4e16c39bf347a11
+
+https://huggingface.co/Helsinki-NLP/opus-mt-de-en
+https://huggingface.co/onnx-community/opus-mt-de-en/tree/85f2f23c5f1863b741db8b9128cfbe7a5cbc0653
+
+https://huggingface.co/Helsinki-NLP/opus-mt-ja-en
+https://huggingface.co/onnx-community/opus-mt-ja-en/tree/05470cd69b62aa32e3ee64ccfd41279789ee4b1e
+
+https://huggingface.co/Helsinki-NLP/opus-mt-es-ru
+https://huggingface.co/Xenova/opus-mt-es-ru/tree/268ccd60bde3cabde17068d482ca6930512f1a85
+
+https://huggingface.co/Helsinki-NLP/opus-mt-fr-ru
+https://huggingface.co/Xenova/opus-mt-fr-ru/tree/c2ec732b045ae9f0e1ae1ea9267840145a8c03fe

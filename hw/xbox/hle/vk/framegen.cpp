@@ -10,6 +10,7 @@ extern "C" {
 #include <android/log.h>
 #include <memory>
 #include <new>
+#include <utility>
 #include <vector>
 #include <zerofg/zerofg.h>
 
@@ -36,6 +37,11 @@ struct HleFrameGen {
     VkPhysicalDeviceMemoryProperties memory{};
     VkExtent3D size;
     Picture history, generated;
+    // Quarter-size optical flow only. Keep both guard inputs and the presented
+    // image at the original 640x480, including every non-interpolated frame.
+    VkExtent3D flow_size;
+    Picture flow_previous, flow_current, flow_output;
+    bool reduced() const { return flow_size.width != size.width; }
     std::unique_ptr<zerofg::Interpolator> engine;
     bool history_layout_set = false;
     bool generated_layout_set = false;
@@ -54,8 +60,9 @@ struct HleFrameGen {
     std::vector<VkDescriptorSet> guard_sets;
     std::vector<uint8_t> guard_pending;
 
-    HleFrameGen(const VolkDeviceTable *table, VkDevice logical, uint32_t width, uint32_t height)
-        : vk(table), device(logical), size{width, height, 1} {}
+    HleFrameGen(const VolkDeviceTable *table, VkDevice logical, uint32_t width, uint32_t height, bool reduce)
+        : vk(table), device(logical), size{width, height, 1},
+          flow_size(reduce ? VkExtent3D{160, 120, 1} : size) {}
 
     ~HleFrameGen()
     {
@@ -69,6 +76,9 @@ struct HleFrameGen {
         if (guard_pipeline) vk->vkDestroyPipeline(device, guard_pipeline, nullptr);
         if (guard_layout) vk->vkDestroyPipelineLayout(device, guard_layout, nullptr);
         if (guard_descriptors) vk->vkDestroyDescriptorSetLayout(device, guard_descriptors, nullptr);
+        destroy(flow_output);
+        destroy(flow_current);
+        destroy(flow_previous);
         destroy(history);
         destroy(generated);
     }
@@ -80,11 +90,11 @@ struct HleFrameGen {
         if (picture.memory) vk->vkFreeMemory(device, picture.memory, nullptr);
     }
 
-    bool allocate(Picture &picture, VkFormat format, VkImageUsageFlags usage) const
+    bool allocate(Picture &picture, VkFormat format, VkImageUsageFlags usage, VkExtent3D extent) const
     {
         const VkImageCreateInfo image{
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-            .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = size,
+            .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = extent,
             .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
             .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = usage,
             .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -160,14 +170,15 @@ struct HleFrameGen {
             {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
             {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
             {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
         };
         const VkDescriptorSetLayoutCreateInfo descriptors{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = 4, .pBindings = bindings,
+            .bindingCount = 5, .pBindings = bindings,
         };
         if (vk->vkCreateDescriptorSetLayout(device, &descriptors, nullptr, &guard_descriptors) != VK_SUCCESS)
             return false;
-        const VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT, 0, 2 * sizeof(uint32_t)};
+        const VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT, 0, 3 * sizeof(uint32_t)};
         const VkPipelineLayoutCreateInfo layout{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
             .setLayoutCount = 1, .pSetLayouts = &guard_descriptors,
@@ -199,7 +210,7 @@ struct HleFrameGen {
 
         const VkSamplerCreateInfo sampler{
             .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-            .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST,
+            .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
             .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
             .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
             .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
@@ -232,7 +243,7 @@ struct HleFrameGen {
         guard_results = static_cast<const uint32_t *>(mapped);
 
         const VkDescriptorPoolSize sizes[] = {
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * contexts},
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * contexts},
             {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, contexts},
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, contexts},
         };
@@ -252,11 +263,13 @@ struct HleFrameGen {
         return vk->vkAllocateDescriptorSets(device, &sets, guard_sets.data()) == VK_SUCCESS;
     }
 
-    bool takeResult(unsigned slot, bool *fallback, uint64_t *gpu_ns)
+    bool takeResult(unsigned slot, bool *fallback, bool *relit, uint64_t *gpu_ns)
     {
         if (!guard_pending[slot]) return false;
         guard_pending[slot] = false;
-        *fallback = guard_results[slot] != 0;
+        // The guard writes 1 for a cut, 2 for a recoverable exposure change.
+        *fallback = guard_results[slot] == 1;
+        *relit = guard_results[slot] == 2;
         *gpu_ns = 0;
         uint64_t times[2]{};
         if (vk->vkGetQueryPoolResults(device, timestamps, slot * 2, 2, sizeof(times),
@@ -277,6 +290,7 @@ struct HleFrameGen {
         const VkDescriptorImageInfo pictures[] = {
             {guard_sampler, history.view, read}, {guard_sampler, current, read},
             {VK_NULL_HANDLE, generated.view, write},
+            {guard_sampler, reduced() ? flow_output.view : current, read},
         };
         const VkDescriptorBufferInfo flags{guard_flags, 0, VK_WHOLE_SIZE};
         const VkWriteDescriptorSet writes[] = {
@@ -288,14 +302,24 @@ struct HleFrameGen {
              .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &pictures[2]},
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 3,
              .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &flags},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 4,
+             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &pictures[3]},
         };
-        vk->vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
-        barrier(cmd, generated.image, read, write,
-                compute, VK_ACCESS_SHADER_WRITE_BIT, compute, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        vk->vkUpdateDescriptorSets(device, 5, writes, 0, nullptr);
+        if (reduced()) {
+            barrier(cmd, flow_output.image, read, read, compute, VK_ACCESS_SHADER_WRITE_BIT,
+                    compute, VK_ACCESS_SHADER_READ_BIT);
+            barrier(cmd, generated.image, VK_IMAGE_LAYOUT_UNDEFINED, write,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    compute, VK_ACCESS_SHADER_WRITE_BIT);
+        } else {
+            barrier(cmd, generated.image, read, write,
+                    compute, VK_ACCESS_SHADER_WRITE_BIT, compute, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        }
         vk->vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, guard_pipeline);
         vk->vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, guard_layout, 0, 1, &set, 0, nullptr);
 
-        uint32_t work[] = {slot, 1};
+        uint32_t work[] = {slot, 1, reduced() ? 1u : 0u};
         vk->vkCmdPushConstants(cmd, guard_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(work), work);
         vk->vkCmdDispatch(cmd, 1, 1, 1);
         const VkBufferMemoryBarrier classified{
@@ -322,10 +346,36 @@ struct HleFrameGen {
         result.view = view;
         result.format = format;
         result.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        result.width = size.width;
-        result.height = size.height;
+        result.width = flow_size.width;
+        result.height = flow_size.height;
         result.usage = usage;
         return result;
+    }
+
+    // Downsample exactly once per real frame, then exchange the two inputs.
+    // The full-size copy below remains available to the scene and HUD guard.
+    void prepareFlow(VkCommandBuffer cmd, VkImage current)
+    {
+        constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        constexpr auto src = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        constexpr auto dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        barrier(cmd, current, read, src, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, transfer, VK_ACCESS_TRANSFER_READ_BIT);
+        barrier(cmd, flow_current.image, VK_IMAGE_LAYOUT_UNDEFINED, dst, compute | transfer,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, transfer, VK_ACCESS_TRANSFER_WRITE_BIT);
+        const VkImageBlit blit{
+            .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .srcOffsets = {{}, {int32_t(size.width), int32_t(size.height), 1}},
+            .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .dstOffsets = {{}, {int32_t(flow_size.width), int32_t(flow_size.height), 1}},
+        };
+        vk->vkCmdBlitImage(cmd, current, src, flow_current.image, dst, 1, &blit, VK_FILTER_LINEAR);
+        barrier(cmd, flow_current.image, dst, read, transfer, VK_ACCESS_TRANSFER_WRITE_BIT,
+                compute, VK_ACCESS_SHADER_READ_BIT);
+        barrier(cmd, current, src, read, transfer, VK_ACCESS_TRANSFER_READ_BIT,
+                compute | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
     void remember(VkCommandBuffer cmd, VkImage current)
@@ -357,7 +407,7 @@ struct HleFrameGen {
 
 HleFrameGen *hle_fg_create(const VolkDeviceTable *vk, VkInstance instance, VkPhysicalDevice physical,
                           VkDevice device, uint32_t api, uint32_t queue_family, bool sync2, bool fp16,
-                          uint32_t width, uint32_t height, unsigned contexts)
+                          uint32_t width, uint32_t height, unsigned contexts, bool reduced)
 {
     VkFormatProperties format{};
     vkGetPhysicalDeviceFormatProperties(physical, GeneratedFormat, &format);
@@ -367,7 +417,16 @@ HleFrameGen *hle_fg_create(const VolkDeviceTable *vk, VkInstance instance, VkPhy
         __android_log_print(ANDROID_LOG_WARN, Tag, "Output format cannot be sampled and written on this driver");
         return nullptr;
     }
-    std::unique_ptr<HleFrameGen> fg(new (std::nothrow) HleFrameGen(vk, device, width, height));
+    if (reduced) {
+        vkGetPhysicalDeviceFormatProperties(physical, SourceFormat, &format);
+        constexpr auto blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        if ((format.optimalTilingFeatures & blit) != blit) {
+            __android_log_print(ANDROID_LOG_WARN, Tag, "No linear blit for reduced flow");
+            return nullptr;
+        }
+    }
+    std::unique_ptr<HleFrameGen> fg(new (std::nothrow) HleFrameGen(vk, device, width, height, reduced));
     if (!fg) return nullptr;
     if (!fg->initTiming(physical, queue_family, contexts)) {
         __android_log_print(ANDROID_LOG_WARN, Tag, "GPU timestamps unavailable, using guest frames");
@@ -391,14 +450,17 @@ HleFrameGen *hle_fg_create(const VolkDeviceTable *vk, VkInstance instance, VkPhy
     zerofg::Status status;
     fg->engine = zerofg::Interpolator::Create(info, &status);
     if (!fg->engine ||
-        (status = fg->engine->Resize(width, height, SourceFormat, GeneratedFormat)) != zerofg::Status::kSuccess) {
+        (status = fg->engine->Resize(fg->flow_size.width, fg->flow_size.height, SourceFormat, GeneratedFormat)) != zerofg::Status::kSuccess) {
         __android_log_print(ANDROID_LOG_WARN, Tag, "Initialization failed at %ux%u: ZeroFG status %d",
                             width, height, static_cast<int>(status));
         return nullptr;
     }
     vkGetPhysicalDeviceMemoryProperties(physical, &fg->memory);
-    if (!fg->allocate(fg->history, SourceFormat, HistoryUsage) ||
-        !fg->allocate(fg->generated, GeneratedFormat, GeneratedUsage)) {
+    if (!fg->allocate(fg->history, SourceFormat, HistoryUsage, fg->size) ||
+        !fg->allocate(fg->generated, GeneratedFormat, GeneratedUsage, fg->size) ||
+        (reduced && (!fg->allocate(fg->flow_current, SourceFormat, HistoryUsage, fg->flow_size) ||
+                     !fg->allocate(fg->flow_previous, SourceFormat, HistoryUsage, fg->flow_size) ||
+                     !fg->allocate(fg->flow_output, GeneratedFormat, GeneratedUsage, fg->flow_size)))) {
         __android_log_print(ANDROID_LOG_WARN, Tag, "Could not allocate output/history at %ux%u", width, height);
         return nullptr;
     }
@@ -406,7 +468,8 @@ HleFrameGen *hle_fg_create(const VolkDeviceTable *vk, VkInstance instance, VkPhy
         __android_log_print(ANDROID_LOG_WARN, Tag, "Motion protection unavailable, using guest frames");
         return nullptr;
     }
-    __android_log_print(ANDROID_LOG_INFO, Tag, "Ready: %ux%u, Fast with motion protection, half=%d", width, height,
+    __android_log_print(ANDROID_LOG_INFO, Tag, "Ready: %ux%u, flow=%ux%u, Fast with motion protection, half=%d",
+                        width, height, fg->flow_size.width, fg->flow_size.height,
                         fg->engine->HalfPrecision());
     return fg.release();
 }
@@ -420,36 +483,44 @@ VkImageView hle_fg_record(HleFrameGen *fg, VkCommandBuffer cmd, unsigned slot,
                          VkImage current, VkImageView current_view, bool interpolate)
 {
     VkImageView result = VK_NULL_HANDLE;
-    if (interpolate && fg->history_layout_set) {
+    const bool record = interpolate && fg->history_layout_set;
+    if (record) {
+        fg->vk->vkCmdResetQueryPool(cmd, fg->timestamps, slot * 2, 2);
+        fg->vk->vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, fg->timestamps, slot * 2);
+    }
+    if (fg->reduced()) fg->prepareFlow(cmd, current);
+    if (record) {
+        const Picture &target = fg->reduced() ? fg->flow_output : fg->generated;
         if (!fg->generated_layout_set) {
-            fg->barrier(cmd, fg->generated.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            fg->barrier(cmd, target.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
             fg->generated_layout_set = true;
         }
 
-        auto previous = fg->describe(fg->history.image, fg->history.view, SourceFormat, HistoryUsage);
-        auto next = fg->describe(current, current_view, SourceFormat, VK_IMAGE_USAGE_SAMPLED_BIT);
+        const Picture &prior = fg->reduced() ? fg->flow_previous : fg->history;
+        auto previous = fg->describe(prior.image, prior.view, SourceFormat, HistoryUsage);
+        auto next = fg->reduced() ? fg->describe(fg->flow_current.image, fg->flow_current.view, SourceFormat, HistoryUsage)
+                                  : fg->describe(current, current_view, SourceFormat, VK_IMAGE_USAGE_SAMPLED_BIT);
         previous.sequence = fg->history_sequence;
         next.sequence = previous.sequence + 1;
-        const auto output = fg->describe(fg->generated.image, fg->generated.view, GeneratedFormat, GeneratedUsage);
-        fg->vk->vkCmdResetQueryPool(cmd, fg->timestamps, slot * 2, 2);
-        fg->vk->vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, fg->timestamps, slot * 2);
+        const auto output = fg->describe(target.image, target.view, GeneratedFormat, GeneratedUsage);
         const auto status = fg->engine->Interpolate(cmd, slot, previous, next, 0.5f, output);
         if (status == zerofg::Status::kSuccess) {
             fg->guard(cmd, slot, current_view);
             fg->vk->vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fg->timestamps, slot * 2 + 1);
-            result = output.view;
+            result = fg->generated.view;
         } else {
             __android_log_print(ANDROID_LOG_WARN, Tag, "Interpolation failed: ZeroFG status %d", static_cast<int>(status));
         }
     }
     // A non-interpolated copy starts a fresh sequence after a gap, pause or format change.
     fg->history_sequence += result ? 1 : 2;
+    if (fg->reduced()) std::swap(fg->flow_previous, fg->flow_current);
     fg->remember(cmd, current);
     return result;
 }
 
-bool hle_fg_result(HleFrameGen *fg, unsigned slot, bool *scene_fallback, uint64_t *gpu_ns)
+bool hle_fg_result(HleFrameGen *fg, unsigned slot, bool *scene_fallback, bool *relit, uint64_t *gpu_ns)
 {
-    return fg->takeResult(slot, scene_fallback, gpu_ns);
+    return fg->takeResult(slot, scene_fallback, relit, gpu_ns);
 }

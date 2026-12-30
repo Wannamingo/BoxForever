@@ -15,6 +15,7 @@
  */
 #include "hw/xbox/hle/vk/frame_metrics.h"
 #include "native/state/save.h"
+#include "native/state/madagascar.h"
 #include "native/state/sections.h"
 #include "native/core/core.h"
 #include "native/core/irq.h"
@@ -23,6 +24,9 @@
 #include "hw/xbox/hle/pb/pbmode.h"
 #include "hw/xbox/hle/pb/pbstate.h"
 
+#ifdef __ANDROID__
+#include <malloc.h>
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -252,7 +256,7 @@ static const char *request_save(const char *path, bool temporary)
     }
     bool parked = hle_pb_park(true, 500000000ull);
     if (!parked) {
-        nc_log("hakuX-native-state", "no flip within 500 ms: the decoder stops where it is");
+        nc_log("hakuX-native-state", "save: not ready after 500 ms; requesting the next safe boundary");
         parked = hle_pb_park(false, 1000000000ull);
     }
     const char *result = NULL;
@@ -332,6 +336,14 @@ static const char *identity_check(const NcStateInfo *info, const NcStateInfo *wa
 
 const char *nc_state_compat(const char *path)
 {
+    return nc_state_compat_for_ram(path, 0);
+}
+
+const char *nc_state_compat_for_ram(const char *path, unsigned ram_mb)
+{
+    if (ram_mb && (!g_core || (ram_mb != 64 && ram_mb != 128))) {
+        return "invalid target memory or no running game";
+    }
     NcStateInfo want, info;
     if (!nc_state_read_info(path, &info)) {
         return "not a state this core can read";
@@ -344,7 +356,9 @@ const char *nc_state_compat(const char *path)
         if (info.disc_size != want.disc_size || info.disc_hash != want.disc_hash) {
             return "the state was made with another game's disc (or another copy of it)";
         }
-        if (info.ram_size != want.ram_size) {
+        /* Only the requested RAM may differ. Never skip disc or section checks. */
+        const unsigned target = ram_mb ? (ram_mb << 20) : want.ram_size;
+        if (info.ram_size != target) {
             return "the state's console has another memory size";
         }
     }
@@ -374,7 +388,15 @@ const char *nc_state_load(const char *path)
     }
     hle_frames_new_epoch();
     const char *err = nc_state_read(path, &info, k_sections, NSECTIONS);
+#if defined(__ANDROID__) && __ANDROID_API__ >= 28
+    // State readers have freed their transient buffers. Reclaim unused
+    // allocator pages once, before resuming the guest, never in the frame loop.
+    if (!err) mallopt(M_PURGE, 0);
+#endif
     if (!err) {
+        if (nc_madagascar_retry_save_read(k->vm, &info)) {
+            nc_log("hakuX-native-state", "Madagascar: cleared stale 3.2.6 MemCard error for SaveGames retry");
+        }
         hle_host_mem_set_dirty(0, k->vm->ram_size);     /* every page new to the GPU */
         nc_kernel_clock_arm(k);
         nc_kernel_set_hd_key(k);                        /* a state from before it was set */

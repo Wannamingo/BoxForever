@@ -228,7 +228,8 @@ static struct {
     bool started;
     volatile bool stop;
     uint32_t eip[SMP_SLOTS], cnt[SMP_SLOTS];
-    uint64_t n, halted, dropped;
+    uint64_t n, halted, dropped, missed;
+    uint64_t guest, sysop, core, external;
 } g_smp;
 
 static void *smp_thread(void *opaque)
@@ -243,11 +244,23 @@ static void *smp_thread(void *opaque)
                 HleCpu *env = cpu;
                 uint32_t eip = (uint32_t)(env->eip);
                 if (g_hle_pc_sampler && !g_hle_pc_sampler(&eip)) {
-                    eip = (uint32_t)(env->eip);
+                    /* The native env may hold a stale EIP from a prior hook. */
+                    g_smp.missed++;
+                    g_usleep(1000);
+                    continue;
                 } else if (g_hle_pc_sampler && eip == HLE_PC_IDLE) {
                     g_smp.halted++;
                     g_usleep(1000);
                     continue;
+                }
+                if (!g_hle_pc_sampler || (eip & HLE_PC_HOST) != HLE_PC_HOST) {
+                    g_smp.guest++;
+                } else if (eip & HLE_PC_SYSOP) {
+                    g_smp.sysop++;
+                } else if (hle_pc_external(eip)) {
+                    g_smp.external++;
+                } else {
+                    g_smp.core++;
                 }
                 unsigned i = (eip * 2654435761u) >> 20 & (SMP_SLOTS - 1), k = 0;
                 while (k < SMP_SLOTS && g_smp.cnt[i] && g_smp.eip[i] != eip) {
@@ -275,6 +288,7 @@ static void smp_start(void)
     memset(g_smp.eip, 0, sizeof(g_smp.eip));
     memset(g_smp.cnt, 0, sizeof(g_smp.cnt));
     g_smp.n = g_smp.halted = g_smp.dropped = 0;
+    g_smp.guest = g_smp.sysop = g_smp.core = g_smp.external = g_smp.missed = 0;
     g_smp.stop = false;
     hle_thread_create(&g_smp.th, "hle-sampler", smp_thread, NULL, HLE_THREAD_JOINABLE);
     g_smp.started = true;
@@ -292,6 +306,10 @@ static void smp_stop(void)
     hle_log("hakuX-hle-prof", "eip samples=%llu halted=%.1f%% dropped=%llu",
             (unsigned long long)g_smp.n, 100.0 * g_smp.halted / n,
             (unsigned long long)g_smp.dropped);
+    hle_log("hakuX-hle-prof", "vCPU guest=%llu sysop=%llu core=%llu external=%llu idle=%llu missed=%llu",
+            (unsigned long long)g_smp.guest, (unsigned long long)g_smp.sysop,
+            (unsigned long long)g_smp.core, (unsigned long long)g_smp.external,
+            (unsigned long long)g_smp.halted, (unsigned long long)g_smp.missed);
     for (unsigned r = 0; r < 40; r++) {         /* top 40, selection by count */
         unsigned best = SMP_SLOTS;
         for (unsigned i = 0; i < SMP_SLOTS; i++) {
@@ -303,10 +321,13 @@ static void smp_stop(void)
             break;
         }
         const uint32_t e = g_smp.eip[best];
-        if (g_hle_pc_sampler && (e & HLE_PC_HOST) == HLE_PC_HOST) {
+        if (g_hle_pc_sampler && hle_pc_external(e)) {
+            hle_log("hakuX-hle-prof", "  external %5u %.1f%% (%s)", g_smp.cnt[best],
+                    100.0 * g_smp.cnt[best] / n, e & HLE_PC_SYSOP ? "kernel call / hook" : "host");
+        } else if (g_hle_pc_sampler && (e & HLE_PC_HOST) == HLE_PC_HOST) {
             /* host code: the offset in the core library (addr2line it) */
             hle_log("hakuX-hle-prof", "  host+%06x %5u %.1f%% (%s)", (e & ~(HLE_PC_HOST | HLE_PC_SYSOP)) << 4,
-                    g_smp.cnt[best], 100.0 * g_smp.cnt[best] / n, e & HLE_PC_SYSOP ? "kernel call / hook" : "FEX");
+                    g_smp.cnt[best], 100.0 * g_smp.cnt[best] / n, e & HLE_PC_SYSOP ? "kernel call / hook" : "core");
         } else {
             hle_log("hakuX-hle-prof", "  eip %08x %5u %.1f%%", e, g_smp.cnt[best],
                     100.0 * g_smp.cnt[best] / n);

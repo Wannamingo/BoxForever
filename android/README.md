@@ -1,12 +1,12 @@
-# Building BoxForever 3.2.4 for Android
+# Building BoxForever 4.0.0 for Android
 
-Use the [`boxforever-v3.2.4` tag](https://github.com/Wannamingo/BoxForever/tree/boxforever-v3.2.4) for the instructions below. Check out the tag before initializing submodules.
+Use the [`boxforever-v4.0.0` tag](https://github.com/Wannamingo/BoxForever/tree/boxforever-v4.0.0) for the instructions below. Check out the tag before initializing submodules.
 
 ```sh
-git checkout --detach boxforever-v3.2.4
+git checkout --detach boxforever-v4.0.0
 ```
 
-BoxForever 3.2.4 uses Android version code 68 and the release application ID `io.github.wannamingo.boxforever` by default. `assembleDebug` appends `.debug`. The optional `-PboxForeverBridge=true` builds the legacy updater bridge (1.9.1, version code 42) with a different default application ID, `com.rfandango.haku_x` for release builds.
+BoxForever 4.0.0 uses Android version code 73 and the release application ID `io.github.wannamingo.boxforever` by default. `assembleDebug` appends `.debug`. The optional `-PboxForeverBridge=true` builds the legacy updater bridge (1.9.1, version code 42) with a different default application ID, `com.rfandango.haku_x` for release builds.
 
 The app (this directory) builds no native code itself: it packs the native
 core's libraries from `app/src/main/jniLibs`. Build the core first, copy its

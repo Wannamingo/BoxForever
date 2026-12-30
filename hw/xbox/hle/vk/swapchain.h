@@ -47,6 +47,7 @@ uint64_t hle_last_window_present_ns(void);
 #include "hw/xbox/hle/vk/frame_metrics.h"
 bool hle_present_framegen_enable(bool enable, uint64_t slot_ns, HleFgState bypass);
 #endif
+bool hle_present_timing_available(void);
 bool hle_present_unchanged(struct ANativeWindow *win, uint64_t key);
 /* After an unchanged check, wake when the guest front moves or the deadline expires. */
 bool hle_present_wait_for_front(uint64_t deadline_ns);
@@ -56,7 +57,7 @@ bool hle_present_wait_for_front(uint64_t deadline_ns);
  * goes or changes size), waiting for one: the panel's pace. *w, *h: the
  * window's size. false: nothing to draw into (the HLE GPU not up yet, no
  * window): skip this refresh, no frame or end. */
-bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h);
+bool hle_present_begin(struct ANativeWindow *win, uint32_t *w, uint32_t *h, bool *retry);
 /* frame: the front frame, held until a newer one is taken; its size, false
  * when there is none yet. */
 bool hle_present_frame(uint32_t *w, uint32_t *h, bool *horplus);

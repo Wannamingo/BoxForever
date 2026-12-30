@@ -1,0 +1,25 @@
+<resources>
+    <string name="menu_button_title">Menu button</string>
+    <string name="menu_mode">Visibility</string>
+    <string name="menu_size">Size relative to layout</string>
+    <string name="menu_opacity">Button opacity</string>
+    <string name="menu_gesture">Three-finger hold</string>
+    <string name="menu_timeout">Hide after</string>
+    <string name="menu_seconds">%1$d s</string>
+    <string name="menu_mode_auto">Automatic</string>
+    <string name="menu_mode_always">Always show</string>
+    <string name="menu_mode_timed">Auto-hide</string>
+    <string name="menu_mode_hidden">Hide after verification</string>
+    <string name="menu_hint">Move the button in the on-screen layout editor. These options only affect the menu button during play.</string>
+    <string name="menu_gesture_note">Hold three fingers still for one second on empty space away from controls to open the menu.</string>
+    <string name="menu_auto_note">Always shown on touch screens. With an external controller, tap empty space to bring the button back. A built-in pad can hide it after you open the menu with that pad.</string>
+    <string name="menu_always_note">Keep the button on screen even when the other controls are hidden.</string>
+    <string name="menu_timed_note">Tap empty space to show the button again. In light gun mode the separate pause control stays available.</string>
+    <string name="menu_hidden_note">The button stays visible until a physical shortcut opens the menu. Disconnecting the device or changing the binding restores the button.</string>
+    <string name="menu_layout_opacity">Use layout opacity</string>
+    <string name="menu_shortcut_hint">Press Select, then Start while holding Select. You can choose a different shortcut below. An unassigned Guide button or a keyboard shortcut can also open the menu.</string>
+    <string name="menu_verify">Check menu access</string>
+    <string name="menu_verify_note">Controller shortcut · %1$s\n\nOpen the menu during play using the shortcut, Guide or your physical keyboard. The touch button stays available until a command works on this device.</string>
+    <string name="menu_verify_play">Check in game</string>
+    <string name="menu_check_play">Open the menu with a physical control to hide the touch button.</string>
+</resources>

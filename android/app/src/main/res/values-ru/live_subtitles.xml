@@ -1,0 +1,13 @@
+<resources>
+    <string name="bf_auto_subtitles">Автоперевод субтитров</string>
+    <string name="bf_subtitle_enable">Включить автоперевод субтитров</string>
+    <string name="bf_subtitle_disable">Выключить автоперевод субтитров</string>
+    <string name="bf_subtitle_started">Автоперевод субтитров включён</string>
+    <string name="bf_subtitle_stopped">Автоперевод субтитров выключен</string>
+    <string name="bf_subtitle_hint">Включите субтитры в самой игре. Перевод выполняется на устройстве без паузы.</string>
+    <string name="bf_subtitle_region">Область распознавания субтитров</string>
+    <string name="bf_subtitle_bottom">Внизу экрана</string>
+    <string name="bf_subtitle_center">В центре экрана</string>
+    <string name="bf_subtitle_top">Вверху экрана</string>
+    <string name="bf_manual_pause">Только для команды «Перевести экран». Автоперевод субтитров не останавливает игру.</string>
+</resources>

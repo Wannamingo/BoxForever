@@ -1,6 +1,7 @@
 /* synchronization2's stages and accesses as Vulkan 1.0's (vk/compat_map.h) */
 #include "hw/xbox/hle/vk/compat_map.h"
 #include "hle_test.h"
+#include "hw/xbox/hle/vk/surface_sync.h"
 
 static void test_stages(void)
 {
@@ -46,9 +47,35 @@ static void test_access(void)
     HT_EQ_U32(hle_compat_access(VK_ACCESS_2_NONE), 0);
 }
 
+static void test_surface_sync(void)
+{
+    /* Same choice on the sync2 and legacy paths. The override restores
+     * the old dependency even for recognized layouts. */
+    HT_EQ_U32(hle_surface_dst_stage(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, false),
+              VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    HT_EQ_U32(hle_surface_dst_stage(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, true),
+              VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    HT_EQ_U32(hle_surface_dst_stage(VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR, true),
+              VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    HT_EQ_U32(hle_surface_dst_stage(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),
+              VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    HT_EQ_U32(hle_surface_dst_stage(VK_IMAGE_LAYOUT_GENERAL, true), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    HT_EQ_U32(hle_compat_stages(hle_surface_dst_stage(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true)),
+              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    HT_EQ_U32(hle_compat_stages(hle_surface_dst_stage(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true)),
+              VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
+    HT_EQ_U32(hle_compat_stages(hle_surface_dst_stage(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true)),
+              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    HT_EQ_U32(hle_compat_stages(hle_surface_dst_stage(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, true)),
+              VK_PIPELINE_STAGE_TRANSFER_BIT);
+    HT_EQ_U32(hle_compat_stages(hle_surface_dst_stage(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true)),
+              VK_PIPELINE_STAGE_TRANSFER_BIT);
+}
+
 int main(void)
 {
     HT_RUN(test_stages);
     HT_RUN(test_access);
+    HT_RUN(test_surface_sync);
     HT_DONE();
 }

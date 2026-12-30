@@ -3,6 +3,7 @@ package com.rfandango.haku_x.data
 import java.util.zip.CRC32
 
 internal enum class GamePatchFormat(val label: String, private val magic: ByteArray) {
+  JMP("JMP", "#Jay".toByteArray()),
   IPS("IPS", "PATCH".toByteArray()),
   BPS("BPS", "BPS1".toByteArray()),
   XDELTA("xdelta", byteArrayOf(0xd6.toByte(), 0xc3.toByte(), 0xc4.toByte(), 0)),
@@ -10,7 +11,7 @@ internal enum class GamePatchFormat(val label: String, private val magic: ByteAr
 
   companion object {
     fun detect(bytes: ByteArray): GamePatchFormat? = entries.firstOrNull { format ->
-      bytes.size >= format.magic.size && format.magic.indices.all { bytes[it] == format.magic[it] }
+      if (format == JMP) JmpPatch.matches(bytes) else bytes.size >= format.magic.size && format.magic.indices.all { bytes[it] == format.magic[it] }
     }
   }
 }

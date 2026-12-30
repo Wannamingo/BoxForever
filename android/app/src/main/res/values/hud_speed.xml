@@ -9,9 +9,9 @@
   <string name="hud_speed_paused">PAUSED</string>
   <string name="ui_hud_speed_format">FPS: %1$.0f | %4$s | %2$.1fms avg / %3$.1fms last</string>
   <string name="hud_metrics_title">Displayed metrics</string>
-  <string name="hud_metric_guest_fps">Game FPS</string>
-  <string name="hud_metric_queued_fps">Queued FPS</string>
-  <string name="hud_metric_displayed_fps">Displayed FPS</string>
+  <string name="hud_metric_guest_fps">Xbox emulation FPS</string>
+  <string name="hud_metric_queued_fps">Submitted FPS</string>
+  <string name="hud_metric_displayed_fps">Game FPS · displayed</string>
   <string name="hud_metric_hitch_marker">Frame hitch marker</string>
   <string name="hud_color_title">Color FPS and speed</string>
   <string name="hud_color_desc">Speed is compared with 100%. FPS colors use the game\'s FPS reference when set.</string>

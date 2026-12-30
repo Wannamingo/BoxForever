@@ -11,6 +11,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ListItem
@@ -232,19 +235,41 @@ fun SettingsScreen(
     actions = { RestartGameAction() },
     showBasics = showBasics,
     onShowBasics = ::selectBasics,
-    basics = {
-      Section(stringResource(R.string.ux_basics))
-      GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
+    basics = { openTranslation ->
+      Section(stringResource(R.string.performance327))
+      val autoField=com.rfandango.haku_x.data.ExperienceSetting.AUTO_PERFORMANCE
+      var autoEnabled by remember { mutableStateOf(sound.effective().enabled(autoField)) }
+      SwitchItem(stringResource(R.string.exp_auto_performance),stringResource(R.string.center_auto_note),autoEnabled) { enabled ->
+        runCatching { sound.set(autoField,if(enabled) 1 else 0) }
+          .onSuccess { autoEnabled=enabled }
+          .onFailure { snackbar.notify(scope,context.getString(R.string.extra_save_failed)) }
+      }
+      if(!autoEnabled) {
+        ListItem(headlineContent={ Text(stringResource(R.string.settings_fps_limit)) },
+          supportingContent={ Text(fpsLimitLabel(frameRateLimit)+" · "+stringResource(R.string.restart327)) },
+          modifier=Modifier.clickable { frameRateDialog=true })
+        GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
         compact = true, onApply = ::applyProfile)
+      }
+      Section(stringResource(R.string.interface_graphics))
+      ListItem(headlineContent={ Text(stringResource(R.string.extra_hud)) },modifier=Modifier.clickable(onClick=onHudSettings))
       ListItem(headlineContent = { Text(stringResource(R.string.settings_aspect)) },
         supportingContent = { Text(stringResource(aspectLabel(aspect))) },
         modifier = Modifier.clickable { aspectDialog = true })
+      Section(stringResource(R.string.exp_audio))
       val volumeField = com.rfandango.haku_x.data.ExperienceSetting.VOLUME
       var volume by remember { mutableIntStateOf(sound.effective()[volumeField]) }
       IntSettingSlider(stringResource(experienceLabel(volumeField)), volume, 0..100, { "$it%" }, step = 5) {
         runCatching { sound.set(volumeField, it) }.onSuccess { _ -> volume = it }
           .onFailure { snackbar.notify(scope, context.getString(R.string.extra_save_failed)) }
       }
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.tr_panel)) },
+        leadingContent = { CenterMark(Mark.TRANSLATION, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(18.dp)) },
+        modifier = Modifier.clickable(onClick = openTranslation),
+      )
+      Section(stringResource(R.string.ui_category_controls))
+      ListItem(headlineContent={ Text(stringResource(R.string.controllers_title)) },modifier=Modifier.clickable(onClick=onControllers))
       val visibleButtons by produceState<Int?>(null, layoutRevision) {
         value = withContext(Dispatchers.IO) {
           val metrics = context.resources.displayMetrics
@@ -256,6 +281,16 @@ fun SettingsScreen(
         supportingContent = { Text(visibleButtons?.let { stringResource(R.string.ux_overlay_button_count, it) }
           ?: stringResource(R.string.settings_overlay_desc)) },
         modifier = Modifier.clickable(onClick = onEditControls))
+      Section(stringResource(R.string.interface_saves))
+      PlayOptionsSection()
+      ListItem(headlineContent={ Text(stringResource(R.string.hdd_title)) },modifier=Modifier.clickable(onClick=onHardDisk))
+      Section(stringResource(R.string.network327))
+      ListItem(headlineContent={ Text(stringResource(R.string.insignia_title)) },modifier=Modifier.clickable(onClick=onInsignia))
+      Section(stringResource(R.string.center_ui))
+      ListItem(headlineContent={ Text(stringResource(R.string.settings_theme)) },
+        supportingContent={ Text(stringResource(themeLabel(theme))) },modifier=Modifier.clickable { themeDialog=true })
+      SwitchItem(stringResource(R.string.settings_fullscreen),null,fullscreen) { fullscreen=it; prefs.fullscreen=it }
+      Section(stringResource(R.string.interface_library))
       ListItem(headlineContent = { Text(stringResource(R.string.settings_section_games)) },
         supportingContent = { Text(if (folders.isEmpty()) stringResource(R.string.ux_folder_count, 0)
           else folders.joinToString("\n") { Storage.folderLabel(context, it) }) },
@@ -263,10 +298,11 @@ fun SettingsScreen(
       androidx.compose.material3.TextButton(onClick = { showLegacyMigration = true }) {
         Text(stringResource(R.string.migration_title))
       }
-      androidx.compose.material3.Button(onClick = { selectBasics(false) }) { Text(stringResource(R.string.ux_all_settings)) }
+      androidx.compose.material3.Button(onClick = { selectBasics(false) }) { Text(stringResource(R.string.advanced327)) }
       androidx.compose.material3.TextButton(onClick = { showBasicsHelp = true }) { Text(stringResource(R.string.ux_details)) }
     },
   ) { category, panel ->
+    if (panel == Panel.LAUNCH) SettingsGroup(true) { PlayOptionsSection() }
     if (panel == Panel.HOME) {
       GraphicsProfileRow(com.rfandango.haku_x.data.GraphicsOptions(scale, fxaa, upscale, frameRateLimit),
         onApply = ::applyProfile)
@@ -385,6 +421,7 @@ fun SettingsScreen(
       }
     }
     SettingsGroup(panel == Panel.PAD) {
+      androidx.compose.material3.TextButton(onClick={PadInspector(context,false){}.show()}) { Text(stringResource(R.string.pad_test)) }
       SettingsTarget(R.string.controllers_title) {
         ListItem(
           headlineContent = { Text(stringResource(R.string.controllers_title)) },
@@ -715,11 +752,14 @@ fun SettingsScreen(
     )
   }
   if (frameRateDialog) {
-    ChoiceDialog(
-      title = stringResource(R.string.settings_fps_limit),
-      options = FRAME_LIMITS.map { it to fpsLimitLabel(it) },
-      current = frameRateLimit,
-      onPick = { frameRateLimit = it; prefs.frameRateLimit = it; frameRateDialog = false },
+    FrameRateLimitDialog(
+      value = frameRateLimit,
+      onPick = {
+        val limit = requireNotNull(it)
+        frameRateLimit = limit
+        prefs.frameRateLimit = limit
+        frameRateDialog = false
+      },
       onDismiss = { frameRateDialog = false },
     )
   }
@@ -851,8 +891,6 @@ private fun replayDurationLabel(seconds: Int): String = when {
 private fun themeLabel(value: String) = AppTheme.choices[value] ?: R.string.settings_theme_graphite
 
 /** The render scales: native, then 2x to 4x. */
-
-internal val FRAME_LIMITS = listOf(0, 30, 45, 60, 90, 120)
 
 @Composable
 internal fun fpsLimitLabel(value: Int) = if (value == 0) stringResource(R.string.settings_fps_no_limit)

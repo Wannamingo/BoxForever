@@ -8,6 +8,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsPanelsTest {
+  @Test fun menuButtonHasItsOwnPanelInControlsForBothScopes() {
+    for (field in com.rfandango.haku_x.data.MenuPolicy.fields) {
+      assertEquals(SettingsCategory.CONTROLS, experienceCategory(field))
+      for (entries in listOf(GlobalSettingsIndex, ExperienceIndex)) {
+        assertEquals(Panel.MENU_BUTTON, entries.single { it.title == experienceLabel(field) }.panel())
+        assertEquals(Panel.MENU_BUTTON, entries.single { it.title == R.string.menu_button_title }.panel())
+      }
+    }
+    assertEquals(Panel.TOUCH, panelFor(SettingsCategory.CONTROLS, R.string.settings_overlay))
+  }
+
   @Test fun allGlobalCategoriesHaveReachableTiles() {
     val index = GlobalSettingsIndex.groupBy { it.category }
     for (category in SettingsCategory.entries) {
@@ -16,6 +27,48 @@ class SettingsPanelsTest {
     }
     assertEquals(listOf(R.string.extra_profile),
       GlobalSettingsIndex.filter { it.panel() == Panel.HOME }.map { it.title })
+  }
+
+  @Test fun translationOpensDirectlyInBothScopes() {
+    val translation = SettingsCategory.TRANSLATION
+    for (tabs in listOf(SettingsCategory.entries, gameSettingsCategories)) {
+      val audio = tabs.indexOf(SettingsCategory.AUDIO)
+      assertEquals(translation, tabs[audio + 1])
+      assertEquals(SettingsCategory.GAMES, tabs[audio + 2])
+      assertEquals(1, tabs.count { it == translation })
+    }
+    assertEquals(Panel.TRANSLATION, translation.startPanel)
+    assertEquals(Panel.HOME, SettingsCategory.GAMES.startPanel)
+    assertEquals(Mark.TRANSLATION, translation.startPanel.artwork)
+    for (index in listOf(GlobalSettingsIndex, ExperienceIndex)) {
+      val expected = listOf(R.string.tr_panel, R.string.bf_model_title) +
+        translationRows.filterNot { it == ExperienceSetting.GOOGLE_CREDIT }.map { experienceLabel(it) }
+      for (title in expected) {
+        val entry = index.single { it.title == title }
+        assertEquals(translation, entry.category)
+        assertEquals(translation.startPanel, entry.panel())
+      }
+    }
+  }
+
+  @Test fun perGameTranslationResetIsIndependentOfLibrary() {
+    val fields = ExperienceSetting.entries.filter { experienceCategory(it) == SettingsCategory.TRANSLATION }
+    assertEquals(translationRows.size, translationRows.distinct().size)
+    assertEquals(ExperienceSetting.AUTO_SUBTITLES, translationRows.first())
+    assertEquals(translationRows.toSet() + setOf(ExperienceSetting.TEXT_X, ExperienceSetting.TEXT_Y,
+      ExperienceSetting.TEXT_R, ExperienceSetting.TEXT_B), fields.toSet())
+    assertTrue(ExperienceSetting.GOOGLE_CREDIT in fields)
+    assertEquals(SettingsCategory.GAMES, experienceCategory(ExperienceSetting.SLOT_ADVANCE))
+    assertEquals(SettingsCategory.GAMES, experienceCategory(ExperienceSetting.AUTO_SAVE))
+  }
+
+  @Test fun modelSearchOpensEngineWhenUsingSavedPhrasesOnly() {
+    val entry = ExperienceIndex.single { it.title == R.string.bf_model_title }
+    val saved = ExperienceOptions(mapOf(ExperienceSetting.TEXT_ENGINE to 1))
+    assertEquals(R.string.tr_engine, entry.searchDestination(saved).title)
+    assertEquals(Panel.TRANSLATION, entry.searchDestination(saved).panel())
+    assertSame(entry, entry.searchDestination(ExperienceOptions()))
+    assertEquals(1, saved[ExperienceSetting.TEXT_ENGINE])
   }
 
   @Test fun videoOutputRenderingAndDisplayAreSeparate() {
@@ -44,6 +97,8 @@ class SettingsPanelsTest {
     assertEquals(Panel.KEYS, index[R.string.replay_save])
     assertEquals(Panel.KEYBOARD, index[R.string.keyboard_controls_title])
     assertEquals(Panel.KEYBOARD, keyboardSettingsEntry.panel())
+    assertEquals(Panel.TRANSLATION, index[R.string.bf_auto_subtitles])
+    assertEquals(Panel.TRANSLATION, index[R.string.tr_panel])
     assertEquals(Panel.MEDIA, index[R.string.replay_duration])
     assertEquals(Panel.FOLDERS, index[R.string.library_cover_export])
     assertEquals(Panel.BACKUP, index[R.string.settings_backup_title])

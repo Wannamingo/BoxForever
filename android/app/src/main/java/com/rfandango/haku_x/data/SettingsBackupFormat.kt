@@ -17,13 +17,13 @@ internal object SettingsBackupFormat {
   const val FORMAT = "BoxForever-settings-backup"
   private val baseFiles = setOf(OverlayStore.CLASSIC_FILE,
     "experience-settings.json", "hud-settings.json", "controllers.json", "mod_choices.json")
-  val files = baseFiles + setOf(OverlayStore.SHOOTER_FILE, OverlayStore.RACING_FILE)
+  val files = baseFiles + setOf("game-comfort.json", OverlayStore.SHOOTER_FILE, OverlayStore.RACING_FILE)
   val stores = setOf("x1box_prefs", "per_game_settings", "library_ui")
   val profileName = Regex("[0-9a-f]{64}\\.json")
   private val booleans = setOf(GameSetting.HORPLUS.key, "uncap_fps", "async_shaders", "prebuild_shaders", "show_hitches", "show_fps", AppPrefs.KEY_FULLSCREEN,
     "video_480p", "video_720p", "video_1080i", "video_pal60", "updates_include_preview")
   private val choices = mapOf(
-    "app_theme" to setOf("graphite", "oled", "system", "light", "dark"), "aspect_ratio" to AppPrefs.ASPECTS.toSet(),
+    "app_theme" to setOf("graphite", "classic", "oled", "system", "light", "dark"), "aspect_ratio" to AppPrefs.ASPECTS.toSet(),
     "upscale_filter" to setOf("bilinear", "sgsr", "fsr"), "console_language" to setOf("auto", "en", "ja", "de", "fr", "es", "it", "ko", "zh", "pt"),
     "video_screen_format" to setOf("normal", "letterbox", "widescreen"), "video_av_pack" to setOf("hdtv", "standard", "svideo"),
     "console_network" to setOf("off", "lan", "kai", AppPrefs.NET_INSIGNIA),
@@ -152,6 +152,10 @@ internal object SettingsBackupFormat {
     if (store == "library_ui") return when (key) {
       "cover_size", LibraryPresentation.CAROUSEL_COVER_SIZE -> integer(value, 0, 2)
       "view" -> { require(value is String && LibraryView.entries.any { it.id == value }); value }
+      LibraryPresentation.LAUNCH_MODE -> {
+        require(value is String && LibraryLaunchMode.entries.any { it.id == value })
+        value
+      }
       else -> { require(value is Boolean); value }
     }
     if (key in booleans) { require(value is Boolean); return value }
@@ -193,10 +197,14 @@ internal object SettingsBackupFormat {
         } }
         json.optJSONObject("global")?.let(::options)
         json.optJSONObject("games")?.let { games -> games.namesSet().forEach { options(games.getJSONObject(it)) } }
-        json.optJSONObject("hotkeys")?.let { keys -> keys.namesSet().forEach {
+        fun keysValid(keys:JSONObject) { keys.namesSet().forEach {
           HotkeyAction.valueOf(it)
-          require(ExperienceStore.validHotkey(integer(keys.get(it), -ShortcutButton.MAX_CODE, 1000)))
+          require(ExperienceStore.validHotkey(integer(keys.get(it), -ShortcutButton.MAX_CODE, 0x30fff)))
         } }
+        json.optJSONObject("hotkeys")?.let(::keysValid)
+        if(json.has("gameKeys")) json.getJSONObject("gameKeys").let { games ->
+          games.namesSet().forEach { keysValid(games.getJSONObject(it)) }
+        }
         fun slangId(value: Any) {
           require(value is String && (value == SlangPresets.BUILTIN || SlangPresets.validId(value)))
         }
@@ -209,9 +217,19 @@ internal object SettingsBackupFormat {
           }
         }
       }
+      "game-comfort.json" -> {
+        for(key in json.namesSet()) when(key) {
+          "minutes" -> require(integer(json.get(key),0,30)%5==0)
+          "orientation" -> integer(json.get(key),0,2)
+          "versions","undo","vibrate","backup" -> integer(json.get(key),0,1)
+          else -> error("Unknown game option")
+        }
+      }
       "hud-settings.json" -> {
         val switches = setOf("enabled", "cpu", "gpu", "battery", "speed",
-          "guest_fps", "queued_fps", "displayed_fps", "hitch_marker", "color_metrics")
+          "guest_fps", "queued_fps", "displayed_fps", "hitch_marker", "color_metrics","drag","graph","autoColor","load")
+        if(json.has("preset")) integer(json.get("preset"),0,4)
+        if(json.has("interval")) integer(json.get("interval"),250,2000)
         for (key in switches) if (json.has(key)) require(json.get(key) is Boolean)
         if (json.has("size")) integer(json.get("size"), 8, 18)
         if (json.has("background")) integer(json.get("background"), 0, 100)

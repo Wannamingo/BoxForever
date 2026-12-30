@@ -95,6 +95,7 @@ object AppTheme {
   val choices = mapOf(
     AppPrefs.THEME_GRAPHITE to R.string.settings_theme_graphite,
     AppPrefs.THEME_LIGHT to R.string.settings_theme_light,
+    "classic" to R.string.classic_theme,
     AppPrefs.THEME_OLED to R.string.settings_theme_oled,
     AppPrefs.THEME_DARK to R.string.settings_theme_dark,
     AppPrefs.THEME_SYSTEM to R.string.settings_theme_system,
@@ -155,15 +156,22 @@ internal val LocalAppFullscreen = compositionLocalOf { false }
 @Composable
 fun HakuXTheme(dark: Boolean = appInDarkTheme(), fullscreen: Boolean = false, content: @Composable () -> Unit) {
   val mode by AppTheme.mode.collectAsState()
-  val palette = when {
-    !dark -> HakuXColors
-    mode == AppPrefs.THEME_OLED -> Oled
-    mode == AppPrefs.THEME_DARK -> HakuXDarkColors
-    else -> Graphite
-  }
+  val palette = palette(mode,dark)
   MaterialTheme(colorScheme = palette) {
     CompositionLocalProvider(
       LocalRippleConfiguration provides FocusRipple, LocalAppFullscreen provides fullscreen, content = content,
     )
   }
 }
+
+private fun palette(mode:String,dark:Boolean) = when {
+    !dark -> HakuXColors
+    mode == "classic" -> Graphite.copy(primary = Color(0xffadff2f), onPrimary = Color(0xff122400),
+      background = Color(0xff030a03), surface = Color(0xff091407), surfaceContainer = Color(0xff142811),
+      primaryContainer = Color(0xff254505), secondaryContainer = Color(0xff263c1a), outline = Color(0xff72ab33))
+    mode == AppPrefs.THEME_OLED -> Oled
+    mode == AppPrefs.THEME_DARK -> HakuXDarkColors
+    else -> Graphite
+  }
+
+internal fun gamePalette(ctx:Context) = palette(AppPrefs(ctx).theme,AppTheme.isDark(ctx))

@@ -30,6 +30,7 @@ NcAspect nc_aspect_parse(const char *name);
 float nc_aspect_ratio(NcAspect mode); /* zero for modes without a fixed aspect */
 void nc_present_set_aspect(NcAspect mode);
 void nc_present_set_horplus(bool on);
+unsigned nc_present_movie_rate(void);
 void nc_present_set_movie(int mode); /* 0 original,1 4:3,2 16:9,3 source aspect */
 bool nc_present_toggle_movie(void);  /* manual override for unrecognized/in-engine scenes */
 /* The console is set to widescreen: auto shows a 4:3-sized frame as 16:9
@@ -49,6 +50,8 @@ void nc_present_set_picture(int brightness, int contrast, int saturation, int ga
 void nc_present_set_loupe(bool enabled, int x, int y);
 void nc_present_set_framing(int left, int right, int top, int bottom, int zoom, int shift_x, int shift_y);
 void nc_audio_set_volume(int percent, bool muted);
+/* Cumulative short device callbacks and missing stereo frames. */
+void nc_audio_report_gaps(uint64_t *callbacks, uint64_t *frames);
 /* Frames the title presented per second over the last half second, their
  * average interval, and the last one's (ms). */
 void nc_present_stats(float *fps, float *avg_ms, float *last_ms);

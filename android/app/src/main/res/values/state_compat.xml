@@ -1,0 +1,4 @@
+<resources>
+  <string name="state_other_build">This state was made in another version of BoxForever. If the game reports a damaged save, do not delete it. Start without the state and load the save from the Xbox hard disk.</string>
+  <string name="state_load_anyway">Load state</string>
+</resources>

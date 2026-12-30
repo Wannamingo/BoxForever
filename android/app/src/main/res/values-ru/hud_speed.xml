@@ -9,9 +9,9 @@
   <string name="hud_speed_paused">ПАУЗА</string>
   <string name="ui_hud_speed_format">FPS: %1$.0f | %4$s | %2$.1fмс ср. / %3$.1fмс посл.</string>
   <string name="hud_metrics_title">Показатели на экране</string>
-  <string name="hud_metric_guest_fps">FPS игры</string>
-  <string name="hud_metric_queued_fps">FPS в очереди</string>
-  <string name="hud_metric_displayed_fps">FPS на экране</string>
+  <string name="hud_metric_guest_fps">FPS эмуляции Xbox</string>
+  <string name="hud_metric_queued_fps">FPS отправки на экран</string>
+  <string name="hud_metric_displayed_fps">FPS игры · на экране</string>
   <string name="hud_metric_hitch_marker">Отметка рывков кадров</string>
   <string name="hud_color_title">Цвет FPS и скорости</string>
   <string name="hud_color_desc">Скорость сравнивается со 100%. Для цвета FPS задайте эталонную частоту кадров игры.</string>

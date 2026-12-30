@@ -85,9 +85,14 @@ internal class ReplayEncoderSurface(
     } else {
       GLUtils.texSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, bitmap)
     }
-    val scale = minOf(width.toDouble() / bitmap.width, height.toDouble() / bitmap.height)
-    val w = (bitmap.width * scale).roundToInt()
-    val h = (bitmap.height * scale).roundToInt()
+    drawTexture(timeUs)
+  }
+
+  fun drawTexture(timeUs: Long) {
+    check(textureWidth > 0 && textureHeight > 0)
+    val scale = minOf(width.toDouble() / textureWidth, height.toDouble() / textureHeight)
+    val w = (textureWidth * scale).roundToInt()
+    val h = (textureHeight * scale).roundToInt()
     GL.glViewport((width - w) / 2, (height - h) / 2, w, h)
     GL.glClearColor(0f, 0f, 0f, 1f)
     GL.glClear(GL.GL_COLOR_BUFFER_BIT)

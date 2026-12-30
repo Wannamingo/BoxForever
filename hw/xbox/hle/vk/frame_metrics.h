@@ -12,6 +12,7 @@ enum { HLE_FRAMES_GUEST, HLE_FRAMES_QUEUED, HLE_FRAMES_DISPLAYED, HLE_FRAMES_SER
 typedef struct HleFrameIntervals {
     uint64_t count, p95_us, p99_us, max_us, long_gaps, age_us, fps_milli;
     bool valid;
+    uint32_t low_milli;
 } HleFrameIntervals;
 
 typedef struct HleFrameSnapshot {
@@ -37,6 +38,7 @@ void hle_frames_queued(HleFrameId id, bool shader, uint32_t vk_epoch, uint32_t p
 void hle_frames_displayed(uint32_t vk_epoch, uint32_t present_id, uint64_t actual_ns);
 /* Explicit drop evidence only. An absent Vulkan timestamp stays unresolved. */
 void hle_frames_compositor_drop(uint32_t vk_epoch, uint32_t present_id);
+HleFrameSnapshot hle_frames_rates(uint64_t now);
 HleFrameSnapshot hle_frames_snapshot(uint64_t now);
 /* Report intervals are measured at the pause boundary until emulation resumes. */
 HleFrameSnapshot hle_frames_report_snapshot(uint64_t now);

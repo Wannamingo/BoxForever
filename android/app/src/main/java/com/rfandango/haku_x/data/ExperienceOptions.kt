@@ -2,10 +2,46 @@ package com.rfandango.haku_x.data
 
 /** Output/input conveniences; defaults preserve the existing emulator behaviour. */
 enum class ExperienceSetting(val key: String, val default: Int, val minimum: Int, val maximum: Int) {
+  MENU_MODE("menu_button_mode", 0, 0, 3),
+  MENU_SIZE("menu_button_size", 100, 50, 150),
+  MENU_OPACITY("menu_button_opacity", 50, 10, 100),
+  MENU_TIMEOUT("menu_button_timeout", 1, 0, 3),
+  MENU_GESTURE("menu_three_fingers", 0, 0, 1),
   AUTO_PERFORMANCE("auto_performance", 0, 0, 1),
   ANISOTROPY("anisotropy", 0, 0, 16),
-  DYNAMIC("dynamic_resolution",0,0,1), DYNAMIC_MIN("dynamic_min",1,1,3),
-  DYNAMIC_MAX("dynamic_max",2,1,3), DYNAMIC_TARGET("dynamic_target",60,30,120),
+  DYNAMIC("dynamic_resolution",0,0,1), DYNAMIC_MIN("dynamic_min",1,1,5),
+  DYNAMIC_MAX("dynamic_max",2,1,5), DYNAMIC_TARGET("dynamic_target",60,30,120),
+  GAIN("gain", 0, 0, 12),
+  EQ_LOW("eq_low", 0, -12, 12),
+  EQ_MID("eq_mid", 0, -12, 12),
+  EQ_HIGH("eq_high", 0, -12, 12),
+  BASS("bass", 0, 0, 1),
+  NIGHT("night", 0, 0, 1),
+  MONO("mono", 0, 0, 1),
+  AUDIO_SYNC("audio_sync", 0, 0, 1),
+  SLOT_ADVANCE("slot_advance", 0, 0, 1),
+  INPUT_LATENCY("input_latency", 0, 0, 2),
+  OCR_SOURCE("ocr_source", 0, 0, 6),
+  TEXT_TARGET("text_target",0,0,6),
+  OCR_PAUSE("ocr_pause", 1, 0, 1),
+  AUTO_SUBTITLES("auto_subtitles", 0, 0, 1),
+  SUBTITLE_REGION("subtitle_region", 0, 0, 4),
+  TEXT_SOURCE("text_source", 0, 0, 2),
+  TEXT_ENGINE("text_engine", 0, 0, 2),
+  GOOGLE_CREDIT("google_credit_opacity", 20, 1, 100),
+  TEXT_ADAPT("text_adapt", 0, 0, 1),
+  TEXT_VOTE("text_vote", 1, 0, 1),
+  TEXT_INK("text_ink", 1, 0, 1),
+  TEXT_CACHE("text_cache", 1, 0, 1),
+  TEXT_FONT("text_font", 100, 70, 160),
+  TEXT_ALPHA("text_alpha", 88, 0, 100),
+  TEXT_COLOR("text_color", 0, 0, 2),
+  TEXT_POS("text_pos", 0, 0, 3),
+  TEXT_X("text_x", 0, 0, 85),
+  TEXT_Y("text_y", 62, 0, 90),
+  TEXT_R("text_r", 100, 15, 100),
+  TEXT_B("text_b", 100, 10, 100),
+  SUBTITLE_INTERVAL("subtitle_interval", 1, 0, 4),
   VOLUME("volume", 100, 0, 100), MUTE("mute", 0, 0, 1),
   AUDIO_BUFFER("audio_buffer", 1, 0, 2), HRTF("hrtf", 1, 0, 1),
   CROP_LEFT("crop_left", 0, 0, 15), CROP_RIGHT("crop_right", 0, 0, 15),
@@ -30,7 +66,9 @@ enum class ExperienceSetting(val key: String, val default: Int, val minimum: Int
   SOC_WARNING("soc_warning", 90, 60, 110), BATTERY_WARNING("battery_warning", 45, 35, 55);
 
   fun sanitize(value: Int) = if((this==ANISOTROPY && value !in listOf(0,2,4,8,16)) ||
-    (this==DYNAMIC_TARGET && value !in listOf(30,60,90,120)) ||
+    (this==TEXT_ENGINE && value !in minimum..maximum) ||
+    (this==SUBTITLE_INTERVAL && value !in PlayControls.subtitleIntervals.indices) ||
+    (this==DYNAMIC_TARGET && value !in 30..120 step 5) ||
     (this==HUD_REFERENCE_FPS && value !in EmulationSpeed.referenceRates) ||
     (this == FAST_FORWARD_SPEED && value != 150 && value != 200)) default else value.coerceIn(minimum, maximum)
   fun accepts(value:Int)=value in minimum..maximum && sanitize(value)==value
@@ -89,10 +127,11 @@ object StickTransform {
 
 enum class HotkeyAction {
   MENU, SCREENSHOT, QUICK_SAVE, QUICK_LOAD, SAVE_MENU, LOAD_MENU, MOVIE_ASPECT, SAVE_VIDEO_REPLAY, LOUPE,
-  REWIND_BACK, REWIND_FORWARD, EXIT_LIBRARY, EXIT_APP;
+  REWIND_BACK, REWIND_FORWARD, EXIT_LIBRARY, EXIT_APP, HUD_CYCLE,
+  SLOT_PREV, SLOT_NEXT, FILTER_PREV, FILTER_NEXT, FILTER_OFF, FILTER_COMPARE, TRANSLATE, AUTO_SUBTITLES;
 
   val rewind get() = this == REWIND_BACK || this == REWIND_FORWARD
-  val held get() = this == LOUPE || this == REWIND_FORWARD
+  val held get() = this == FILTER_COMPARE || this == LOUPE || this == REWIND_FORWARD
 }
 
 /** Select is deferred until we know whether the press is a shortcut or Xbox Back. */
@@ -108,8 +147,7 @@ class HotkeyGate {
   private val actions = mutableMapOf<Int, HotkeyAction>()
   private val held = mutableMapOf<Int, Held>()
 
-  fun event(code: Int, down: Boolean, repeat: Boolean, bindings: Map<HotkeyAction, Int>,
-    modifierTapFallback: HotkeyAction? = null): Result {
+  fun event(code: Int, down: Boolean, repeat: Boolean, bindings: Map<HotkeyAction, Int>): Result {
     if (code in consumed) {
       if (down && repeat) return Result(true)
       consumed.remove(code)
@@ -118,7 +156,7 @@ class HotkeyGate {
       if (!down) return Result(true, action, held = old?.let { mapOf(it.action to false) }.orEmpty())
       // A fresh down can follow a release delivered to a different window.
     }
-    val modifierBinding = bindings.entries.firstOrNull { it.value == -MODIFIER }?.key ?: modifierTapFallback
+    val modifierBinding = bindings.entries.firstOrNull { it.value == -MODIFIER }?.key
     if (code == MODIFIER) {
       if (down) {
         if (!modifierDown || !repeat) {

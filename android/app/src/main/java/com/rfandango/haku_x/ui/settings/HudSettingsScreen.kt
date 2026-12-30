@@ -37,15 +37,28 @@ fun HudSettingsScreen(onBack: () -> Unit) {
       verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Hint(stringResource(R.string.extra_hud_desc))
       SettingsGroup(true) {
+        val names = context.resources.getStringArray(R.array.hud_presets)
+        androidx.compose.material3.TextButton(onClick = { update(options.copy(preset=(options.preset+1)%5)) }) {
+          androidx.compose.material3.Text(stringResource(R.string.hud_cycle)+" · "+names[options.preset])
+        }
+        IntSettingSlider(stringResource(R.string.hud_refresh),options.interval,250..2000,{"$it ms"},step=250) {
+          update(options.copy(interval=it))
+        }
+        SwitchItem(stringResource(R.string.hud_auto_color),null,options.automaticColor) { update(options.copy(automaticColor=it)) }
+        SwitchItem(stringResource(R.string.hud_drag),null,options.drag) { update(options.copy(drag=it)) }
+      }
+      if (options.preset == 0) SettingsGroup(true) {
         Section(stringResource(R.string.hud_metrics_title))
-        SwitchItem(stringResource(R.string.hud_metric_guest_fps), null, options.guestFps) {
+        SwitchItem(stringResource(R.string.hud_graph),null,options.graph) { update(options.copy(graph=it)) }
+        SwitchItem("GPU %",stringResource(R.string.hw_only),options.load) { update(options.copy(load=it)) }
+        SwitchItem(stringResource(R.string.hud_metric_displayed_fps), stringResource(R.string.shown_desc), options.displayedFps) {
+          update(options.copy(displayedFps = it))
+        }
+        SwitchItem(stringResource(R.string.hud_metric_guest_fps), stringResource(R.string.guest_desc), options.guestFps) {
           update(options.copy(guestFps = it))
         }
-        SwitchItem(stringResource(R.string.hud_metric_queued_fps), null, options.queuedFps) {
+        SwitchItem(stringResource(R.string.hud_metric_queued_fps), stringResource(R.string.queued_desc), options.queuedFps) {
           update(options.copy(queuedFps = it))
-        }
-        SwitchItem(stringResource(R.string.hud_metric_displayed_fps), null, options.displayedFps) {
-          update(options.copy(displayedFps = it))
         }
         SwitchItem(stringResource(R.string.hud_speed_title), stringResource(R.string.hud_speed_desc), options.speed) {
           update(options.copy(speed = it))
@@ -57,7 +70,7 @@ fun HudSettingsScreen(onBack: () -> Unit) {
           update(options.copy(colorMetrics = it))
         }
       }
-      SettingsGroup(true) {
+      if (options.preset == 0) SettingsGroup(true) {
         Section(stringResource(R.string.extra_hud_temperatures))
         SwitchItem(stringResource(R.string.extra_hud_cpu), null, options.cpu) { update(options.copy(cpu = it)) }
         SwitchItem(stringResource(R.string.extra_hud_gpu), null, options.gpu) { update(options.copy(gpu = it)) }

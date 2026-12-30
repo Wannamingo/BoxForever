@@ -40,7 +40,7 @@ static unsigned g_dynamic_scene_draws;
 void hle_back_set_dynamic(unsigned min,unsigned max,unsigned target)
 {
     if(min) { min=MIN(MAX(min,HLE_SCALE_NATIVE),HLE_SCALE_DYNAMIC_MAX);max=MIN(MAX(max,min),HLE_SCALE_DYNAMIC_MAX);
-        if(target!=30&&target!=60&&target!=90&&target!=120)target=60; }
+        if(target < 30 || target > 120 || target % 5) target=60; }
     __atomic_store_n(&g_dynamic_config,min ? min | max << DYNAMIC_MAX_SHIFT | target << DYNAMIC_TARGET_SHIFT : 0,__ATOMIC_RELEASE);
 }
 static bool g_movie_tracking;

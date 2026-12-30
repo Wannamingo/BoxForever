@@ -97,7 +97,7 @@ typedef struct Snap {
 typedef struct Eip {
     uint32_t eip[EIP_SLOTS], cnt[EIP_SLOTS];
     uint32_t n, halted;
-    uint32_t host_jit, host_call;       /* host code samples: FEX / kernel calls */
+    uint32_t host_core, host_call, host_external;
 } Eip;
 
 typedef struct Last {
@@ -286,7 +286,10 @@ static bool is_host(uint32_t eip)
 
 static const char *region(uint32_t eip)
 {
-    return is_host(eip) ? (eip & HLE_PC_SYSOP ? "host call" : "host JIT") : eip >= 0x80000000u ? "kernel" :
+    if (g_hle_pc_sampler && hle_pc_external(eip)) {
+        return eip & HLE_PC_SYSOP ? "external call" : "external";
+    }
+    return is_host(eip) ? (eip & HLE_PC_SYSOP ? "host call" : "core") : eip >= 0x80000000u ? "kernel" :
            hle_title_in_lib(eip) ? "D3D" : "title";
 }
 
@@ -314,6 +317,14 @@ static void eip_top3(const Eip *e, uint32_t eip[3], uint32_t cnt[3])
 
 /* The reason (short, for the overlay) and the full breakdown (log) of the
  * window a -> b of w ms. */
+/* A thread may have registered its CPU clock after the first snapshot.
+ * An unavailable sample is not a zero baseline for lifetime CPU time. */
+static double cpu_delta_ms(const Snap *a, const Snap *b, int slot)
+{
+    const int64_t start = a->cpu_ns[slot], end = b->cpu_ns[slot];
+    return start > 0 && end >= start ? (end - start) / 1e6 : -1.0;
+}
+
 static HleHitchCause explain(const Snap *a, const Snap *b, const Eip *e, double w, char *r, size_t rn,
                     char *d, size_t dn)
 {
@@ -326,10 +337,10 @@ static HleHitchCause explain(const Snap *a, const Snap *b, const Eip *e, double 
     double dgpu = D(HLE_HT_DECODE, HLE_ACT_GPU), dflip = D(HLE_HT_DECODE, HLE_ACT_FLIP);
     double dtrap = D(HLE_HT_DECODE, HLE_ACT_TRAP), didle = D(HLE_HT_DECODE, HLE_ACT_IDLE);
 #undef D
-    double dcpu = (b->cpu_ns[HLE_HT_DECODE] - a->cpu_ns[HLE_HT_DECODE]) / 1e6;
+    double dcpu = cpu_delta_ms(a, b, HLE_HT_DECODE);
     unsigned ncomp = b->n[HLE_HT_RENDER][HLE_ACT_COMPILE] - a->n[HLE_HT_RENDER][HLE_ACT_COMPILE];
-    double vcpu = (b->cpu_ns[HLE_HT_VCPU] - a->cpu_ns[HLE_HT_VCPU]) / 1e6;
-    double rcpu = (b->cpu_ns[HLE_HT_RENDER] - a->cpu_ns[HLE_HT_RENDER]) / 1e6;
+    double vcpu = cpu_delta_ms(a, b, HLE_HT_VCPU);
+    double rcpu = cpu_delta_ms(a, b, HLE_HT_RENDER);
     unsigned dops = (unsigned)(b->dvd_ops - a->dvd_ops);
     double dmb = (b->dvd_bytes - a->dvd_bytes) / 1048576.0, dms = (b->dvd_ns - a->dvd_ns) / 1e6;
     unsigned jit = b->jit - a->jit;
@@ -375,9 +386,6 @@ static HleHitchCause explain(const Snap *a, const Snap *b, const Eip *e, double 
     } else if (vcpu > 0 && vcpu < 0.5 * w) {
         cause = HLE_DIAG_SCHEDULING;
         snprintf(r, rn, "vCPU starved: %.0f ms CPU of %.0f (host)", vcpu, w);
-    } else if (e->n >= 8 && e->host_jit * 100 >= 40u * e->n) {
-        cause = HLE_DIAG_JIT;
-        snprintf(r, rn, "JIT compiling: %u%% of the vCPU in FEX", 100 * e->host_jit / e->n);
     } else if (e0) {
         if (!is_host(e0)) cause = HLE_DIAG_GUEST;
         snprintf(r, rn, "%s: %s %08x (%u%%)", is_host(e0) ? "vCPU in host code" : "guest CPU-bound",
@@ -390,7 +398,7 @@ static HleHitchCause explain(const Snap *a, const Snap *b, const Eip *e, double 
              "compile %.0f (%u) submit %.0f (%u) gpu %.0f display %.0f | "
              "GPU %llu/%llu, last done %.0f ms ago | swaps %llu vblanks %llu draws %llu "
              "| dvd %u ops %.1f MB %.0f ms | jit %u | eip %08x(%s) %u, "
-             "%08x %u, %08x %u of %u, host: FEX %u kernel %u | decoder cpu %.0f idle %.0f "
+             "%08x %u, %08x %u of %u, host: core %u kernel %u external %u | decoder cpu %.0f idle %.0f "
              "flip %.0f trap %.0f ring %.0f arena %.0f gpu %.0f",
              vcpu, halted, rcpu, rrun, idle, comp, ncomp, sub,
              b->n[HLE_HT_RENDER][HLE_ACT_SUBMIT] - a->n[HLE_HT_RENDER][HLE_ACT_SUBMIT], rgpu,
@@ -398,7 +406,7 @@ static HleHitchCause explain(const Snap *a, const Snap *b, const Eip *e, double 
              (unsigned long long)(b->swaps - a->swaps),
              (unsigned long long)(b->vblanks - a->vblanks),
              (unsigned long long)(b->draws - a->draws), dops, dmb, dms, jit, shown(e0),
-             region(e0), c0, shown(e1), c1, shown(e2), c2, e->n, e->host_jit, e->host_call,
+             region(e0), c0, shown(e1), c1, shown(e2), c2, e->n, e->host_core, e->host_call, e->host_external,
              dcpu, didle, dflip, dtrap, dring, darena, dgpu);
     return cause;
 }
@@ -502,8 +510,10 @@ static void sample(Eip *e)
     if (is_host(eip)) {
         if (eip & HLE_PC_SYSOP) {
             e->host_call++;
+        } else if (hle_pc_external(eip)) {
+            e->host_external++;
         } else {
-            e->host_jit++;
+            e->host_core++;
         }
     }
     unsigned i = (eip * 2654435761u) >> 26 & (EIP_SLOTS - 1);

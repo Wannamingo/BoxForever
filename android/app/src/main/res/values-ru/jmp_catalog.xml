@@ -1,0 +1,21 @@
+<resources>
+  <string name="jmp_catalog">Доступные JMP-патчи</string>
+  <string name="jmp_catalog_sub">Найти и установить патчи для этой игры</string>
+  <string name="jmp_refresh">Обновить</string>
+  <string name="jmp_empty_catalog">В каталоге нет JMP-патчей с этим Title ID.</string>
+  <string name="jmp_seed">Встроенный каталог</string>
+  <string name="jmp_cached">Последняя проверка %1$s</string>
+  <string name="jmp_stale">Не удалось обновить список. Показан сохранённый каталог.</string>
+  <string name="jmp_download">Скачать</string>
+  <string name="jmp_update">Скачать обновление</string>
+  <string name="jmp_install">Установка JMP-патча</string>
+  <string name="jmp_download_failed">Не удалось скачать или проверить патч. Проверьте соединение и обновите каталог.</string>
+  <string name="jmp_check">Требуется проверка</string>
+  <string name="jmp_matches">CRC32 совпадает</string>
+  <string name="jmp_region_ok">Регион подходит · CRC32 не указан</string>
+  <string name="jmp_installed">Установлен</string>
+  <string name="jmp_reconfigure">Изменить параметры</string>
+  <string name="jmp_replacing">При установке патч будет заменён и включён. Проверьте выбранные изменения.</string>
+  <string name="jmp_checking">Проверка каталога…</string>
+  <string name="jmp_checking_crc">Проверка CRC32…</string>
+</resources>

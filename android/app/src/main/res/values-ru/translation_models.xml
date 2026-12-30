@@ -1,0 +1,22 @@
+<resources>
+    <string name="bf_model_title">Модели перевода</string>
+    <string name="bf_model_check">Проверка установленных моделей…</string>
+    <string name="bf_model_ready">Можно переводить без интернета</string>
+    <string name="bf_model_missing">Скачайте недостающие модели перед игрой.</string>
+    <string name="bf_model_download">Скачать</string>
+    <string name="bf_model_check_again">Проверить ещё раз</string>
+    <string name="bf_model_retry">Повторить</string>
+    <string name="bf_model_timeout">Время ожидания истекло. Загрузка может продолжаться в фоне. Повторите попытку или смените сеть Wi-Fi.</string>
+    <string name="bf_model_storage">Освободите место для языковой модели и повторите попытку.</string>
+    <string name="bf_model_network">Нет связи с сервером моделей. Проверьте подключение к интернету и повторите попытку.</string>
+    <string name="bf_model_error">Не удалось подтвердить готовность моделей. Повторите попытку.</string>
+    <string name="bf_subtitle_interval">Интервал распознавания субтитров</string>
+    <string name="bf_interval_hint">Чем чаще проверяется экран, тем выше может быть нагрузка на процессор.</string>
+    <string-array name="bf_subtitle_intervals">
+        <item>0,5 с</item>
+        <item>0,7 с</item>
+        <item>1 с</item>
+        <item>1,5 с</item>
+        <item>2 с</item>
+    </string-array>
+</resources>

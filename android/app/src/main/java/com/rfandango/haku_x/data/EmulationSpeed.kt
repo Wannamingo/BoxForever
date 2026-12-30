@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** Virtual-clock speed and an explicitly configured frame-rate estimate are different metrics. */
 object EmulationSpeed {
-  val referenceRates = listOf(0, 25, 30, 50, 60, 120)
+  val referenceRates = listOf(0, 25) + (30..120 step 5)
 
   data class Reading(val clockPercent: Float?, val framePercent: Float?, val referenceFps: Int, val paused: Boolean)
 

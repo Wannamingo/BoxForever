@@ -5,8 +5,6 @@ import com.rfandango.haku_x.ui.library.LIBRARY_FLIGHT_MS
 import com.rfandango.haku_x.ui.library.libraryFlight
 import androidx.compose.ui.geometry.Rect as CoverRect
 import androidx.compose.ui.geometry.Size as CoverSize
-import com.rfandango.haku_x.ui.PauseMenu
-import com.rfandango.haku_x.ui.settings.SettingsCategory
 import com.rfandango.haku_x.data.NetworkBoot
 import com.rfandango.haku_x.data.NetworkDisc
 import com.rfandango.haku_x.data.NetworkFolders
@@ -14,35 +12,23 @@ import com.rfandango.haku_x.data.NetworkImageChanged
 
 import android.app.AlertDialog
 import android.content.Context
-import android.content.ComponentName
 import android.content.Intent
-import android.content.ServiceConnection
-import android.os.IBinder
 import com.rfandango.haku_x.online.GameRoomVoice
-import com.rfandango.haku_x.online.showGameDiagnostics
-import com.rfandango.haku_x.online.RoomClient
-import com.rfandango.haku_x.online.RoomControlService
-import com.rfandango.haku_x.online.RoomRun
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.hardware.input.InputManager
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.InputDevice
-import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -63,13 +49,12 @@ import androidx.documentfile.provider.DocumentFile
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.CheatInfo
 import com.rfandango.haku_x.data.Controllers
-import com.rfandango.haku_x.data.EmulationSpeed
+import com.rfandango.haku_x.data.MenuPolicy
 import com.rfandango.haku_x.data.ExperienceSetting
 import com.rfandango.haku_x.data.ExperienceStore
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.data.CompatibilityStatus
-import com.rfandango.haku_x.data.CompatibilityWebReport
 import com.rfandango.haku_x.data.AutomaticCompatibilityReport
 import com.rfandango.haku_x.data.ReadTimingMode
 import com.rfandango.haku_x.data.XboxMemory
@@ -77,7 +62,6 @@ import com.rfandango.haku_x.data.GyroscopeMode
 import com.rfandango.haku_x.data.TouchControlProfile
 import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.data.RacingBindings
-import com.rfandango.haku_x.OnScreenController.Button as OverlayButton
 import com.rfandango.haku_x.data.GameSettingsProvider
 import com.rfandango.haku_x.ui.common.labelRes
 import com.rfandango.haku_x.data.Logs
@@ -90,12 +74,10 @@ import com.rfandango.haku_x.data.PlayerSlot
 import com.rfandango.haku_x.data.PostShaders
 import com.rfandango.haku_x.data.SlangPresets
 import com.rfandango.haku_x.data.ProblemReport
-import com.rfandango.haku_x.data.HudRating
 import com.rfandango.haku_x.data.PresentationMetrics
 import com.rfandango.haku_x.data.FrameDiagnostics
 import com.rfandango.haku_x.ui.FrameDiagnosticsGraph
 import com.rfandango.haku_x.data.RunSettings
-import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.TouchLookConfig
 import com.rfandango.haku_x.data.TouchLookStore
 import com.rfandango.haku_x.data.XboxDisc
@@ -109,7 +91,6 @@ import com.rfandango.haku_x.input.GameGyroscope
 import com.rfandango.haku_x.overlay.OverlayEditorBar
 import com.rfandango.haku_x.ui.theme.AppTheme
 import java.io.File
-import java.util.TimeZone
 import org.libsdl.app.SDLActivity
 
 /**
@@ -120,41 +101,14 @@ import org.libsdl.app.SDLActivity
  * through SDL3.
  */
 class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
-  private var roomBound = false
-  private var gameRoomVoice: GameRoomVoice? = null
-  private var roomDiagnostics: AlertDialog? = null
-  private var activeRoomRun: RoomRun? = null
-  private var roomGuide: View? = null
-  private var initialRoomGuide = false
-  private val dismissRoomGuide = Runnable { hideRoomGuide() }
-  private val waitForRoomGuide = object : Runnable {
-    override fun run() {
-      val run = activeRoomRun ?: return
-      if (initialRoomGuide || fatalShown || activityPaused) return
-      if (!nativeGetFrameShown()) {
-        fpsHandler.postDelayed(this, 750)
-      } else {
-        initialRoomGuide = true
-        showRoomGuide(run)
-      }
-    }
-  }
-  private val roomLaunchAt = android.os.SystemClock.elapsedRealtime()
-  private val roomControl = object : ServiceConnection {
-    override fun onServiceConnected(name: ComponentName, service: IBinder) {
-      gameRoomVoice?.bind(service)
-    }
+  private val room by lazy { RoomSession(this, fpsHandler, { mLayout }, { !fatalShown && !activityPaused }) }
 
-    override fun onServiceDisconnected(name: ComponentName) {
-      gameRoomVoice?.disconnected()
-    }
-  }
   override fun attachBaseContext(base: Context) {
     super.attachBaseContext(com.rfandango.haku_x.data.UiLanguage.wrap(base))
   }
   private var discArg = ""
   private var onScreenController: OnScreenController? = null
-  private val overlayBridge = OverlayBridge()
+  private val overlayBridge = InputRouter.OverlayBridge(::nativeSetOverlayPad)
   private var gyroscope: GameGyroscope? = null
   private var fpsView: TextView? = null
   private var hitchView: TextView? = null
@@ -171,12 +125,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
   /* the settings' overlays, read as the game comes back (onResume) */
   private var fpsOn = false
+  private val monitor = GameMonitor()
   private var hudOptions = com.rfandango.haku_x.data.HudOptions()
   private val showHudMetrics get() = fpsOn && hudOptions.hasMetrics
   private var hitchesOn = false
   private val temperatures by lazy { HudTemperatureMonitor(applicationContext) }
   private val fpsHandler = Handler(Looper.getMainLooper())
   private val loupe = GameLoupe { enabled, x, y -> nativeSetLoupe(enabled, x, y) }
+  private val menuAccess by lazy { MenuAccess(this, gameKey()) }
   private val experience by lazy { GameExperience(this, gameKey(), ::captureFrame, ::runHotkey, ::heldHotkey) }
   private var videoReplay: GameVideoReplay? = null
   private var fastForwardOwner: Int? = null
@@ -184,8 +140,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var requestedGameSpeed = 100
   private var xboxNetworkEnabled = false
   private var rewind: GameRewind? = null
-  private val stateLock = Any()
-  private var exitSaving = false
+  private val exitSaving get() = saves.exitSaving
   private val calibration by lazy {
     GameCalibration(this) {
       if (GameCalibration.isTrial(this)) stopLoupe()
@@ -290,17 +245,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /** The overlays' redraws and the game's GPU work (the controls' and the lines below). */
   private val overlayPacer = OverlayPacer({ nativeGpuBusyMs() }, { nativeGpuGap() })
   /** The FPS and stutter lines' update waiting on overlayPacer since (uptime ms), 0: none. */
-  private var linesWantedSince = 0L
-  private val fpsRunnable = object : Runnable {
-    override fun run() {
-      if (linesWantedSince == 0L) {
-        linesWantedSince = SystemClock.uptimeMillis()
-      }
-      if (!overlayPacer.mayDraw(linesWantedSince)) {
-        fpsHandler.postDelayed(this, LINES_RETRY_MS)
-        return
-      }
-      linesWantedSince = 0L
+  private val fpsRunnable = HudTicker(fpsHandler,overlayPacer,LINES_RETRY_MS) {
       experience.checkTemperature(temperatures.readings)
       if (showHudMetrics) updateHudReadings()
       hitchView?.takeIf { hitchesOn }?.let { v ->
@@ -312,8 +257,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
           v.visibility = View.GONE
         }
       }
-      fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
-    }
+      hudOptions.interval.toLong()
   }
 
   /* A game that can't run here: the GPU driver lacks what the HLE GPU needs,
@@ -373,7 +317,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
        * run, so it starts again in a new process with "relaunch". */
       if (nativeGetRelaunch()) {
         if (calibration.fatal(getString(R.string.cal_scene_ended))) return
-        relaunchCore()
+        gameSession.relaunchCore(mSurface)
         return
       }
       /* The title left (to the dashboard, a reboot, a shutdown): the game
@@ -394,10 +338,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       if (now - lastReportSampleAt >= 5_000L && nativeGetFrameShown()) {
         lastReportSampleAt = now
         val values = launchSettings?.values
-        ProblemReport.record(ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats(false)),
+        val presentation = nativeGetPresentationStats(false)
+        val problem = problemStats(presentation)
+        ProblemReport.record(ProblemReport.Metrics.from(problem, presentation),
           values?.get(GameSetting.RENDER_SCALE.key), compatibilityStatus()?.ramMb?.toString())
         if (!dashboard && !calibration.active && menuDialogs == 0 && hasWindowFocus() &&
-          !exitSaving && !relaunchStarted) rememberCompatibilityReport(true)
+          !exitSaving && !relaunchStarted) rememberCompatibilityReport(presentation, problem)
       }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
     }
@@ -439,33 +385,15 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /** The emulated hard disk's folder (the core's <hdd>). */
   private fun hddDir() = File(filesDir, "native/hdd")
 
-  /** The game from its start again, in a new core process (RelaunchActivity, no frame held). */
-  private fun restartGame() {
-    if (intent.hasExtra(RoomRun.EXTRA)) {
-      requestExitGame(ExitDestination.LIBRARY)
-      return
+  private val gameSession by lazy {
+    GameSession(this, fpsHandler, { discUri?.toString() }, ::controlSession) {
+      putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
+      putExtra(EXTRA_SESSION_RAM_REQUESTED, bootRamRequested)
+      putExtra(EXTRA_SESSION_READ_TIMING, bootReadTiming.id)
     }
-    if (relaunchStarted) return
-    relaunchStarted = true
-    Log.i(TAG, "restart: cold start of the current disc with current settings; no savestate")
-    RelaunchActivity.heldFrame(this).delete()
-    startActivity(
-      Intent(this, RelaunchActivity::class.java)
-        .putExtra(EXTRA_DVD_URI, discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI))
-        .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
-        .putExtra(EXTRA_RESTART, true)
-        .putExtra(EXTRA_CONTROL_SESSION, controlSession())
-        .putExtra(
-          LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
-          intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
-        )
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
-      RelaunchActivity.noTransition(this).toBundle(),
-    )
-    finish()
-    RelaunchActivity.noCloseTransition(this)
-    android.os.Process.killProcess(android.os.Process.myPid())
   }
+  private val relaunchStarted get() = gameSession.relaunchStarted
+  private fun restartGame() = gameSession.restart { requestExitGame(ExitDestination.LIBRARY) }
 
   override fun getLibraries(): Array<String> = arrayOf("SDL3", "hakuxcore")
 
@@ -508,17 +436,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
-  override fun main() {
-    val id = gameKey().substringBefore('.').uppercase(java.util.Locale.ROOT)
-    if (!intent.hasExtra(EXTRA_LOADSTATE) && !intent.getBooleanExtra(EXTRA_RELAUNCH, false)) {
-      com.rfandango.haku_x.data.CloudGameData.beforeLaunch(this, id)
-    }
-    try {
-      com.rfandango.haku_x.data.hdd.UserDataArchive.withGuest(this) { super.main() }
-    } finally {
-      com.rfandango.haku_x.data.CloudGameDataJob.schedule(this)
-    }
-  }
+  override fun main() = gameSession.runCore(gameKey()) { super.main() }
 
   override fun getArguments(): Array<String> {
     discUri?.takeIf(NetworkFolders::isNetwork)?.let { discArg = openNetwork(it) }
@@ -575,85 +493,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         ?: com.rfandango.haku_x.data.AutomaticPerformance.forDevice(this) else null
     args += "fpslimit=${automatic?.fpsLimit ?: settings.frameRateLimit}"
     if (automatic != null) Log.i(TAG, "automatic performance: ${GameCalibration.describe(this, automatic)}; manual settings retained")
-    args += com.rfandango.haku_x.data.PostShaders.argument(extra)
-    if (BuildConfig.SLANG_PRESETS) {
-      SlangPresets(this).find(experienceStore.slangPreset(gameKey()))?.let { args += "slang=${it.file.path}" }
-    }
-    args += extra.audioArgument()
-    args += extra.framingArgument()
-    args += "anisotropy=${extra[com.rfandango.haku_x.data.ExperienceSetting.ANISOTROPY]}"
-    args += "movie=${extra[com.rfandango.haku_x.data.ExperienceSetting.MOVIE_ASPECT]}"
-    args += if(GameCalibration.isTrial(this)) "dynamic=0" else extra.dynamicArgument()
-    /* Every frame presented at once, no vblank wait: on by default. */
-    if (settings.uncapped) {
-      args += "uncap"
-    }
-    /* The HLE GPU's render scale, 1-4x the title's resolution. */
-    args += "scale=${com.rfandango.haku_x.data.RenderScale.format(automatic?.scale ?: settings.renderScale)}"
-    // Titles using the console's widescreen or letterbox mode render for that
-    // mode themselves. Hor+ is for a title running with normal Xbox video.
-    val horPlus = settings.horPlusActive && discArg.isNotBlank()
-    args += "aspect=${settings.aspectRatio}"
-    if (horPlus) args += "horplus=1"
-    /* Anti-aliasing: FXAA over each frame, and how a picture smaller than
-     * the screen is scaled up (a larger one is averaged down). */
-    args += "fxaa=${if (automatic?.fxaa ?: settings.fxaa) 1 else 0}"
-    args += "upscale=${automatic?.upscale ?: settings.upscaleFilter}"
-    args += "picture=" + com.rfandango.haku_x.data.PictureControl.entries.joinToString(",") { settings.picture(it).toString() }
-    /* The console's video settings (widescreen, 480p/720p/1080i, the cable)
-     * and its language. */
-    args += "video=%x".format(settings.videoFlags())
-    args += "vblank50=${settings.vblank50}"
-    args += "vblank60=${settings.vblank60}"
-    args += "avpack=${settings.avPack}"
-    args += "lang=${settings.xboxLanguage()}"
-    /* The console's clock (the phone's time, or as set in the settings) and
-     * the phone's time zone. */
-    AppPrefs(this).clockOffset?.let { args += "clock=$it" }
-    args += "tz=${TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000}"
-    /* Shaders compiled off the render thread (draws needing one skipped
-     * meanwhile), and the ones cached built before the game starts. */
-    args += "asyncpipe=${if (settings.asyncShaders) 1 else 0}"
-    args += "prebuild=${if (settings.prebuildShaders) 1 else 0}"
-    /* The console's network (native/net): system link with the consoles on
-     * this network (their broadcasts reach it under the multicast lock), or
-     * through an XLink Kai engine; the Internet through NAT, Insignia's DNS
-     * server given by DHCP (Xbox Live); off, no cable. */
-    val prefs = AppPrefs(this)
-    val roomRequested = intent.hasExtra(RoomRun.EXTRA)
-    val roomRun = if (roomRequested && state == null && !relaunch && RoomClient.origin.isNotEmpty())
-      RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA)) else null
-    val liveRoom = roomRun?.xboxLive == true
-    if (!roomRequested || liveRoom) when (if (liveRoom) AppPrefs.NET_INSIGNIA else prefs.networkMode) {
-      AppPrefs.NET_LAN -> {
-        args += "net=lan"
-        Network.broadcastAddress(this)?.let { args += "lanbcast=$it" }
-        prefs.lanPeers.replace(" ", "").takeIf { it.isNotEmpty() }?.let { args += "lanpeers=$it" }
-      }
-      AppPrefs.NET_KAI -> prefs.kaiEngine.trim().takeIf { it.isNotEmpty() }?.let {
-        args += "net=kai"
-        args += "kai=$it"
-      }
-      AppPrefs.NET_INSIGNIA -> {
-        args += "net=nat"
-        args += "dns=${prefs.insigniaDns.trim().takeIf { AppPrefs.validInsigniaDns(it) && it.isNotEmpty() } ?: AppPrefs.INSIGNIA_DNS}"
-      }
-    }
-    /* The game's mods (their files and XBE patches) and cheats (mods/):
-     * the manifest the core reads as the disc opens. */
-    val onlineDirectory = if (state == null && !relaunch) {
-      if (roomRequested)
-        roomRun?.takeUnless { it.xboxLive }?.directory
-      else stagedOnlineM0()
-    } else null
-    if (onlineDirectory != null) {
-      // The staged test always uses an unmodified disc. The normal mod
-      // manifest can be present even when all of the bundled mods are off.
-      args += "online-m0=${onlineDirectory.absolutePath}"
-      Log.i(TAG, "Online: System Link transport selected")
-    } else if (roomRequested && !liveRoom) {
-      args += "net=off"
-    } else if (!roomRequested) {
+    val horPlus=CoreLaunchOptions.append(args,this,gameKey(),discArg,settings,extra,automatic,
+      experienceStore,GameCalibration.isTrial(this))
+    if (room.appendNetwork(args, state, relaunch, ::gameKey)) {
       modsArg()?.let { args += it }
       trainersArg()?.let { args += it }
     }
@@ -669,6 +511,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     GpuDriverHelper.init(this)
     val driverOverride = overrides?.gpuDriver
     val driver = GpuDriverHelper.driverForGame(driverOverride)
+    sessionDriver = driver?.library ?: "Android Vulkan"
     if (driver == null && driverOverride != null && driverOverride != GpuDriverHelper.SYSTEM_DRIVER) {
       Log.w(TAG, "game GPU driver unavailable; falling back to the system driver")
     }
@@ -734,9 +577,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     val controls = (savedInstanceState ?: intent.extras)?.getBundle(EXTRA_CONTROL_SESSION)
     controlsShown = controls?.takeIf { it.containsKey(SESSION_CONTROLS_SHOWN) }?.getBoolean(SESSION_CONTROLS_SHOWN)
-    keyboardUsed = controls?.getInt(SESSION_KEYBOARD_DEVICE, -1)?.takeIf {
-      KeyboardPad.isPhysicalKeyboard(InputDevice.getDevice(it))
-    }
+    inputRouter.restoreKeyboard(controls?.getInt(SESSION_KEYBOARD_DEVICE, -1))
     discArg = openDisc()
     val key = gameKey()
     if (TouchControlProfile.availableForGame(key).size > 1) {
@@ -755,33 +596,16 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       else -> "started"
     }, runCatching(::gameKey).getOrDefault(""))
     super.onCreate(savedInstanceState)
-    if (RoomClient.origin.isNotEmpty()) RoomRun.open(this, intent.getStringExtra(RoomRun.EXTRA))?.let { run ->
-      activeRoomRun = run
-      if (BuildConfig.ONLINE_VOICE) {
-        gameRoomVoice = GameRoomVoice(this).also { voice ->
-          mLayout?.addView(voice.view, RelativeLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            addRule(RelativeLayout.ALIGN_PARENT_TOP)
-            addRule(RelativeLayout.CENTER_HORIZONTAL)
-            topMargin = (36 * resources.displayMetrics.density).toInt()
-          })
-        }
-      }
-      roomBound = bindService(Intent(this, RoomControlService::class.java)
-        .setData(Uri.parse("boxforever-private://run/${run.id}")), roomControl, Context.BIND_AUTO_CREATE)
-    }
-    xboxNetworkEnabled = activeRoomRun != null || AppPrefs(this).networkMode != AppPrefs.NET_OFF
+    room.connect()
+    xboxNetworkEnabled = room.active || AppPrefs(this).networkMode != AppPrefs.NET_OFF
     if (networkBoot == null && !xboxNetworkEnabled) {
       rewind = GameRewind(this, fpsHandler, intent.getStringExtra(EXTRA_REWIND_SESSION),
         intent.getStringExtra(EXTRA_LOADSTATE), ::showMenuDialog, { done -> copyGameFrame(320, done) },
-        canCapture = { !relaunching && !relaunchStarted && !exitSaving && !fatalShown &&
+        canCapture = { !gameSession.relaunching && !relaunchStarted && !exitSaving && !fatalShown &&
           !calibration.active && !calibration.trial && nativeStatesAvailable() && nativeGetFrameShown() &&
           nativeRewindAudioReady() },
         pauseChanged = ::syncPause,
         restore = { path, session -> restartInto(path, runningRamMb(), session) })
-    }
-    if (AppPrefs(this).networkMode == AppPrefs.NET_LAN) {
-      multicastLock = Network.multicastLock(this)
     }
     fpsHandler.post(publishSettings)
     setupOnScreenController()
@@ -804,6 +628,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       send = { p, o -> nativeSetPad(p, o.buttons, o.packedAnalog(), o.lx, o.ly, o.rx, o.ry) },
       rumbleOf = { p -> nativeGetRumble(p) },
       onLoupeStick = loupe::stick,
+      shortcutsEnabled = { editorBar == null && menuDialogs == 0 && !activityPaused && hasWindowFocus() },
+      onShortcut = { action, device, down ->
+        if (action == HotkeyAction.MENU && down) openHardwareMenu(device)
+        else shortcuts.onChord(action, device, down)
+      },
     ).also { it.reload() }
     (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, null)
     registerGameBackCallback()
@@ -821,12 +650,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * when neither is (nativeSetPaused).
    */
   private var activityPaused = false
-  private var menuDialogs = 0
+  private val menuDialogs get() = pauseMenu.menuDialogs
   private var nativePaused: Boolean? = null
   private var pausePending = false
 
   private fun heldHotkey(action: HotkeyAction, deviceId: Int, held: Boolean, fromKeyboard: Boolean = false) {
     when (action) {
+      HotkeyAction.FILTER_COMPARE -> experience.compare(deviceId,held)
       HotkeyAction.LOUPE -> setLoupeHeld(deviceId, held, fromKeyboard)
       com.rfandango.haku_x.data.HotkeyAction.REWIND_FORWARD -> {
         if (!held) {
@@ -893,7 +723,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   private fun syncPause() {
-    val want = activityPaused || menuDialogs > 0 || editorBar != null
+    val want = activityPaused || menuDialogs > 0 || editorBar != null || translatingPaused
     if (want) {
       fastForwardOwner = null
       stopLoupe()
@@ -901,10 +731,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         onScreenController?.resetAllInputs()
         router?.releaseMacros()
         router?.releaseKeyboard()
+        router?.stopRumble()
       }
       if (touchLightGun) {
-        gunPointer = -1
-        nativeLightGun(GUN_CLEAR, 0f, 0f)
+        inputRouter.clearGun()
       }
     }
     if (nativePaused != want) {
@@ -979,48 +809,62 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * emulation stops while one is open. The next one opens before the one
    * chosen from closes, so the game stays stopped from one to the next.
    */
-  private fun showMenuDialog(b: AlertDialog.Builder): AlertDialog = showMenuDialog(b) {}
+  private val pauseMenu: PauseMenuController by lazy { PauseMenuController(this, ::syncPause, ::pauseAction) }
+  private fun showMenuDialog(b: AlertDialog.Builder) = pauseMenu.dialog(b)
+  private fun showMenuDialog(b: AlertDialog.Builder, cleanup: () -> Unit) = pauseMenu.dialog(b, cleanup)
 
-  private fun showMenuDialog(b: AlertDialog.Builder, cleanup: () -> Unit): AlertDialog {
-    menuDialogs++
-    syncPause()
-    b.setOnDismissListener {
-      cleanup()
-      menuDialogs--
+  private val saves: SaveStateController by lazy {
+    SaveStateController(this, fpsHandler, ::gameKey, ::showMenuDialog, canAutoSave = {
+      !activityPaused && !isFinishing && !dashboard && !fatalShown && !relaunchStarted &&
+        !calibration.active && !room.active && hasWindowFocus() && editorBar == null && menuDialogs == 0
+    }) {
+      SaveStates(
+        this,
+        gameKey(),
+        gameName(),
+        discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI),
+        ::showMenuDialog,
+        ::captureFrame,
+      )
+    }
+  }
+
+  private val subtitles = AutoSubtitles(this, { mSurface }, {
+    !dashboard && !activityPaused && !isFinishing && hasWindowFocus() &&
+      menuDialogs == 0 && editorBar == null && replayPlaying() && !calibration.active &&
+      requestedGameSpeed == 100 && !gameSession.relaunching && !exitSaving && nativeGetFrameShown()
+  }, { setAutoSubtitles(false) })
+
+  private fun configureSubtitles(on: Boolean) {
+    val opts = experience.options
+    subtitles.configure(on && !dashboard, opts[ExperienceSetting.OCR_SOURCE], opts[ExperienceSetting.SUBTITLE_REGION],
+      com.rfandango.haku_x.data.PlayControls.subtitleIntervals[opts[ExperienceSetting.SUBTITLE_INTERVAL]],opts,gameKey())
+  }
+
+  private fun setAutoSubtitles(on: Boolean) {
+    if (dashboard || isFinishing || isDestroyed) return
+    runCatching {
+      com.rfandango.haku_x.data.ExperienceStore(this).set(ExperienceSetting.AUTO_SUBTITLES, if (on) 1 else 0,gameKey())
+    }.onFailure { Toast.makeText(this,R.string.extra_save_failed,Toast.LENGTH_SHORT).show() }
+    configureSubtitles(on)
+    Toast.makeText(this, if (on) R.string.bf_model_check else R.string.bf_subtitle_stopped,
+      Toast.LENGTH_SHORT).show()
+  }
+
+  private var translatingPaused = false
+  private var translation: ScreenTranslation? = null
+  private fun translateFrame() {
+    if (translation?.dismiss() == true || !nativeGetFrameShown() || calibration.active) return
+    val opts = experience.options
+    val translator = ScreenTranslation(this, { done -> copyGameFrame(1600,done) }) { paused ->
+      translatingPaused = paused && !xboxNetworkEnabled && !room.active
       syncPause()
     }
-    return b.show()
+    translation = translator
+    translator.open(opts[com.rfandango.haku_x.data.ExperienceSetting.OCR_SOURCE],
+      opts.enabled(com.rfandango.haku_x.data.ExperienceSetting.OCR_PAUSE),opts,gameKey())
   }
 
-  /** Savestates (push-buffer mode): the menu's Save state and Load state. */
-  private val saveStates by lazy {
-    SaveStates(
-      this,
-      gameKey(),
-      gameName(),
-      discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI),
-      ::showMenuDialog,
-      ::captureFrame,
-    )
-  }
-
-  /** debug: debug.hakux.state=save:<slot> / load:<slot>, as the menu's (scripted runs). */
-  private val stateRequestRunnable = object : Runnable {
-    override fun run() {
-      nativeTakeStateRequest()?.let { req ->
-        val slot = req.substringAfter(':').toIntOrNull()
-        if (slot != null && slot in 1..SaveStateStore.SLOTS && nativeStatesAvailable()) {
-          when (req.substringBefore(':')) {
-            "save" -> saveStates.save(slot)
-            "load" -> if (saveStates.state(slot).exists()) saveStates.load(slot)
-          }
-        }
-      }
-      fpsHandler.postDelayed(this, STATE_POLL_MS)
-    }
-  }
-
-  /** The frame on screen, copied from the game's surface (null: it couldn't be). */
   private fun captureFrame(done: (Bitmap?) -> Unit) = copyGameFrame(null, done)
 
   private fun copyGameFrame(maxWidth: Int?, done: (Bitmap?) -> Unit) {
@@ -1045,51 +889,45 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   /** Starts the core again into the savestate at path (SaveStates' Load state). */
   internal fun runningRamMb(): Int = compatibilityStatus()?.ramMb ?: bootRam
 
-  internal fun saveCoreState(path: String): String? = synchronized(stateLock) { nativeSaveState(path) }
+  internal fun saveCoreState(path: String): String? = saves.exclusive { nativeSaveState(path) }
 
-  internal fun saveRewindState(path: String): String? = synchronized(stateLock) { nativeSaveRewindState(path) }
+  internal fun saveRewindState(path: String): String? = saves.exclusive { nativeSaveRewindState(path) }
   internal fun setRewindAudioBuffer(enabled: Boolean) = nativeSetRewindAudioBuffer(enabled)
 
-  internal fun checkCoreState(path: String): String? = synchronized(stateLock) { nativeStateCheck(path) }
+  internal fun checkCoreState(path: String): String? = saves.exclusive { nativeStateCheck(path) }
+
+  internal fun checkStateForLoad(path: String, memory: Int): String? =
+    if (memory == runningRamMb()) checkCoreState(path) else saves.exclusive {
+      try {
+        nativeStateCheckForRam(path, memory)
+      } catch (_: UnsatisfiedLinkError) {
+        // An older prebuilt core cannot preflight a change of RAM. Keep the game running.
+        getString(R.string.state_load_failed_title)
+      }
+    }
 
   fun restartInto(path: String, memory: Int? = null, rewindSession: String? = null) {
-    if (intent.hasExtra(RoomRun.EXTRA)) {
-      android.widget.Toast.makeText(this, R.string.online_room_state_unavailable, android.widget.Toast.LENGTH_LONG).show()
-      return
-    }
-    if (relaunchStarted) return
-    relaunchStarted = true
-    Log.i(TAG, "savestate: starting the core again into $path")
-    val uri = discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI)
-    startActivity(
-      Intent(this, RelaunchActivity::class.java)
-        .putExtra(EXTRA_DVD_URI, uri)
-        .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
-        .putExtra(EXTRA_LOADSTATE, path)
-        .putExtra(EXTRA_REWIND_SESSION, rewindSession)
-        .putExtra(EXTRA_CONTROL_SESSION, controlSession())
-        .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
-        .putExtra(EXTRA_SESSION_RAM_REQUESTED, bootRamRequested)
-        .putExtra(EXTRA_SESSION_READ_TIMING, bootReadTiming.id)
-        .apply { if (memory != null) putExtra(EXTRA_BOOT_RAM, memory) }
-        .putExtra(
-          LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
-          intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
-        )
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
-      RelaunchActivity.noTransition(this).toBundle(),
-    )
-    finish()
-    RelaunchActivity.noCloseTransition(this)
-    android.os.Process.killProcess(android.os.Process.myPid())
+    gameSession.restore(path, memory, rewindSession)
   }
+
+  private val movieDisplay by lazy { MovieDisplay(this, fpsHandler) }
 
   override fun onResume() {
     router?.reloadKeyboard()
     com.rfandango.haku_x.data.UiLanguage.refresh(this)
     super.onResume()
-    if (activeRoomRun != null && !initialRoomGuide) fpsHandler.post(waitForRoomGuide)
+    val comfort = com.rfandango.haku_x.data.PlayOptions(this)
+    requestedOrientation = when(comfort.get("orientation")) {
+      1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+      2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+      else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+    saves.resume(comfort.get("minutes"))
+    room.resume()
     experience.reload(gameKey())
+    movieDisplay.start(experience.options[ExperienceSetting.REFRESH_RATE] == 0)
+    configureSubtitles(experience.options.enabled(ExperienceSetting.AUTO_SUBTITLES))
+    router?.reloadShortcuts()
     com.rfandango.haku_x.data.CalibrationStore.active(this,gameKey())
     val key = gameKey()
     if (key.isNotBlank()) {
@@ -1110,17 +948,19 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         ))
       }
     }
-    if (keyboardUsed?.let { !KeyboardPad.isPhysicalKeyboard(InputDevice.getDevice(it)) } == true) {
-      keyboardUsed = null
-    }
+    inputRouter.restoreKeyboard(inputRouter.keyboardUsed)
     updateControllerVisibility()
     configureGyroscope()
     activityPaused = false
+    if (experience.options[ExperienceSetting.MENU_MODE] == MenuPolicy.Mode.HIDDEN.ordinal &&
+      menuAccess.display(router, experience) != MenuPolicy.Display.HIDDEN && !calibration.trial) {
+      Toast.makeText(this, R.string.menu_check_play, Toast.LENGTH_LONG).show()
+    }
     syncPause() /* where it stopped (onPause), unless the menu is open */
     handleReplayRequest()
     hideSystemBars()
     val prefs = getSharedPreferences("x1box_prefs", Context.MODE_PRIVATE)
-    hudOptions = com.rfandango.haku_x.data.HudPreferences(this).read(prefs.getBoolean("show_fps", true))
+    hudOptions = com.rfandango.haku_x.data.HudPreferences(this).read(prefs.getBoolean("show_fps", true)).effective()
     fpsOn = hudOptions.enabled
     applyHudStyle()
     val thermalWarning = experience.options.enabled(com.rfandango.haku_x.data.ExperienceSetting.THERMAL_WARNING)
@@ -1132,17 +972,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     hitchesOn = BuildConfig.DEBUG && prefs.getBoolean(PREF_SHOW_HITCHES, false)
     fpsView?.visibility = View.GONE
     if (!hitchesOn) hitchView?.visibility = View.GONE
-    fpsHandler.removeCallbacks(fpsRunnable)
+    fpsRunnable.stop()
     if (showHudMetrics || hitchesOn || thermalWarning) {
-      fpsHandler.postDelayed(fpsRunnable, FPS_INTERVAL_MS)
+      fpsRunnable.start(FPS_INTERVAL_MS)
     }
     fpsHandler.removeCallbacks(fatalRunnable)
     if (!fatalShown) {
       fpsHandler.postDelayed(fatalRunnable, FPS_INTERVAL_MS)
-    }
-    fpsHandler.removeCallbacks(stateRequestRunnable)
-    if (BuildConfig.DEBUG) {
-      fpsHandler.postDelayed(stateRequestRunnable, STATE_POLL_MS)
     }
     router?.let {
       it.reload()
@@ -1157,10 +993,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * after a relaunch, the activity got focus before that and the status bar
    * stayed over the top of the game (and the FPS line).
    */
+  private val shortcuts by lazy {
+    GameShortcuts(ExitHold(this),::runHotkey) { action,id,down -> heldHotkey(action,id,down) }
+  }
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
+    if (!hasFocus) { subtitles.suspendDisplay(); experience.releaseComparison(); shortcuts.cancel(); router?.cancelPending() }
     if (hasFocus) hideSystemBars() else {
-      gameRoomVoice?.releaseHold()
+      room.voice?.releaseHold()
       fastForwardOwner = null
       stopLoupe()
       onScreenController?.resetAllInputs()
@@ -1184,15 +1024,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   override fun onPause() {
-    fpsHandler.removeCallbacks(waitForRoomGuide)
-    hideRoomGuide()
-    gameRoomVoice?.stopTalking()
+    movieDisplay.stop()
+    subtitles.suspendDisplay()
+    saves.pause()
+    shortcuts.cancel()
+    room.pause()
     fpsHandler.removeCallbacks(calibrationPrompt)
     calibration.pause()
+    experience.releaseComparison()
     experience.clearKeys { router?.onKey(it) }
     router?.releaseInputs()
     temperatures.stop()
-    fpsHandler.removeCallbacks(fpsRunnable)
+    fpsRunnable.stop()
     fpsHandler.removeCallbacks(fatalRunnable)
     fpsHandler.removeCallbacks(rumbleRunnable)
     router?.stopRumble()
@@ -1204,18 +1047,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
     if (requestCode == GameRoomVoice.MIC_PERMISSION) {
-      gameRoomVoice?.permissionResult(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+      room.voice?.permissionResult(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
       return
     }
     super.onRequestPermissionsResult(requestCode, permissions, results)
   }
 
   override fun onDestroy() {
-    fpsHandler.removeCallbacks(waitForRoomGuide)
-    hideRoomGuide()
-    roomDiagnostics?.dismiss()
-    gameRoomVoice?.stopTalking()
-    if (roomBound) unbindService(roomControl)
+    subtitles.close()
+    translation?.dismiss()
+    saves.pause()
+    monitor.close()
+    room.close()
     setFrameDiagnostics(false)
     fpsHandler.removeCallbacks(publishSettings)
     activeSettings.clear()
@@ -1231,12 +1074,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     gyroscope = null
     calibration.close()
     temperatures.close()
-    fpsHandler.removeCallbacks(fpsRunnable)
+    fpsRunnable.stop()
     fpsHandler.removeCallbacks(fatalRunnable)
     fpsHandler.removeCallbacks(rumbleRunnable)
     loadingDialog?.dismiss()
     (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(this)
-    multicastLock?.release()
     super.onDestroy()
   }
 
@@ -1294,56 +1136,20 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * Each has its own switch; the monitor takes the top with the FPS off.
    */
   private fun updateHudReadings() {
-    val view = fpsView ?: return
-    val options = hudOptions
-    val reference = experience.options[ExperienceSetting.HUD_REFERENCE_FPS]
-    val line = SpannableStringBuilder()
-
-    fun appendMetric(text: String, rating: HudRating? = null) {
-      if (text.isEmpty()) return
-      if (line.isNotEmpty()) line.append(" | ")
-      val start = line.length
-      line.append(text)
-      if (options.colorMetrics && rating != null) {
-        val color = when (rating) {
-          HudRating.GOOD -> Color.rgb(118, 236, 139)
-          HudRating.FAIR -> Color.rgb(255, 181, 82)
-          HudRating.POOR -> Color.rgb(255, 117, 117)
-        }
-        line.setSpan(ForegroundColorSpan(color), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-      }
-    }
-
-    if (options.frameRates) {
-      val frames = PresentationMetrics.from(nativeGetPresentationStats(false))
-      val guest = frames?.guest?.takeIf { options.guestFps }
-      val queued = frames?.queued?.takeIf { options.queuedFps }
-      val displayed = frames?.displayed?.takeIf { options.displayedFps }
-      guest?.let { appendMetric(getString(R.string.hud_guest_fps, it.fps), HudRating.fps(it.fps, reference)) }
-      queued?.let { appendMetric(getString(R.string.hud_queued_fps, it.fps), HudRating.fps(it.fps, reference)) }
-      displayed?.let { appendMetric(getString(R.string.hud_displayed_fps, it.fps), HudRating.fps(it.fps, reference)) }
-      if (options.hitchMarker && listOfNotNull(guest, queued, displayed).any { it.hasHitch }) line.append(" *")
-    }
-    if (options.speed) {
-      nativeGetFrameStats()?.takeIf { it.size >= 3 }?.let { stats ->
-        val speed = EmulationSpeed.read(stats, reference)
-        if (speed.paused) appendMetric(getString(R.string.hud_speed_paused))
-        else appendMetric(getString(R.string.hud_clock_value, EmulationSpeed.percent(speed.clockPercent)),
-          HudRating.speed(speed.clockPercent))
-        if (speed.referenceFps > 0) {
-          appendMetric(getString(R.string.hud_frame_speed_value,
-            EmulationSpeed.percent(speed.framePercent), speed.referenceFps), HudRating.speed(speed.framePercent))
-        }
-      }
-    }
-    appendMetric(temperatures.readings.hudText(options.cpu, options.gpu, options.battery))
-    view.text = line
-    view.visibility = if (line.isNotEmpty()) View.VISIBLE else View.GONE
+    monitor.update(fpsView ?: return,hudOptions,experience.options[ExperienceSetting.HUD_REFERENCE_FPS],
+      launchSettings?.values?.get(GameSetting.FPS_LIMIT.key)?.toIntOrNull() ?: 0,
+      temperatures.readings.hudText(hudOptions.cpu,hudOptions.gpu,hudOptions.battery))
   }
 
   private fun applyHudStyle() {
     val fps = fpsView ?: return
     val margin = (4 * resources.displayMetrics.density).toInt()
+    fps.maxLines = if (hudOptions.graph) 5 else 3
+    if (hudOptions.drag) monitor.attach(fps) else {
+      fps.setOnTouchListener(null)
+      fps.translationX=0f
+      fps.translationY=0f
+    }
     fps.maxWidth = (resources.displayMetrics.widthPixels - 2 * margin).coerceAtLeast(1)
     fps.setTextSize(TypedValue.COMPLEX_UNIT_SP, hudOptions.textSize.toFloat())
     fps.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1415,17 +1221,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   @Volatile private var runKey = ""
 
   /** "mods=<manifest>" when the disc's title has mods or cheats (SDL's thread: may extract a mod's files). */
-  private fun stagedOnlineM0(): File? {
-    if (!BuildConfig.DEBUG || !BuildConfig.ONLINE_M0 ||
-      gameKey() != GameOverrides.gameKey(0x4D530064L, 3L, null)) return null
-    val root = File(noBackupFilesDir, "online-m0")
-    val selector = File(root, "active")
-    if (selector.length() != 32L) return null
-    val session = runCatching { selector.readText(Charsets.US_ASCII) }.getOrNull()
-    if (session?.matches(Regex("[0-9a-f]{32}")) != true) return null
-    return File(root, session).takeIf { it.isDirectory }
-  }
-
   private fun modsArg(): String? {
     val source = discUri ?: return null
     val key = gameKey()
@@ -1677,8 +1472,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var racingBindings = RacingBindings.DEFAULT
 
   private var gunButtons: View? = null
-  private var gunPointer = -1
-  private val gunLocation = IntArray(2)
 
   private fun setupLightGunButtons() {
     val buttons = android.widget.LinearLayout(this)
@@ -1699,38 +1492,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     gunButtons = buttons
   }
 
-  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-    if (!touchLightGun || !replayPlaying() || !hasWindowFocus()) return super.dispatchTouchEvent(event)
-    val surface = mSurface ?: return super.dispatchTouchEvent(event)
-    when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN -> {
-        gunButtons?.takeIf { it.isShown }?.let { row ->
-          row.getLocationOnScreen(gunLocation)
-          if (event.rawX >= gunLocation[0] && event.rawX < gunLocation[0] + row.width &&
-              event.rawY >= gunLocation[1] && event.rawY < gunLocation[1] + row.height) {
-            return super.dispatchTouchEvent(event)
-          }
-        }
-        gunPointer = event.getPointerId(0)
-      }
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-        if (gunPointer == -1) return super.dispatchTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.getPointerId(event.actionIndex) == gunPointer) {
-          gunPointer = -1
-          nativeLightGun(if (event.actionMasked == MotionEvent.ACTION_CANCEL) GUN_CLEAR else GUN_RELEASE, 0f, 0f)
-        }
-        return true
-      }
-    }
-    val index = event.findPointerIndex(gunPointer)
-    if (index < 0) return super.dispatchTouchEvent(event)
-    if (surface.width > 0 && surface.height > 0) {
-      surface.getLocationInWindow(gunLocation)
-      nativeLightGun(GUN_AIM, (event.getX(index) - gunLocation[0]) / surface.width,
-        (event.getY(index) - gunLocation[1]) / surface.height)
-    }
-    return true
-  }
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+    (touchLightGun && replayPlaying() && hasWindowFocus() && inputRouter.touch(event, mSurface, gunButtons)) ||
+      super.dispatchTouchEvent(event)
 
   private fun setupOnScreenController() {
     if (touchLightGun) {
@@ -1779,7 +1543,17 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   private fun updateControllerVisibility() {
     val shown = onScreenControlsShown()
-    gunButtons?.visibility = if (shown) View.VISIBLE else View.GONE
+    val display = menuAccess.display(router, experience)
+    // In light-gun games an empty-screen tap is a shot, not a way to recall a button.
+    (gunButtons as? ViewGroup)?.let { row ->
+      for (i in 0 until row.childCount) {
+        val pause = i == row.childCount - 1
+        val visible = if (pause) display != MenuPolicy.Display.HIDDEN else shown
+        row.getChildAt(i).visibility = if (visible) View.VISIBLE else View.GONE
+      }
+      row.visibility = if (shown || display != MenuPolicy.Display.HIDDEN) View.VISIBLE else View.GONE
+    }
+    onScreenController?.configureMenu(experience.options, display)
     onScreenController?.visibility = if (calibration.trial) View.GONE else View.VISIBLE
     onScreenController?.minimal = !shown
   }
@@ -1796,8 +1570,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private var router: PadRouter? = null
   private val rumbleRunnable = object : Runnable {
     override fun run() {
-      router?.pollRumble()
-      fpsHandler.postDelayed(this, RUMBLE_INTERVAL_MS)
+      if (nativePaused != true) router?.pollRumble()
+      fpsHandler.postDelayed(this, if (nativePaused == true) 250L else RUMBLE_INTERVAL_MS)
     }
   }
 
@@ -1805,7 +1579,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   /** The user's choice from the menu; null uses the default for the active controls. */
   private var controlsShown: Boolean? = null
-  private var keyboardUsed: Int? = null
+  private val keyboardUsed get() = inputRouter.keyboardUsed
 
   private fun controlSession() = Bundle().apply {
     controlsShown?.let { putBoolean(SESSION_CONTROLS_SHOWN, it) }
@@ -1819,166 +1593,83 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * or leave the game. The game stops while it is open; Resume, a tap outside
    * it or back closes it and the game goes on (showMenuDialog).
    */
+  private var sessionDriver="Android Vulkan"
+  private fun showGameGraphics() {
+    PauseGraphics(this,::showMenuDialog).show(gameKey(),sessionDriver,launchSettings?.values.orEmpty())
+  }
+
+  /** Only a real command that reached the pause menu can remove the touch fallback. */
+  internal fun openHardwareMenu(deviceId: Int) {
+    if (menuDialogs != 0 || activityPaused || !hasWindowFocus() || editorBar != null || calibration.trial) return
+    showMenu()
+    if (menuDialogs > 0) {
+      // The dialog can receive the remaining key-up (e.g. Select after Start).
+      experience.clearKeys { router?.onKey(it) }
+      menuAccess.confirm(deviceId, router, experience)
+      updateControllerVisibility()
+    }
+  }
+
   private fun showMenu() {
+    translation?.dismiss()
     if(calibration.trial) { calibration.cancel();return }
     if (editorBar != null) return
-    val shown = onScreenControlsShown()
-    /* savestates: push-buffer mode only (native/state) */
-    val states = nativeStatesAvailable()
-    val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
-    val items = mutableListOf<PauseMenu.Action>()
-    fun item(id: PauseActionId, label: Int, run: () -> Unit) {
-      items += PauseMenu.Action(id, getString(label), run)
-    }
-    item(PauseActionId.EXIT, exit) { requestExitGame() }
-    item(PauseActionId.RESUME, R.string.overlay_menu_resume) {}
-    gameRoomVoice?.takeIf { it.available }?.let { voice ->
-      item(PauseActionId.ROOM_VOICE, R.string.room_voice_title, voice::expand)
-    }
-    activeRoomRun?.let { run ->
-      item(PauseActionId.ROOM_GUIDE, if (run.xboxLive) R.string.online_live_guide_title else R.string.online_room_guide_title) {
-        showRoomGuide(run)
-      }
-      if (!run.xboxLive) {
-        item(PauseActionId.ROOM_DIAGNOSTICS, R.string.online_diagnostics_title) {
-          roomDiagnostics?.dismiss()
-          roomDiagnostics = showGameDiagnostics(this, run.directory, roomLaunchAt)
-        }
-      }
-    }
-    if (BuildConfig.FRAME_GENERATION_AVAILABLE && !dashboard) {
-      val label = if (frameGenerationEnabled) R.string.pause_frame_generation_on
-                  else R.string.pause_frame_generation_off
-      item(PauseActionId.FRAME_GENERATION, label) {
+    val state = PauseMenuController.State(
+      liveSubtitles = subtitles.enabled,
+      game = gameKey(), dashboard = dashboard, launchedExternally = launchedExternally,
+      shown = onScreenControlsShown(), frameGenerationEnabled = frameGenerationEnabled,
+      hasLayout = onScreenController?.hasGameLayout() == true, touchLightGun = touchLightGun,
+      touchControlProfile = touchControlProfile, racingSteering = racingSteering, racingGyro = racingGyro,
+      replayEnabled = Build.VERSION.SDK_INT >= 29 && videoReplay?.enabled == true,
+      canRecenter = gyroscope?.let { it.available && it.mode == GyroscopeMode.STEERING } == true,
+      hasCheats = runCheats.isNotEmpty() || trainerRelease != null || CheatHints.forGame(this, gameKey()).isNotEmpty(),
+      aspect = launchSettings?.values?.get(GameSetting.ASPECT.key) ?: ASPECT_AUTO,
+      volume = experience.volume, fpsOn = fpsOn, sessionTouch = sessionTouchProfile != null,
+    )
+    pauseMenu.show(state, room, saves)
+  }
+
+  private fun pauseAction(action: PauseActionId) {
+    when (action) {
+      PauseActionId.RACING_STEERING -> showRacingSteering()
+      PauseActionId.RACING_GYRO -> showRacingGyro()
+      PauseActionId.TOUCH_PROFILE -> showTouchProfiles()
+      PauseActionId.SLANG -> showSlangPresets()
+      PauseActionId.GRAPHICS -> showGameGraphics()
+      PauseActionId.FAST_FORWARD -> showGameSpeed()
+      PauseActionId.TOUCH_CAMERA -> showTouchLook()
+      PauseActionId.FRAME_DIAGNOSTICS -> showFrameDiagnostics()
+      PauseActionId.SAVE_REPLAY -> saveVideoReplay()
+      PauseActionId.RESTART -> confirmRestartGame()
+      PauseActionId.EDIT_CONTROLS -> editControls()
+      PauseActionId.TOGGLE_CONTROLS -> toggleControls()
+      PauseActionId.PLAYERS -> showPlayers()
+      PauseActionId.PICTURE -> showPicturePreview()
+      PauseActionId.SHADERS -> showPostShaders()
+      PauseActionId.CALIBRATION -> beginCalibration()
+      PauseActionId.CHEATS -> showCheats()
+      PauseActionId.TOGGLE_REPLAY -> toggleVideoReplay()
+      PauseActionId.REPORT -> showProblemReport()
+      PauseActionId.COMPATIBILITY_REPORT -> showCompatibilityReport()
+      PauseActionId.ASPECT -> showPauseAspect()
+      PauseActionId.VOLUME -> showPauseVolume()
+      PauseActionId.EXIT -> requestExitGame()
+      PauseActionId.FRAME_GENERATION -> {
         frameGenerationEnabled = !frameGenerationEnabled
         nativeSetFrameGeneration(frameGenerationEnabled)
       }
-    }
-    item(PauseActionId.FAST_FORWARD, R.string.fast_forward_menu, ::showGameSpeed)
-    if (!dashboard) {
-      item(PauseActionId.TOUCH_CAMERA, R.string.overlay_menu_look, ::showTouchLook)
-      if (onScreenController?.hasGameLayout() == true) {
-        item(PauseActionId.RESET_GAME_LAYOUT, R.string.overlay_menu_app_layout) {
-          if (onScreenController?.resetGameLayout() == true) {
-            Toast.makeText(this, R.string.overlay_app_layout_back, Toast.LENGTH_SHORT).show()
-          }
-        }
+      PauseActionId.RESET_GAME_LAYOUT -> if (onScreenController?.resetGameLayout() == true) {
+        Toast.makeText(this, R.string.overlay_app_layout_back, Toast.LENGTH_SHORT).show()
       }
+      PauseActionId.REWIND -> rewind?.show() ?: Toast.makeText(this, R.string.rewind_offline_only, Toast.LENGTH_SHORT).show()
+      PauseActionId.RECENTER -> gyroscope?.recenter()
+      PauseActionId.AUTO_SUBTITLES -> setAutoSubtitles(!subtitles.enabled)
+      PauseActionId.TRANSLATE -> translateFrame()
+      PauseActionId.SCREENSHOT -> experience.screenshot()
+      PauseActionId.MOVIE_ASPECT -> runHotkey(HotkeyAction.MOVIE_ASPECT)
+      PauseActionId.HUD -> togglePauseHud()
+      else -> error("Unhandled pause action: $action")
     }
-    if (states) {
-      item(PauseActionId.SAVE, R.string.overlay_menu_save_state) { saveStates.showSlots(save = true) }
-      item(PauseActionId.LOAD, R.string.overlay_menu_load_state) { saveStates.showSlots(save = false) }
-      item(PauseActionId.REWIND, R.string.rewind_title) {
-        rewind?.show() ?: Toast.makeText(this, R.string.rewind_offline_only, Toast.LENGTH_SHORT).show()
-      }
-    }
-    val title = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE).getString("current_game_title", null)
-    fun openGameSettings(section: SettingsCategory) {
-      startActivity(Intent(this, LauncherActivity::class.java).apply {
-        putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_KEY, gameKey())
-        putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_TITLE, title)
-        putExtra(LauncherActivity.EXTRA_SETTINGS_GAME_SECTION, section.name)
-      })
-    }
-    item(PauseActionId.SETTINGS, if (dashboard) R.string.ui_pause_settings else R.string.interface_graphics) {
-      openGameSettings(SettingsCategory.GRAPHICS)
-    }
-    if (!dashboard) item(PauseActionId.GAME_CONTROLS, R.string.ui_category_controls) {
-      openGameSettings(SettingsCategory.CONTROLS)
-    }
-    val pins = getSharedPreferences("pause_pins", MODE_PRIVATE).getStringSet("pins", emptySet()).orEmpty()
-    val quick = pauseSettings()
-    item(PauseActionId.QUICK_SETTINGS, R.string.interface_quick_settings) {}
-    item(PauseActionId.FRAME_DIAGNOSTICS, R.string.frame_diag_title, ::showFrameDiagnostics)
-    items += quick.map {
-      PauseMenu.Action(it.id, it.label, it.open, it.id == PauseActionId.TOUCH_PROFILE || it.key in pins)
-    }
-    if (!touchLightGun && touchControlProfile == TouchControlProfile.RACING) {
-      items += PauseMenu.Action(PauseActionId.RACING_STEERING,
-        getString(R.string.game_racing_steering_status, getString(racingSteering.labelRes)), ::showRacingSteering)
-      if (GameGyroscope.supported(this)) {
-        items += PauseMenu.Action(PauseActionId.RACING_GYRO, getString(R.string.game_racing_gyro_status,
-          getString(if (racingGyro) R.string.game_settings_on else R.string.game_settings_off)), ::showRacingGyro)
-      }
-    }
-    val replayEnabled = Build.VERSION.SDK_INT >= 29 && videoReplay?.enabled == true
-    if (replayEnabled) item(PauseActionId.SAVE_REPLAY, R.string.replay_save, ::saveVideoReplay)
-    item(PauseActionId.RESTART, R.string.game_restart, ::confirmRestartGame)
-    item(PauseActionId.EDIT_CONTROLS, R.string.overlay_menu_edit, ::editControls)
-    item(PauseActionId.TOGGLE_CONTROLS, if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show, ::toggleControls)
-    item(PauseActionId.PLAYERS, R.string.overlay_menu_controllers, ::showPlayers)
-    gyroscope?.takeIf { it.available && it.mode == GyroscopeMode.STEERING }?.let { controller ->
-      item(PauseActionId.RECENTER, R.string.game_gyro_recenter, controller::recenter)
-    }
-    if (nativeGetFrameShown()) item(PauseActionId.PICTURE, R.string.ux_picture_preview, ::showPicturePreview)
-    item(PauseActionId.SHADERS, R.string.shader_title, ::showPostShaders)
-    if (states) item(PauseActionId.CALIBRATION, R.string.cal_title, ::beginCalibration)
-    if (runCheats.isNotEmpty() || trainerRelease != null || CheatHints.forGame(this, gameKey()).isNotEmpty()) {
-      item(PauseActionId.CHEATS, R.string.overlay_menu_cheats, ::showCheats)
-    }
-    item(PauseActionId.SCREENSHOT, R.string.exp_key_screenshot) { experience.screenshot() }
-    if (Build.VERSION.SDK_INT >= 29) {
-      item(PauseActionId.TOGGLE_REPLAY, if (replayEnabled) R.string.replay_disable else R.string.replay_enable, ::toggleVideoReplay)
-    }
-    item(PauseActionId.MOVIE_ASPECT, R.string.renderer_movie_toggle) {
-      runHotkey(com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT)
-    }
-    item(PauseActionId.REPORT, R.string.problem_report_title, ::showProblemReport)
-    if (!dashboard && CompatibilityWebReport.available) {
-      item(PauseActionId.COMPATIBILITY_REPORT, R.string.compatibility_web_report_title, ::showCompatibilityReport)
-    }
-    val panel = PauseMenu(this, title, items)
-    val dialog = showMenuDialog(AlertDialog.Builder(this).setView(panel.view))
-    panel.onAction = { action ->
-      if (action.id == PauseActionId.QUICK_SETTINGS) showQuickSettings(quick, panel, dialog)
-      else {
-        action.run()
-        dialog.dismiss()
-      }
-    }
-    panel.attach(dialog)
-  }
-
-  private fun showRoomGuide(run: RoomRun) {
-    val parent = mLayout ?: return
-    hideRoomGuide()
-    val density = resources.displayMetrics.density
-    val padding = (12 * density).toInt()
-    val hint = TextView(this).apply {
-      setText(when {
-        run.xboxLive -> R.string.online_live_guide
-        !run.halo2 && run.recommendHosting -> R.string.online_system_link_host
-        !run.halo2 -> R.string.online_system_link_guest
-        run.recommendHosting -> R.string.online_room_host_guide
-        else -> R.string.online_room_guest_guide
-      })
-      setTextColor(android.graphics.Color.WHITE)
-      textSize = 14f
-      maxWidth = ((resources.configuration.screenWidthDp - 48).coerceAtLeast(160) * density).toInt()
-      setPadding(padding, padding, padding, padding)
-      background = android.graphics.drawable.GradientDrawable().apply {
-        setColor(0xED222826.toInt())
-        cornerRadius = 12 * density
-      }
-      contentDescription = getString(R.string.online_room_guide_a11y, text)
-      setOnClickListener { hideRoomGuide() }
-      isFocusable = false
-      elevation = 8 * density
-    }
-    parent.addView(hint, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-      addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-      addRule(RelativeLayout.CENTER_HORIZONTAL)
-      bottomMargin = (48 * density).toInt()
-    })
-    roomGuide = hint
-    fpsHandler.postDelayed(dismissRoomGuide, 12_000)
-  }
-
-  private fun hideRoomGuide() {
-    fpsHandler.removeCallbacks(dismissRoomGuide)
-    roomGuide?.let { guide -> (guide.parent as? ViewGroup)?.removeView(guide) }
-    roomGuide = null
   }
 
   private fun setFrameDiagnostics(enabled: Boolean) {
@@ -2135,66 +1826,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
   }
 
-  private data class PauseSetting(val key: String, val id: PauseActionId, val label: String, val open: () -> Unit)
-
-  private fun pauseSettings(): List<PauseSetting> {
-    val aspect = launchSettings?.values?.get(GameSetting.ASPECT.key) ?: ASPECT_AUTO
-    val nextAspect = GameSettingsProvider.aspect(this, gameKey()) ?: aspect
-    val aspectLabel = getString(com.rfandango.haku_x.ui.settings.aspectLabel(aspect))
-    val aspectValue = if (aspect == nextAspect) aspectLabel else
-      "$aspectLabel · ${getString(R.string.ux_value_next, getString(com.rfandango.haku_x.ui.settings.aspectLabel(nextAspect)))}"
-    val session = getString(R.string.interface_session)
-    return buildList {
-      add(PauseSetting("aspect", PauseActionId.ASPECT, "${getString(R.string.settings_aspect)} · $aspectValue", ::showPauseAspect))
-      add(PauseSetting("volume", PauseActionId.VOLUME, "${getString(R.string.exp_volume)} · ${experience.volume}% · $session", ::showPauseVolume))
-      val hud = getString(if (fpsOn) R.string.game_settings_on else R.string.game_settings_off)
-      add(PauseSetting("hud", PauseActionId.HUD, "${getString(R.string.pause_hud_toggle)} · $hud", ::togglePauseHud))
-      if (!touchLightGun && TouchControlProfile.availableForGame(gameKey()).size > 1) {
-        val scope = if (sessionTouchProfile != null) " · $session" else ""
-        add(PauseSetting("touch", PauseActionId.TOUCH_PROFILE,
-          "${getString(R.string.game_touch_profile)} · ${getString(touchControlProfile.labelRes)}$scope", ::showTouchProfiles))
-      }
-      if (BuildConfig.SLANG_PRESETS && nativeSlangAvailable()) {
-        val selected = ExperienceStore(this@NativeCoreActivity).slangPreset(gameKey())
-        val value = SlangPresets(this@NativeCoreActivity).find(selected)?.label
-          ?: getString(if (SlangPresets.isImported(selected)) R.string.slang_missing else R.string.slang_off)
-        add(PauseSetting("slang", PauseActionId.SLANG,
-          "${getString(R.string.slang_choose)} · $value", ::showSlangPresets))
-      }
-    }
-  }
-
-  private fun showQuickSettings(options: List<PauseSetting>, panel: PauseMenu, pause: AlertDialog) {
-    val dialog = showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.interface_quick_settings)
-      .setItems(options.map { it.label }.toTypedArray()) { _, index ->
-        options[index].open()
-        pause.dismiss()
-      }
-      .setNegativeButton(android.R.string.cancel, null)
-      .setPositiveButton(R.string.pause_reorder) { _, _ -> panel.startEdit() })
-    dialog.listView.requestFocus()
-    dialog.listView.setSelection(0)
-    dialog.setOnKeyListener { _, key, event ->
-      when (key) {
-        KeyEvent.KEYCODE_BUTTON_A -> {
-          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-            val list = dialog.listView
-            val selected = list.selectedItemPosition
-            if (dialog.currentFocus === list && selected >= 0) {
-              list.performItemClick(list.selectedView, selected, list.getItemIdAtPosition(selected))
-            } else dialog.currentFocus?.performClick()
-          }
-          true
-        }
-        KeyEvent.KEYCODE_BUTTON_B -> {
-          if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.cancel()
-          true
-        }
-        else -> false
-      }
-    }
-  }
-
   private fun showPauseAspect() {
     val game = gameKey()
     val selected = GameSettingsProvider.aspect(this, game)
@@ -2225,26 +1856,37 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         experience.setSessionVolume(levels[index])
         dialog.dismiss()
         showMenu()
+      }.setNeutralButton(R.string.bf_gain) { _,_ ->
+        val unit = getString(R.string.bf_unit)
+        val choices = listOf(getString(R.string.extra_picture_use_global_value)) + (0..12).map { "+$it $unit" }
+        val gain = com.rfandango.haku_x.data.ExperienceSetting.GAIN
+        val current = com.rfandango.haku_x.data.ExperienceStore(this).own(gameKey())[gain]
+        showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.bf_gain_game)
+          .setSingleChoiceItems(choices.toTypedArray(),(current ?: -1)+1) { dialog,index ->
+            experience.gain((index-1).takeIf { it>=0 })
+            dialog.dismiss()
+            showMenu()
+          }.setNegativeButton(android.R.string.cancel,null))
       }.setNegativeButton(android.R.string.cancel, null))
   }
 
-  private fun togglePauseHud() {
+  private fun togglePauseHud(cycle: Boolean = false) {
     val store = com.rfandango.haku_x.data.HudPreferences(this)
     val saved = store.read(fpsOn)
-    val next = saved.copy(enabled = !saved.enabled)
+    val next = if (cycle) saved.copy(enabled=true,preset=(saved.preset+1)%5) else saved.copy(enabled = !saved.enabled)
     runCatching { store.write(next) }.onSuccess {
-      hudOptions = next
+      hudOptions = next.effective()
       fpsOn = next.enabled
       applyHudStyle()
       fpsView?.visibility = View.GONE
       val thermalWarning = experience.options.enabled(com.rfandango.haku_x.data.ExperienceSetting.THERMAL_WARNING)
       if ((fpsOn && hudOptions.temperatures) || thermalWarning) temperatures.start() else temperatures.stop()
-      fpsHandler.removeCallbacks(fpsRunnable)
-      if (showHudMetrics || hitchesOn || thermalWarning) fpsHandler.post(fpsRunnable)
+      fpsRunnable.stop()
+      if (showHudMetrics || hitchesOn || thermalWarning) fpsRunnable.start()
     }.onFailure {
       Toast.makeText(this, R.string.extra_save_failed, Toast.LENGTH_SHORT).show()
     }
-    showMenu()
+    if (!cycle) showMenu()
   }
 
   private fun showTouchProfiles() {
@@ -2349,7 +1991,12 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }.setNegativeButton(android.R.string.cancel, null))
   }
 
-  private fun rememberCompatibilityReport(metrics: Boolean) {
+  private fun problemStats(presentation: LongArray?): LongArray? {
+    val guest = PresentationMetrics.from(presentation)?.guest
+    return nativeGetProblemStats(guest?.count ?: 0L, guest?.p95Us ?: 0L, guest?.p99Us ?: 0L)
+  }
+
+  private fun rememberCompatibilityReport(presentation: LongArray? = null, problem: LongArray? = null) {
     val prefs = getSharedPreferences(AppPrefs.NAME, MODE_PRIVATE)
     val name = prefs.getString("current_game_title", null) ?: gameName()
     val settings = launchSettings?.values.orEmpty() + mapOf("ram_requested" to bootRamRequested,
@@ -2365,8 +2012,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
     AutomaticCompatibilityReport.remember(this, AutomaticCompatibilityReport.Sample(
       gameKey(), name, compatibilitySession, (SystemClock.elapsedRealtime() - compatibilityStarted) / 1000,
-      compatibilityStatus(), settings, if (metrics) nativeGetPresentationStats(false) else null,
-      if (metrics) nativeGetProblemStats() else null, if (metrics) nativeGetFrameStats() else null,
+      compatibilityStatus(), settings, presentation,
+      problem, if (presentation != null) nativeGetFrameStats() else null,
       when {
         intent.hasExtra(EXTRA_LOADSTATE) -> "emulator_state"
         intent.getBooleanExtra(EXTRA_RELAUNCH, false) -> "guest_relaunch"
@@ -2376,7 +2023,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   }
 
   private fun showCompatibilityReport(fatalKind: Int? = null) {
-    if (!hasCompatibilitySample) rememberCompatibilityReport(false)
+    if (!hasCompatibilitySample) rememberCompatibilityReport()
     val key = gameKey()
     val uri = discUri
     val waiting = showMenuDialog(AlertDialog.Builder(this).setMessage(R.string.problem_report_preparing).setCancelable(false))
@@ -2396,7 +2043,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     val uri = discUri
     val fullIso = reportFullIso
     val values = launchSettings?.values
-    val metrics = ProblemReport.Metrics.from(nativeGetProblemStats(), nativeGetPresentationStats(true))
+    val presentation = nativeGetPresentationStats(true)
+    val metrics = ProblemReport.Metrics.from(problemStats(presentation), presentation)
     val waiting = showMenuDialog(AlertDialog.Builder(this).setMessage(R.string.problem_report_preparing).setCancelable(false))
     Thread {
       val prepared = runCatching {
@@ -2589,6 +2237,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         val next = config.copy(slots = slots)
         Controllers.save(this, next)
         router?.reload()
+        updateControllerVisibility()
         syncPads()
       }
       .setNegativeButton(android.R.string.cancel, null))
@@ -2840,31 +2489,13 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private val launchedExternally
     get() = intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false)
 
-  /**
-   * The game closes: back to the frontend that launched it (Android shows
-   * what was under the game, its own task or this one), or to the library.
-   * The core keeps its state in this process for one run, so the process
-   * goes with the game.
-   */
   private fun requestExitGame(destination: ExitDestination = defaultExitDestination()) {
-    if (exitSaving) return
-    val options = com.rfandango.haku_x.data.ExperienceStore(this).effective(gameKey())
-    if (!fatalShown && nativeStatesAvailable() && nativeGetFrameShown() && options.enabled(com.rfandango.haku_x.data.ExperienceSetting.AUTO_SAVE)) {
-      exitSaving = true
-      saveStates.save(SaveStateStore.AUTO_SLOT) { saved ->
-        if (saved) exitGame(destination) else {
-          exitSaving = false
-          showMenuDialog(AlertDialog.Builder(this).setTitle(R.string.state_save_failed_title)
-            .setMessage(R.string.exp_auto_failed)
-            .setPositiveButton(R.string.exp_exit_without_save) { _, _ -> exitGame(destination) }
-            .setNegativeButton(android.R.string.cancel, null))
-        }
-      }
-    } else exitGame(destination)
+    saves.beforeExit(fatalShown) { exitGame(destination) }
   }
 
   private fun runHotkey(action: com.rfandango.haku_x.data.HotkeyAction) {
     when (action) {
+      HotkeyAction.HUD_CYCLE -> togglePauseHud(true)
       com.rfandango.haku_x.data.HotkeyAction.MENU -> showMenu()
       com.rfandango.haku_x.data.HotkeyAction.SCREENSHOT -> experience.screenshot()
       com.rfandango.haku_x.data.HotkeyAction.SAVE_VIDEO_REPLAY -> saveVideoReplay()
@@ -2873,110 +2504,30 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       com.rfandango.haku_x.data.HotkeyAction.REWIND_BACK -> {
         rewind?.show(back = true) ?: Toast.makeText(this, R.string.rewind_offline_only, Toast.LENGTH_SHORT).show()
       }
-      com.rfandango.haku_x.data.HotkeyAction.QUICK_SAVE -> if (nativeStatesAvailable()) saveStates.save(SaveStateStore.QUICK_SLOT)
-      com.rfandango.haku_x.data.HotkeyAction.QUICK_LOAD -> if (nativeStatesAvailable()) {
-        if (saveStates.state(SaveStateStore.QUICK_SLOT).isFile) saveStates.load(SaveStateStore.QUICK_SLOT)
-        else Toast.makeText(this, R.string.exp_quick_empty, Toast.LENGTH_SHORT).show()
-      }
+      HotkeyAction.SLOT_PREV -> saves.move(-1)
+      HotkeyAction.SLOT_NEXT -> saves.move(1)
+      HotkeyAction.FILTER_PREV -> experience.cycleFilter(-1)
+      HotkeyAction.FILTER_NEXT -> experience.cycleFilter(1)
+      HotkeyAction.FILTER_OFF -> experience.cycleFilter(0)
+      HotkeyAction.FILTER_COMPARE -> Unit
+      HotkeyAction.AUTO_SUBTITLES -> setAutoSubtitles(!subtitles.enabled)
+      HotkeyAction.TRANSLATE -> translateFrame()
+      HotkeyAction.QUICK_SAVE -> saves.quick(true)
+      HotkeyAction.QUICK_LOAD -> saves.quick(false)
       com.rfandango.haku_x.data.HotkeyAction.EXIT_LIBRARY -> requestExitGame(ExitDestination.LIBRARY)
       com.rfandango.haku_x.data.HotkeyAction.EXIT_APP -> requestExitGame(ExitDestination.APP)
-      com.rfandango.haku_x.data.HotkeyAction.SAVE_MENU -> if (nativeStatesAvailable()) saveStates.showSlots(save = true)
-      com.rfandango.haku_x.data.HotkeyAction.LOAD_MENU -> if (nativeStatesAvailable()) saveStates.showSlots(save = false)
+      HotkeyAction.SAVE_MENU -> saves.showSlots(true)
+      HotkeyAction.LOAD_MENU -> saves.showSlots(false)
       com.rfandango.haku_x.data.HotkeyAction.MOVIE_ASPECT -> Toast.makeText(this,
         if(nativeToggleMovie()) R.string.renderer_movie_on else R.string.renderer_movie_off,Toast.LENGTH_SHORT).show()
     }
   }
 
-  private enum class ExitDestination { LIBRARY, APP, FRONTEND }
-
   private fun defaultExitDestination() =
     if (launchedExternally) ExitDestination.FRONTEND else ExitDestination.LIBRARY
 
-  private fun exitGame(destination: ExitDestination = defaultExitDestination()) {
-    com.rfandango.haku_x.data.CloudGameDataJob.schedule(this)
-    when (destination) {
-      ExitDestination.LIBRARY -> {
-        startActivity(
-          Intent(this, LauncherActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            .apply {
-              if (!launchedExternally && !dashboard) {
-                putExtra(LauncherActivity.EXTRA_RETURN_GAME, AppPrefs(this@NativeCoreActivity).lastGameUri?.toString())
-              }
-            }
-        )
-        finish()
-      }
-      ExitDestination.APP -> finishAndRemoveTask()
-      ExitDestination.FRONTEND -> finish()
-    }
-    android.os.Process.killProcess(android.os.Process.myPid())
-  }
+  private fun exitGame(destination: ExitDestination = defaultExitDestination()) = gameSession.exit(destination, dashboard)
 
-  /**
-   * The same disc again in a new core process, booting the XBE the title
-   * launched (the core saved its launch data page). RelaunchActivity, in the
-   * main process, starts it once this process is gone, showing the frame on
-   * screen now (copied from the surface) until the new core shows its own.
-   */
-  private var relaunching = false
-
-  private fun relaunchCore() {
-    if (relaunching) return
-    relaunching = true
-    Log.i(TAG, "relaunch: the title launched another XBE; starting the core again")
-    val surface = mSurface
-    if (surface != null && surface.width > 0 && surface.height > 0) {
-      val frame = Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
-      val timeout = Runnable { startRelaunch() }
-      try {
-        PixelCopy.request(surface, frame, { result ->
-          fpsHandler.removeCallbacks(timeout)
-          if (result != PixelCopy.SUCCESS) {
-            startRelaunch()
-          } else {
-            Thread {
-              val file = RelaunchActivity.heldFrame(this)
-              runCatching { file.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 92, it) } }
-              runOnUiThread { startRelaunch() }
-            }.start()
-          }
-        }, fpsHandler)
-        fpsHandler.postDelayed(timeout, RELAUNCH_COPY_MS)
-        return
-      } catch (e: IllegalArgumentException) {
-        Log.w(TAG, "relaunch: the frame can't be copied: ${e.message}")
-      }
-    }
-    startRelaunch()
-  }
-
-  private var relaunchStarted = false
-
-  private fun startRelaunch() {
-    if (relaunchStarted) return
-    relaunchStarted = true
-    val uri = discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI)
-    startActivity(
-      Intent(this, RelaunchActivity::class.java)
-        .putExtra(EXTRA_DVD_URI, uri)
-        .putExtra(EXTRA_NETWORK_DISC, intent.getStringExtra(EXTRA_NETWORK_DISC))
-        .putExtra(EXTRA_BOOT_RAM, runningRamMb())
-        .putExtra(EXTRA_CONTROL_SESSION, controlSession())
-        .putExtra(EXTRA_SESSION_TOUCH_PROFILE, sessionTouchProfile?.id)
-        .putExtra(EXTRA_SESSION_RAM_REQUESTED, bootRamRequested)
-        .putExtra(EXTRA_SESSION_READ_TIMING, bootReadTiming.id)
-        .putExtra(
-          LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY,
-          intent.getBooleanExtra(LauncherActivity.EXTRA_LAUNCHED_EXTERNALLY, false),
-        )
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
-      RelaunchActivity.noTransition(this).toBundle(),
-    )
-    finish()
-    RelaunchActivity.noCloseTransition(this)
-    android.os.Process.killProcess(android.os.Process.myPid())
-  }
 
   /**
    * After a relaunch: the frame the game left on screen, and over it for a
@@ -2986,8 +2537,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    */
   private var heldView: ImageView? = null
   private var loadingDialog: LoadingDialog? = null
-  /** The Wi-Fi multicast lock, while the game runs on the LAN (data/Network.kt). */
-  private var multicastLock: WifiManager.MulticastLock? = null
   private var heldSince = 0L
   private val heldRunnable = object : Runnable {
     override fun run() {
@@ -3099,6 +2648,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
   /* Back still cancels controller editing or calibration. Only an explicit button pauses gameplay. */
   private fun onBack(openPauseMenu: Boolean) {
+    if (translation?.dismiss() == true) return
     if (calibration.trial) { calibration.cancel();return }
     if (editorBar != null) {
       onScreenController?.reloadLayout()
@@ -3111,90 +2661,31 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   @Deprecated("Legacy system navigation does not distinguish an edge swipe from a button.")
   override fun onBackPressed() = onBack(openPauseMenu = false)
 
-  /*
-   * Legacy Android can inject KEYCODE_BACK for navigation gestures. Keep real
-   * keys ahead of SDL, including handheld Back keys and Xbox Back bindings.
-   */
-  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    if(calibration.trial) {
-      if(event.action==KeyEvent.ACTION_UP && event.keyCode in listOf(KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_BUTTON_B)) calibration.cancel()
-      return true
-    }
-    val padRouter = router
-    if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
-      gameRoomVoice?.handleController(event) == true) return true
-    if (editorBar == null && menuDialogs == 0) {
-      if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled && event.repeatCount == 0 &&
-        keyboardUsed != event.deviceId && KeyboardPad.isKeyboard(event) && KeyboardPad.isPhysicalKeyboard(event.device)) {
-        keyboardUsed = event.deviceId
-        updateControllerVisibility()
-        syncGyroscope()
-      }
-      if (padRouter?.onKeyboard(event) { action, held ->
-        if (action.held) heldHotkey(action, event.deviceId, held, fromKeyboard = KeyboardPad.isKeyboard(event))
-        else runHotkey(action)
-      } == true) return true
-      val selectOpensMenu = padRouter?.menuOnSelect(event) == true
-      val gamepad = Controllers.isGameController(event.device) || selectOpensMenu
-      val direct = experience.directShortcutKey(event, gamepad)
-      if (direct != null &&
-        experience.onKey(event, directKey = direct, gamepad = gamepad, selectOpensMenu = selectOpensMenu) {
-          padRouter?.onKey(it)
-        }) return true
-      if (padRouter?.bindsMacroKey(event) == true && padRouter.onKey(event)) return true
-      if (gamepad && experience.onKey(event, selectOpensMenu = selectOpensMenu) { padRouter?.onKey(it) }) return true
-    }
-    if (event.keyCode == KeyEvent.KEYCODE_BACK && router?.bindsKey(event) != true) {
-      if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-        val virtualNavigation = event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD &&
-          (event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0
-        onBack(openPauseMenu = !virtualNavigation)
-      }
-      return true
-    }
-    /* A controller's keys go to its player through its mapping, before SDL
-     * (which reads none with the router); its guide button, unbound, opens
-     * the menu. */
-    if (editorBar == null && router?.onKey(event) == true) {
-      return true
-    }
-    if (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE && Controllers.isGameController(event.device)) {
-      if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-        val voice = gameRoomVoice?.takeIf { it.available }
-        if (voice != null && event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
-          voice.toggle()
-        } else {
-          showMenu()
-        }
-      }
-      return true
-    }
-    return super.dispatchKeyEvent(event)
+  private val inputRouter: InputRouter by lazy {
+    InputRouter({ router }, { experience }, { room.voice }, ::openHardwareMenu, ::onBack, ::runHotkey,
+      ::heldHotkey, { updateControllerVisibility(); syncGyroscope() }, { calibration.cancel() })
   }
 
-  /* A controller's sticks, triggers and hat, likewise. */
-  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-    if(calibration.trial) return true
-    if (editorBar == null && menuDialogs == 0 && Controllers.isGameController(event.device) &&
-      gameRoomVoice?.handleHat(event) == true) return true
-    if (editorBar == null && router?.onMotion(event, if (menuDialogs == 0) ::showMenu else null) == true) {
-      return true
-    }
-    return super.dispatchGenericMotionEvent(event)
-  }
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+    inputRouter.key(event, calibration.trial, editorBar != null, menuDialogs) || super.dispatchKeyEvent(event)
+
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+    inputRouter.motion(event, calibration.trial, editorBar != null, menuDialogs) || super.dispatchGenericMotionEvent(event)
 
   override fun onInputDeviceAdded(deviceId: Int) = onControllersChanged()
   override fun onInputDeviceRemoved(deviceId: Int) {
-    if (keyboardUsed == deviceId) keyboardUsed = null
-    gameRoomVoice?.controllerRemoved(deviceId)
+    menuAccess.removed(deviceId)
+    experience.compare(deviceId,false)
+    inputRouter.removed(deviceId)
     if (loupe.owner == deviceId) stopLoupe()
     if (fastForwardOwner == deviceId) stopFastForward()
-    experience.forgetKeys(deviceId)
     onControllersChanged()
   }
   override fun onInputDeviceChanged(deviceId: Int) = onControllersChanged()
 
   private fun onControllersChanged() {
+    shortcuts.cancel()
+    router?.cancelPending()
     router?.reassign()
     loupe.owner?.let {
       if (router?.assignment?.containsKey(it) != true && !KeyboardPad.isPhysicalKeyboard(InputDevice.getDevice(it))) stopLoupe()
@@ -3202,78 +2693,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     syncPads()
     updateControllerVisibility()
     syncGyroscope()
-  }
-
-  /** The on-screen controller's whole state, sent to the core on every change. */
-  private class OverlayBridge : OnScreenController.ControllerListener {
-    private var buttons = 0
-    private var analog = 0
-    private var lx = 0f
-    private var ly = 0f
-    private var rx = 0f
-    private var ry = 0f
-    private var held = emptySet<OverlayButton>()
-    private var gyroMode = GyroscopeMode.OFF
-    private var gx = 0f
-    private var gy = 0f
-
-    fun setGyroscope(mode: GyroscopeMode, x: Float, y: Float) {
-      if (gyroMode == mode && gx == x && gy == y) return
-      gyroMode = mode
-      gx = x
-      gy = y
-      send()
-    }
-
-    override fun onButtonsChanged(pressed: Set<OverlayButton>) {
-      held = pressed
-      buttons = 0
-      analog = 0
-      for (button in pressed) {
-        buttons = buttons or when (button) {
-          OverlayButton.DPAD_UP -> PAD_UP
-          OverlayButton.DPAD_DOWN -> PAD_DOWN
-          OverlayButton.DPAD_LEFT -> PAD_LEFT
-          OverlayButton.DPAD_RIGHT -> PAD_RIGHT
-          OverlayButton.START -> PAD_START
-          OverlayButton.BACK -> PAD_BACK
-          OverlayButton.LEFT_STICK_BUTTON -> PAD_LTHUMB
-          OverlayButton.RIGHT_STICK_BUTTON -> PAD_RTHUMB
-          else -> 0
-        }
-        analog = analog or when (button) {
-          OverlayButton.A -> 1 shl 0
-          OverlayButton.B -> 1 shl 1
-          OverlayButton.X -> 1 shl 2
-          OverlayButton.Y -> 1 shl 3
-          OverlayButton.BLACK -> 1 shl 4
-          OverlayButton.WHITE -> 1 shl 5
-          else -> 0
-        }
-      }
-      send()
-    }
-
-    override fun onStickMoved(stick: OnScreenController.Stick, x: Float, y: Float) {
-      if (stick == OnScreenController.Stick.LEFT) { lx = x; ly = y } else { rx = x; ry = y }
-      send()
-    }
-
-    private fun send() {
-      val steer = gyroMode == GyroscopeMode.STEERING && lx == 0f && ly == 0f
-      val aim = gyroMode == GyroscopeMode.AIMING && rx == 0f && ry == 0f
-      nativeSetOverlayPad(buttons, analog, if (steer) gx else lx,
-        vertical(OverlayButton.LEFT_STICK_UP, OverlayButton.LEFT_STICK_DOWN, ly),
-        if (aim) gx else rx, vertical(OverlayButton.RIGHT_STICK_UP, OverlayButton.RIGHT_STICK_DOWN, if (aim) gy else ry),
-        if (OverlayButton.LEFT_TRIGGER in held) 1f else 0f, if (OverlayButton.RIGHT_TRIGGER in held) 1f else 0f)
-    }
-
-    private fun vertical(up: OverlayButton, down: OverlayButton, axis: Float): Float = when {
-      up in held && down in held -> 0f
-      up in held -> -1f
-      down in held -> 1f
-      else -> axis
-    }
   }
 
   companion object {
@@ -3303,23 +2722,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** The dashboard's title ID (xboxdash.xbe's certificate): its settings and savestates' key. */
     private const val DASHBOARD_TITLE_ID = 0xFFFE0000L
 
-    /* native/dev/usb.h NC_PAD_* */
-    private const val PAD_UP = 0x01
-    private const val PAD_DOWN = 0x02
-    private const val PAD_LEFT = 0x04
-    private const val PAD_RIGHT = 0x08
-    private const val PAD_START = 0x10
-    private const val PAD_BACK = 0x20
-    private const val PAD_LTHUMB = 0x40
-    private const val PAD_RTHUMB = 0x80
-
     private const val FPS_INTERVAL_MS = 500L
     /** The FPS and stutter lines' update held back (OverlayPacer): tried again this soon. */
     private const val LINES_RETRY_MS = 50L
-    private const val STATE_POLL_MS = 500L
     private const val RUMBLE_INTERVAL_MS = 50L
-    /** The relaunch's frame copy: how long it may take before the restart goes on without it. */
-    private const val RELAUNCH_COPY_MS = 1000L
     /** The held frame after a relaunch: checked this often, kept at most this long. */
     private const val HELD_POLL_MS = 30L
     private const val HELD_MAX_MS = 20000L
@@ -3341,8 +2747,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** FPS, average/last ms, PB mode; clock percent and status (0 unavailable, 1 warming, 2 ready, 3 paused). */
     @JvmStatic
     external fun nativeGetFrameStats(): FloatArray?
-    @JvmStatic external fun nativeGetProblemStats(): LongArray?
-    @JvmStatic external fun nativeGetPresentationStats(forReport: Boolean): LongArray?
+    @JvmStatic external fun nativeMovieMilliFps(displayChangeHz: Float): Int
+    @JvmStatic external fun nativeGetProblemStats(count: Long, p95: Long, p99: Long): LongArray?
+    @JvmStatic external fun nativeGetPresentationStats(forReport: Boolean, ratesOnly: Boolean = false): LongArray?
     @JvmStatic private external fun nativeGetFrameDiagnostics(): IntArray?
     @JvmStatic private external fun nativeSetFrameDiagnostics(enabled: Boolean)
 
@@ -3418,9 +2825,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     )
 
     /** A player's Duke from its physical controller (PadRouter): NC_PAD_* buttons, analog bytes, sticks. */
-    private const val GUN_CLEAR = 0
-    private const val GUN_RELEASE = 1
-    private const val GUN_AIM = 2
     private const val GUN_RELOAD = 3
     private const val GUN_START = 4
     private const val GUN_BACK = 5
@@ -3443,6 +2847,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
 
     @JvmStatic private external fun nativeSetGameSpeed(percent: Int)
 
+    @JvmStatic external fun nativeSetPlayControls(gain:Int, low:Int, mid:Int, high:Int, flags:Int, latency:Int)
     @JvmStatic external fun nativeSetOutputVolume(volume: Int, muted: Boolean)
     @JvmStatic external fun nativeSetFraming(values: IntArray)
     @JvmStatic external fun nativeSetLoupe(enabled: Boolean, x: Int, y: Int)
@@ -3463,6 +2868,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** Whether the savestate at path can load into this game: null, or why not. */
     @JvmStatic
     external fun nativeStateCheck(path: String): String?
+
+    @JvmStatic
+    private external fun nativeStateCheckForRam(path: String, memory: Int): String?
 
     /** debug: a new debug.hakux.state request ("save:<slot>", "load:<slot>"), or null. */
     @JvmStatic

@@ -69,6 +69,21 @@ internal fun CenterMark(mark: Mark, ink: Color, modifier: Modifier) {
         }
         Mark.DISPLAY -> { box(2,4,20,13);segment(8,21,16,21);segment(12,17,12,21) }
         Mark.FRAME -> { box(3,4,18,16);segment(7,12,17,12);segment(7,12,9,10);segment(17,12,15,14) }
+        Mark.TRANSLATION -> {
+          // 文 / A, drawn on the same grid as the other category marks.
+          segment(8, 2, 8, 5)
+          segment(2, 5, 15, 5)
+          drawPath(Path().apply {
+            moveTo(12f, 5f)
+            quadraticTo(10f, 13f, 3f, 16f)
+            moveTo(5f, 8f)
+            quadraticTo(7f, 12f, 11f, 14f)
+          }, ink, style = stroke)
+          segment(12, 21, 17, 9)
+          segment(17, 9, 22, 21)
+          segment(14, 17, 20, 17)
+        }
+        Mark.MENU -> for (y in 6..18 step 6) segment(3, y, 21, y)
         Mark.GRID -> for(x in listOf(3,14))for(y in listOf(3,14))box(x,y,7,7)
         Mark.LAYERS -> { segment(2,8,12,3);segment(12,3,22,8)
           for(y in 8..16 step 4){segment(2,y,12,y+5);segment(12,y+5,22,y)} }

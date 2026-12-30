@@ -28,6 +28,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "hw/xbox/hle/prof.h"
+#include "hw/xbox/hle/pc_sample.h"
 
 enum { HLE_HT_VCPU, HLE_HT_RENDER, HLE_HT_DECODE, HLE_HT_N };
 
@@ -137,11 +138,9 @@ unsigned hle_hitch_events(uint64_t from_us, uint64_t to_us, HleHitchEvent out[HL
  * from a front end whose vCPU state is not first_cpu's env (the native core:
  * env only changes at hooks and kernel calls). True with *pc the guest EIP,
  * or HLE_PC_HOST | (host offset >> 4) while the vCPU runs host code, with
- * HLE_PC_SYSOP in a kernel call or hook (else FEX: the JIT compiler, the
- * dispatcher); false when no sample came. NULL: env. */
-#define HLE_PC_HOST 0xF0000000u
-#define HLE_PC_SYSOP 0x08000000u    /* host code of a kernel call or hook (else FEX) */
-#define HLE_PC_IDLE 0xFFFFFFFFu     /* the vCPU waits for an interrupt (halted) */
+ * HLE_PC_SYSOP in a kernel call or hook. HLE_PC_EXTERNAL denotes code
+ * outside the library, HLE_PC_IDLE a halted vCPU. False if no sample
+ * arrived. NULL: use env. */
 extern bool (*g_hle_pc_sampler)(uint32_t *pc);
 
 #endif

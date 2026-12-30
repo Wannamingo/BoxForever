@@ -87,6 +87,11 @@ internal object SlotArchive {
   internal const val MAX_PREVIEW_BYTES = 2L * 1024 * 1024
 
   fun write(store: SaveStateStore, slot: Int, target: File, expected: Version? = null): Header = store.locked {
+    writeLocked(store,slot,target,expected)
+  }
+
+  /** Caller holds the slot lock across both the archive and the following mutation. */
+  internal fun writeLocked(store: SaveStateStore,slot:Int,target:File,expected:Version?=null):Header {
     require(gameKey.matches(store.gameKey) && slot in 0..SaveStateStore.QUICK_SLOT)
     val state = store.state(slot)
     check(state.isFile)
@@ -101,7 +106,10 @@ internal object SlotArchive {
         ?: error("A cache file required by this slot is missing")
       files["blobs/${blob.name}"] = blob
     }
-    require(files.values.sumOf { it.length() } <= MAX_BYTES)
+    val size=files.values.sumOf { it.length() }
+    require(size <= MAX_BYTES)
+    if(target.parentFile!!.usableSpace < StorageBudget.required(size))
+      throw java.io.IOException("Storage: ${StorageBudget.required(size)/StorageBudget.MB} MB")
     ZipOutputStream(target.outputStream().buffered()).use { zip ->
       zip.setLevel(0) // HXS and most blobs are already compressed.
       zip.putNextEntry(ZipEntry(META).apply { time = version.time })
@@ -115,7 +123,7 @@ internal object SlotArchive {
         zip.closeEntry()
       }
     }
-    Header(store.gameKey, slot, version)
+    return Header(store.gameKey, slot, version)
   }
 
   fun restore(context: Context, store: SaveStateStore, archive: File, expected: Header? = null,

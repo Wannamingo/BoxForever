@@ -92,6 +92,8 @@ enum {
     /* Use the vertex bindings' pipeline strides without disabling other dynamic states. */
     HLE_QUIRK_STATIC_VERTEX_STRIDE = 1u << 16,
     HLE_QUIRK_OMIT_UNUSED_DEPTH = 1u << 17,
+    /* Opt out of per-layout destination stages on NV2A graphics surfaces. */
+    HLE_QUIRK_FULL_SURFACE_BARRIER = 1u << 18,
 };
 
 const char *hle_vk_static_eds1_title(VkPhysicalDevice phys,

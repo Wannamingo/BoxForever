@@ -214,6 +214,24 @@ object Updates {
 
   private suspend fun install(context: Context, release: Release, apk: File) {
     verify(context, release, apk)
+    if(PlayOptions(context).get("backup",1)==1) {
+      val saves=com.rfandango.haku_x.data.hdd.HddStore(context).saves()
+      if(saves.isNotEmpty()) {
+        StorageBudget.checkSpace(context,saves.sumOf { it.size }+release.apkSize)
+        val target=android.util.AtomicFile(File(context.filesDir,"before-update-${BuildConfig.VERSION_NAME}.zip"))
+        val stream=target.startWrite()
+        try {
+          val wrapper=object:java.io.FilterOutputStream(stream) {
+            override fun close()=flush()
+            override fun write(b:ByteArray,off:Int,len:Int)=out.write(b,off,len)
+          }
+          com.rfandango.haku_x.data.hdd.SaveArchive.write(wrapper,saves.map {
+            com.rfandango.haku_x.data.hdd.SaveArchive.Pick(it.dir)
+          })
+          target.finishWrite(stream)
+        } catch(t:Throwable) { target.failWrite(stream); throw t }
+      }
+    }
     val installer = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
     params.setAppPackageName(context.packageName)

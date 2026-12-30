@@ -40,6 +40,7 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
   private var pendingCopies = 0
   private var saving = false
 
+  private external fun nativeWindowTimestamp(): Long
   private external fun nativeAudioEnabled(enabled: Boolean)
   private external fun nativeReadAudio(buffer: ByteBuffer): Long
 
@@ -64,7 +65,6 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
       protect(next) {
         next.open()
         changePlaying(next, playing)
-        work.post(pump)
         message(R.string.replay_enabled)
       }
     }
@@ -134,6 +134,10 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     var activeSince = 0L
     var elapsed = 0L
     var nextVideo = 0L
+    val texture = ReplayTexture()
+    var captureStamp = 0L
+    var uploads = 0L
+    var reused = 0L
     var copyInFlight = false
     @Volatile var closed = false
     var bitmap: Bitmap? = null // accessed on the main thread
@@ -177,12 +181,16 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     if (active) {
       current.activeSince = now
       current.nextVideo = now
+      current.texture.reset()
       nativeAudioEnabled(true)
+      work.post(pump)
     } else {
       feedAudio(current)
       nativeAudioEnabled(false)
       current.elapsed += now - current.activeSince
       current.activeSince = 0
+      work.removeCallbacks(pump)
+      drain(current)
     }
   }
 
@@ -196,10 +204,18 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
           feedAudio(current)
           if (!current.copyInFlight && now >= current.nextVideo) {
             current.nextVideo = maxOf(current.nextVideo + FRAME_NS, now + FRAME_NS / 3)
-            capture(current, current.activeSince, current.elapsed)
+            val stamp = nativeWindowTimestamp()
+            val timeUs = (current.elapsed + now - current.activeSince) / 1_000
+            if (current.texture.canReuse(stamp, timeUs)) {
+              current.graphics.drawTexture(timeUs)
+              current.reused++
+            } else {
+              current.captureStamp = stamp
+              capture(current, current.activeSince, current.elapsed)
+            }
           }
         }
-        work.postDelayed(this, if (current.activeSince == 0L) 40 else 8)
+        if (current.activeSince != 0L) work.postDelayed(this, 8)
       }
     }
   }
@@ -252,6 +268,8 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     else if (bitmap != null && current.activeSince == since) protect(current) {
       drain(current)
       current.graphics.draw(bitmap, time)
+      current.uploads++
+      current.texture.markUploaded(current.captureStamp, time)
     }
     quitIfIdle()
   }
@@ -312,6 +330,7 @@ internal class GameVideoReplay(context: Context, private val gameKey: String, pr
     work.removeCallbacks(pump)
     if (current.activeSince != 0L) nativeAudioEnabled(false)
     runCatching { current.buffer.close() }.onFailure { Log.w(TAG, "Could not close replay cache", it) }
+    Log.i(TAG, "Replay uploads=" + current.uploads + " texture repeats=" + current.reused)
     current.graphics.close()
     for (codec in listOfNotNull(current.audio, current.video)) {
       runCatching { codec.stop() }

@@ -6,7 +6,7 @@
 
 BoxForever es un emulador de la Xbox original para Android. Requiere un dispositivo ARM64 con Android 9 o posterior.
 
-**[Descargar APK 3.2.4](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-3.2.4-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
+**[Descargar APK 4.0.0](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v4.0.0/BoxForever-4.0.0-release.apk)** · [Versión, código fuente y SHA-256](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0) · [Historial de versiones](https://github.com/Wannamingo/BoxForever/releases)
 
 [Sitio oficial de BoxForever](https://boxforever.net/es/) · [Jugar por Internet](https://boxforever.net/es/#play-over-internet) · [Host para Windows](https://github.com/Wannamingo/BoxForever/releases/download/boxforever-v3.2.4/BoxForever-Host-Windows.exe)
 
@@ -14,15 +14,34 @@ BoxForever es un emulador de la Xbox original para Android. Requiere un disposit
 
 [![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/BoxForever) [![GoDonate — apoyar en rublos](https://img.shields.io/badge/GoDonate-RUB-FACC15?style=for-the-badge)](https://godonate.ru/@boxforever)
 
-## Novedades de BoxForever 3.2.4
+## Novedades de BoxForever 4.0.0
 
-- **Centro de ajustes.** Los ajustes generales y por juego comparten un diseño adaptable. La búsqueda abre la sección correspondiente y cada juego muestra sus valores personalizados.
-- **Red local.** Los dispositivos probados detectan automáticamente partidas System Link en la misma red.
-- **Pantalla panorámica de Xbox.** Un nuevo acceso activa el modo panorámico de Xbox y ajusta la relación de aspecto de salida a Automático. [#91](https://github.com/Wannamingo/BoxForever/issues/91)
-- **Biblioteca.** El marco de enfoque permanece dentro de la cuadrícula y la selección sigue al juego al navegar y volver. [#84](https://github.com/Wannamingo/BoxForever/issues/84)
-- **Núcleo FEX.** Mejoras en la memoria del sistema emulado, las secciones XBE, los temporizadores y la restauración de estados.
+- **Traducción de juegos.** Elige un idioma, descarga un modelo y activa la traducción de subtítulos o el reconocimiento de voz en inglés para cada juego.
+- **Vídeos.** BoxForever ajusta la frecuencia de la pantalla para los vídeos Bink reconocidos y recupera el modo anterior al terminar. El monitor muestra los FPS del vídeo. Deja la frecuencia de la pantalla en el valor predeterminado del sistema para activar el cambio automático.
+- **Parches JMP.** Busca y descarga parches compatibles desde la sección de mods del juego. La imagen del disco original se mantiene intacta.
+- **Controles.** El botón del menú se adapta al dispositivo de entrada. Configura atajos de dos o tres botones. Con el perfil opcional, mantén LB + RB durante tres segundos para salir.
+- **Vídeo y sonido.** Limita la tasa de 30 a 120 FPS en pasos de cinco, ajusta la resolución dinámica, consulta los tiempos de fotograma y amplifica el audio del juego hasta 12 dB.
+- **Partidas.** Consulta el historial de guardados rápidos y deshaz una carga rápida. Haz una copia de los datos de Xbox y de tus partidas antes de actualizar.
 
-[Notas completas de la versión](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v3.2.4)
+[Notas completas de la versión](https://github.com/Wannamingo/BoxForever/releases/tag/boxforever-v4.0.0)
+
+## Vistas de la biblioteca
+
+### Pulso
+
+<a href="docs/screenshots/3.2.3/pulse.png"><img src="docs/screenshots/3.2.3/pulse.png" alt="Una cuadrícula de carátulas de juegos de Xbox en cuatro columnas." width="760"></a>
+
+| Vitrina | Lista compacta |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/showcase.png"><img src="docs/screenshots/3.2.3/showcase.png" alt="La carátula de Fable en grande a la izquierda y una cuadrícula de juegos a la derecha." width="340"></a> | <a href="docs/screenshots/3.2.3/compact-list.png"><img src="docs/screenshots/3.2.3/compact-list.png" alt="Títulos, miniaturas y géneros de juegos en dos columnas." width="340"></a> |
+
+| Carrusel de borde a borde | Carrusel en perspectiva |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/edge-to-edge-carousel.png"><img src="docs/screenshots/3.2.3/edge-to-edge-carousel.png" alt="La carátula de Beyond Good &amp; Evil en el centro de una fila de cajas." width="340"></a> | <a href="docs/screenshots/3.2.3/perspective-carousel.png"><img src="docs/screenshots/3.2.3/perspective-carousel.png" alt="Beyond Good &amp; Evil a la izquierda, con las demás cajas alejándose hacia la derecha." width="340"></a> |
+
+| Arco | Película |
+| :---: | :---: |
+| <a href="docs/screenshots/3.2.3/arc.png"><img src="docs/screenshots/3.2.3/arc.png" alt="Títulos en arco a la izquierda, la carátula seleccionada a la derecha y su descripción debajo." width="340"></a> | <a href="docs/screenshots/3.2.3/filmstrip.png"><img src="docs/screenshots/3.2.3/filmstrip.png" alt="Carátulas en una fila vertical a la izquierda, con el título y la descripción de Beyond Good &amp; Evil a la derecha." width="340"></a> |
 
 ## Base de datos de compatibilidad
 
@@ -138,7 +157,7 @@ BoxForever es compatible con ANBERNIC RG477M (Mali-G615), RG476H (Mali-G57), RG 
 
 ## Compilación y código fuente
 
-El código de la versión 3.2.4 está en la etiqueta `boxforever-v3.2.4` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v3.2.4/android/README.md)
+El código de la versión 4.0.0 está en la etiqueta `boxforever-v4.0.0` y en un ZIP en la página de la versión. Para compilarlo, descarga el repositorio con el submódulo FEX e instala las dependencias nativas de la guía. [Guía de compilación para Android (inglés)](https://github.com/Wannamingo/BoxForever/blob/boxforever-v4.0.0/android/README.md)
 
 ## Licencia y créditos
 

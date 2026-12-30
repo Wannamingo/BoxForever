@@ -54,7 +54,7 @@ import com.rfandango.haku_x.ui.common.onShoulderPress
 enum class SettingsCategory(val label: Int) {
   GRAPHICS(R.string.interface_graphics), DISPLAY(R.string.interface_display),
   CONTROLS(R.string.ui_category_controls), AUDIO(R.string.exp_audio),
-  GAMES(R.string.interface_library), SAVES(R.string.interface_saves),
+  TRANSLATION(R.string.tr_panel), GAMES(R.string.interface_library), SAVES(R.string.interface_saves),
   SYSTEM(R.string.interface_system), APP(R.string.ui_category_app),
 }
 
@@ -79,6 +79,7 @@ private val SettingsCategory.mark get() = when (this) {
   SettingsCategory.DISPLAY -> Mark.DISPLAY
   SettingsCategory.CONTROLS -> Mark.PAD
   SettingsCategory.AUDIO -> Mark.AUDIO
+  SettingsCategory.TRANSLATION -> Mark.TRANSLATION
   SettingsCategory.GAMES -> Mark.GRID
   SettingsCategory.SAVES -> Mark.DISK
   SettingsCategory.SYSTEM -> Mark.SLIDERS
@@ -99,7 +100,7 @@ internal fun SettingsLayout(
   actions: @Composable ColumnScope.() -> Unit = {},
   showBasics: Boolean = false,
   onShowBasics: (Boolean) -> Unit,
-  basics: @Composable ColumnScope.() -> Unit,
+  basics: @Composable ColumnScope.(openTranslation: () -> Unit) -> Unit,
   initialCategory: SettingsCategory = categories.first(),
   gameKey: String? = null,
   overrides: Set<Int> = emptySet(),
@@ -108,7 +109,11 @@ internal fun SettingsLayout(
 ) {
   var selected by rememberSaveable { mutableStateOf(initialCategory.name) }
   val category = categories.firstOrNull { it.name == selected } ?: categories.first()
-  var panel by rememberSaveable { mutableStateOf(Panel.HOME) }
+  var panel by rememberSaveable { mutableStateOf(category.startPanel) }
+  // The shortcut in normal mode must not change the stored settings mode.
+  var fromBasics by rememberSaveable { mutableStateOf(false) }
+  val inBasics = showBasics && !fromBasics
+  val basicsScroll = rememberScrollState()
   var searching by rememberSaveable { mutableStateOf(false) }
   var query by rememberSaveable { mutableStateOf("") }
   var generation by remember { mutableIntStateOf(0) }
@@ -129,9 +134,10 @@ internal fun SettingsLayout(
   var shoulderTab by remember { mutableStateOf<SettingsCategory?>(null) }
   val menuTick = com.rfandango.haku_x.LocalMenuTick.current
   fun closeSearch() { searching = false; keyboard?.hide(); focus.clearFocus() }
-  fun select(next: SettingsCategory, to: Panel = Panel.HOME) {
+  fun select(next: SettingsCategory, to: Panel = next.startPanel) {
     if (next != category || to != panel) menuTick()
-    if (showBasics) onShowBasics(false)
+    fromBasics = showBasics && gameKey == null && next == SettingsCategory.TRANSLATION
+    if (showBasics && !fromBasics) onShowBasics(false)
     if (searching) closeSearch()
     menu = false
     selected = next.name
@@ -141,7 +147,7 @@ internal fun SettingsLayout(
     jump = null
   }
   fun step(direction: Int) {
-    val index = if (showBasics) {
+    val index = if (inBasics) {
       if (direction > 0) 0 else categories.lastIndex
     } else (categories.indexOf(category) + direction).coerceIn(categories.indices)
     select(categories[index])
@@ -150,8 +156,9 @@ internal fun SettingsLayout(
   fun back() {
     when {
       searching -> closeSearch()
-      showBasics -> onShowBasics(false)
-      panel != Panel.HOME -> {
+      fromBasics -> fromBasics = false
+      showBasics -> if(gameKey==null) onBack() else onShowBasics(false)
+      panel != category.startPanel -> {
         val old = panel
         select(category)
         returnTo = old
@@ -160,7 +167,7 @@ internal fun SettingsLayout(
     }
   }
   fun toggleSearch() { if (searching) closeSearch() else searching = true }
-  BackHandler(enabled = searching || showBasics || panel != Panel.HOME) { back() }
+  BackHandler(enabled = searching || showBasics || panel != category.startPanel) { back() }
   LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
   val fullscreen = LocalAppFullscreen.current
   val font = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -172,7 +179,7 @@ internal fun SettingsLayout(
   val matches = if (!searching) emptyList() else indexed.mapNotNull { entry ->
     val label = context.getString(entry.title)
     val path = listOfNotNull(context.getString(entry.category.shortLabel),
-      entry.panel().takeUnless { it == Panel.HOME }?.let { context.getString(it.label) },
+      entry.panel().takeUnless { it == entry.category.startPanel }?.let { context.getString(it.label) },
       entry.path?.let { context.getString(it) }).distinct().joinToString(" › ")
     if (query.isBlank() || SettingsSearch.matches(query, "$label $path " + context.getString(entry.category.label), entry.aliases))
       Triple(entry,label,path) else null
@@ -197,8 +204,8 @@ internal fun SettingsLayout(
       val short = maxHeight < 405.dp * font
       val denseHome = maxHeight < 540.dp * font && panel == Panel.HOME
       val keyboardMode = input.inputMode == InputMode.Keyboard
-      LaunchedEffect(wide, category, panel, showBasics, searching, shoulderTab, returnTo) {
-        if (searching || showBasics) return@LaunchedEffect
+      LaunchedEffect(wide, category, panel, inBasics, searching, shoulderTab, returnTo) {
+        if (searching || inBasics) return@LaunchedEffect
         val tab = shoulderTab
         val tile = returnTo
         if (keyboardMode || tab != null) {
@@ -206,7 +213,7 @@ internal fun SettingsLayout(
           when {
             tab != null -> (if (wide) tabFocus.getValue(tab) else menuFocus).requestFocus()
             tile != null -> tileFocus.getValue(tile).requestFocus()
-            panel != Panel.HOME && jump == null && rememberedRow == 0 -> detailFocus.requestFocus()
+            panel != category.startPanel && jump == null && rememberedRow == 0 -> detailFocus.requestFocus()
           }
         }
         shoulderTab = null
@@ -258,19 +265,21 @@ internal fun SettingsLayout(
                 Modifier.size(20.dp).semantics { contentDescription = otherScopeLabel })
             }
           }
-          val shortcut = stringResource(if (showBasics) R.string.ux_all_settings
-            else if (gameKey != null) R.string.center_changed else R.string.ux_basics)
+          val shortcut = stringResource(if(gameKey!=null) { if(inBasics) R.string.ux_all_settings else R.string.center_changed }
+            else if(inBasics) R.string.advanced327 else R.string.normal327)
           if (wide || availableWidth >= 338.dp * font)
-            TextButton(onClick = { onShowBasics(!showBasics) }) { Text(shortcut) }
-          else IconButton(onClick = { onShowBasics(!showBasics) }) {
+            TextButton(onClick = { if (fromBasics) back() else onShowBasics(!inBasics) }) { Text(shortcut) }
+          else IconButton(onClick = { if (fromBasics) back() else onShowBasics(!inBasics) }) {
             CenterMark(Mark.SLIDERS, colors.primary, Modifier.size(20.dp).semantics { contentDescription = shortcut })
           }
           IconButton(onClick = ::toggleSearch) { Icon(Icons.Default.Search, stringResource(R.string.ui_search_settings)) }
         }
         HorizontalDivider(color = colors.outlineVariant)
-        if (showBasics) {
-          Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = basics)
+        if (inBasics) {
+          Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(basicsScroll).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            basics { select(SettingsCategory.TRANSLATION) }
+          }
           return@Column
         }
         if (!wide) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -329,7 +338,10 @@ internal fun SettingsLayout(
                 alpha = .6f + .4f * progress.value
               }.verticalScroll(scroll).padding(horizontal = if (short) 10.dp else 14.dp, vertical = if (short || denseHome) 5.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(if (short || denseHome) 5.dp else 10.dp)) {
-                if (panel == Panel.HOME) {
+                if (panel == Panel.TRANSLATION) {
+                  if (wide) Text(stringResource(category.label), style = MaterialTheme.typography.titleLarge)
+                  content(category, panel)
+                } else if (panel == Panel.HOME) {
                   SettingsHome(category, indexed, gameKey, overrides, searchValue, tileFocus, wide, denseHome,
                     open = { select(category,it) }, profiles = { content(category,Panel.HOME) })
                   actions()

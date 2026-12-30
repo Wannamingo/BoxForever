@@ -94,10 +94,10 @@ private object Routes {
   fun game(key: String, title: String, section: String) =
     "game?key=${Uri.encode(key)}&title=${Uri.encode(title)}&section=${Uri.encode(section)}"
   /** One disc's mods and cheats: its game key and title. */
-  const val MODS = "mods?key={key}&title={title}&regions={regions}"
+  const val MODS = "mods?key={key}&title={title}&regions={regions}&uri={uri}"
 
-  fun mods(key: String, title: String, regions: Int) =
-    "mods?key=${Uri.encode(key)}&title=${Uri.encode(title)}&regions=$regions"
+  fun mods(key: String, title: String, regions: Int, uri: Uri) =
+    "mods?key=${Uri.encode(key)}&title=${Uri.encode(title)}&regions=$regions&uri=${Uri.encode(uri.toString())}"
 }
 
 /**
@@ -285,7 +285,7 @@ internal fun HakuXApp(
           nav.navigate(Routes.game(key, selected.title, section.name))
         },
         onMods = { selected, disc ->
-          nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title, disc.regions))
+          nav.navigate(Routes.mods(GameOverrides.gameKey(disc.titleId, disc.version, selected.relativePath), selected.title, disc.regions, selected.uri))
         },
         onConvert = { selected -> library.askConvert(selected); nav.popBackStack() },
         onlineUnverified = onlineEnabled && details != null && onlineProfiles.none { it.titleId == details.titleId },
@@ -300,9 +300,13 @@ internal fun HakuXApp(
         navArgument("key") { type = NavType.StringType; defaultValue = "" },
         navArgument("title") { type = NavType.StringType; defaultValue = "" },
         navArgument("regions") { type = NavType.IntType; defaultValue = 0 },
+        navArgument("uri") { type = NavType.StringType; defaultValue = "" },
       ),
     ) { entry ->
+      val source = libraryState.games.firstOrNull { it.uri.toString() == entry.arguments?.getString("uri") }
       ModsScreen(
+        source = source,
+        disc = libraryState.info[source?.uri],
         gameKey = entry.arguments?.getString("key").orEmpty(),
         title = entry.arguments?.getString("title").orEmpty(),
         regions = entry.arguments?.getInt("regions") ?: 0,

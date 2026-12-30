@@ -15,6 +15,9 @@ import android.view.MotionEvent
 import com.rfandango.haku_x.data.Binding
 import com.rfandango.haku_x.data.Controllers
 import com.rfandango.haku_x.data.GameSettingsProvider
+import com.rfandango.haku_x.data.ExperienceStore
+import com.rfandango.haku_x.data.ShoulderShortcuts
+import com.rfandango.haku_x.data.ShoulderShortcutGate
 import com.rfandango.haku_x.data.HotkeyAction
 import com.rfandango.haku_x.data.PadOut
 import com.rfandango.haku_x.data.PadProfile
@@ -34,16 +37,28 @@ class PadRouter(
   private val send: (player: Int, out: PadOut) -> Unit,
   private val rumbleOf: (player: Int) -> Int,
   private val onLoupeStick: (x: Int, y: Int) -> Unit,
+  private val shortcutsEnabled: () -> Boolean,
+  private val onShortcut: (HotkeyAction, Int, Boolean) -> Unit,
 ) {
   private var config = Controllers.load(context)
   private var gameMappings: Map<String, PadProfile> = emptyMap()
   private val states = HashMap<Int, PadState>()
   private val profiles = HashMap<Int, PadProfile>()
-  private val selectMenuDevices = HashMap<Int, Boolean>()
+  private val digitalPads = HashMap<Int, Boolean>()
   /** device id -> player */
   var assignment: Map<Int, Int> = emptyMap()
     private set
   private val out = PadOut()
+  private var chords = emptyMap<HotkeyAction, Int>()
+  private val chordGates = HashMap<Int, ShoulderShortcutGate>()
+
+  fun reloadShortcuts() {
+    cancelPending()
+    chords = ExperienceStore(context).hotkeys(gameKey).filterValues { ShoulderShortcuts.valid(it) }
+  }
+  private val delay = android.os.Handler(android.os.Looper.getMainLooper())
+  private var pending: Runnable? = null
+  fun cancelPending() { pending?.let { delay.removeCallbacks(it) }; pending=null }
   private val keyboard = KeyboardPad()
   private val keyboardBindings = com.rfandango.haku_x.data.KeyboardBindings(context)
   private val physicalFirst = PadOut()
@@ -73,7 +88,32 @@ class PadRouter(
     state.compute(profile, out)
     if (loupeStick.owns(id)) onLoupeStick(out.lx, out.ly)
     if (loupeStick.blocks(id, out.lx, out.ly)) state.compute(profile, out, suppressLeftStick = true)
+    val shortcut = if (chords.isEmpty()) null else chordGates.getOrPut(id) { ShoulderShortcutGate() }
+      .update(out.analog, chords, shortcutsEnabled() && player == 0, out.buttons)
+    if (shortcut != null && shortcut.suppressed != 0) {
+      out.buttons = out.buttons and (shortcut.suppressed ushr 8).inv()
+      for (index in out.analog.indices) {
+        if (shortcut.suppressed and (1 shl index) != 0) out.analog[index] = 0
+      }
+    }
     publishOutput(player, out)
+    shortcut?.action?.let { action ->
+      val code = chords[action] ?: return@let
+      if (action == HotkeyAction.EXIT_APP || action == HotkeyAction.EXIT_LIBRARY || !ShoulderShortcuts.long(code)) {
+        onShortcut(action,id,shortcut.held)
+      } else if (shortcut.held) {
+        cancelPending()
+        pending = Runnable {
+          pending=null
+          if (shortcutsEnabled() && assignment[id] == 0) onShortcut(action,id,true)
+        }.also { delay.postDelayed(it,700) }
+      } else if (pending != null) {
+        cancelPending()
+        val tap=ShoulderShortcuts.encode(ShoulderShortcuts.mask(code),false)
+        if(shortcutsEnabled() && player==0) chords.entries.firstOrNull { it.value==tap && !it.key.held }
+          ?.let { onShortcut(it.key,id,true) }
+      } else if (action.held) onShortcut(action,id,false)
+    }
   }
 
   private fun publishOutput(player: Int, output: PadOut) {
@@ -118,13 +158,16 @@ class PadRouter(
   /** The configuration again (the settings or the menu changed it). */
   fun reload() {
     reloadKeyboard()
+    reloadShortcuts()
     config = Controllers.load(context)
     GameSettingsProvider.padProfiles(context, gameKey)?.let { gameMappings = it.activeMappings() }
     reassign()
   }
 
   fun releaseInputs() {
+    cancelPending()
     states.clear()
+    chordGates.clear()
     keyboard.clear()
     publishOutput(0, PadOut())
     for (p in assignment.values) if (p != 0) send(p, PadOut())
@@ -136,10 +179,11 @@ class PadRouter(
     keyboard.retainConnected()
     assignment = config.assign(devices)
     profiles.clear()
-    selectMenuDevices.clear()
+    digitalPads.clear()
     motors.clear()
     val ids = devices.map { it.id }.toSet()
     states.keys.retainAll(ids)
+    chordGates.keys.retainAll(ids)
     val keyboardDevice = keyboardLoupeDevice?.takeIf { InputDevice.getDevice(it) != null }
     loupeStick.retain(assignment.keys + listOfNotNull(keyboardDevice))
     keyboardLoupeDevice = keyboardDevice
@@ -157,8 +201,10 @@ class PadRouter(
     gameMappings[Controllers.unitKey(d)] ?: config.profileFor(d)
   }
 
-  fun menuOnSelect(event: KeyEvent): Boolean =
-    selectMenuDevices.getOrPut(event.deviceId) { Controllers.menuOnSelect(event.device) }
+  fun menuMappingKey(d: InputDevice): String = profile(d).toString() + "|" + keyboard.menuMappingKey
+
+  fun supportsMenuChord(event: KeyEvent): Boolean =
+    digitalPads.getOrPut(event.deviceId) { Controllers.supportsMenuChord(event.device) }
 
   /** The key is a controller's that its mapping binds to an Xbox button. */
   fun bindsKey(e: KeyEvent): Boolean {

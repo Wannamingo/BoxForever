@@ -6,7 +6,7 @@ object RenderScale {
   fun format(value: Float): String = value.toString().removeSuffix(".0")
 
   // The existing dynamic settings store 1 and 2. Value 3 represents 1.5×.
-  val dynamicChoices = listOf(1, 3, 2)
-  fun dynamicSteps(setting: Int): Int = if (setting == 3) 6 else setting * 4
+  val dynamicChoices = listOf(1, 3, 2, 4, 5)
+  fun dynamicSteps(setting: Int): Int = when(setting) { 3 -> 6; 4 -> 10; 5 -> 12; else -> setting * 4 }
   fun dynamicScale(setting: Int): Float = dynamicSteps(setting) * 0.25f
 }

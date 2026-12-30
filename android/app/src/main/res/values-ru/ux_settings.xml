@@ -66,14 +66,14 @@
   <string name="game_transfer_import">Выбрать ZIP</string>
   <string name="game_transfer_apply">Импортировать выбранное</string>
   <string name="game_transfer_done">Данные игры перенесены.</string>
-  <string name="game_xdelta_install">Установить патч игры (IPS, BPS, xdelta)</string>
+  <string name="game_xdelta_install">Установить патч игры (JMP, IPS, BPS, xdelta)</string>
   <string name="game_xdelta_target">Файл внутри игры</string>
   <string name="game_xdelta_checksum">SHA-1 или SHA-256 исходного файла (обязательно)</string>
   <string name="game_xdelta_choose">Выбрать файл патча</string>
   <string name="game_xdelta_installed">Патч включён в модификациях. Для применения перезапустите игру.</string>
   <string name="game_patch_selected">Формат: %1$s</string>
   <string name="game_patch_optional_checksum">SHA-1 или SHA-256 исходного файла (необязательно)</string>
-  <string name="game_patch_unsupported">Выберите файл патча IPS, BPS или xdelta.</string>
+  <string name="game_patch_unsupported">Выберите файл патча JMP, IPS, BPS или xdelta.</string>
   <string name="game_patch_apply">Установить</string>
   <string name="pause_reorder">Настроить меню паузы</string>
   <string name="pause_reorder_help">Отметьте нужные пункты. Чтобы переместить пункт, удерживайте и тяните его или воспользуйтесь кнопкой A и крестовиной.</string>

@@ -108,6 +108,8 @@ class LauncherActivity : ComponentActivity() {
   private data class MemoryMismatch(val game: Game, val store: SaveStateStore, val slot: Int,
     val current: Int, val required: Int)
   private data class ShortcutLaunch(val game: Game, val disc: DiscInfo, val mode: LibraryLaunchMode)
+  private data class OlderState(val game: Game, val store: SaveStateStore, val slot: Int)
+  private var olderState by mutableStateOf<OlderState?>(null)
   private var memoryMismatch by mutableStateOf<MemoryMismatch?>(null)
   private var shortcutLaunch by mutableStateOf<ShortcutLaunch?>(null)
   private var shortcutJob: Job? = null
@@ -315,6 +317,21 @@ class LauncherActivity : ComponentActivity() {
               GameLaunchDialog(game, disc, ::startNewGame, ::chooseSavedGame, onDismiss = { shortcutLaunch = null },
                 autoResume = mode == LibraryLaunchMode.RESUME)
             }
+            olderState?.let { pendingState ->
+              AlertDialog(
+                onDismissRequest = { olderState = null },
+                title = { Text(pendingState.game.title) },
+                text = { Text(getString(R.string.state_other_build)) },
+                confirmButton = { TextButton(onClick = {
+                  olderState = null
+                  chooseSavedGame(pendingState.game, pendingState.store, pendingState.slot, acceptOtherBuild = true)
+                }) { Text(getString(R.string.state_load_anyway)) } },
+                dismissButton = { TextButton(onClick = {
+                  olderState = null
+                  startNewGame(pendingState.game)
+                }) { Text(getString(R.string.library_launch_new)) } },
+              )
+            }
             memoryMismatch?.let { mismatch ->
               AlertDialog(
                 onDismissRequest = { memoryMismatch = null },
@@ -430,8 +447,17 @@ class LauncherActivity : ComponentActivity() {
   }
 
   private fun chooseSavedGame(game: Game, store: SaveStateStore, slot: Int) {
+    chooseSavedGame(game, store, slot, acceptOtherBuild = false)
+  }
+
+  private fun chooseSavedGame(game: Game, store: SaveStateStore, slot: Int, acceptOtherBuild: Boolean) {
+    val header = XboxMemory.savedHeader(store.state(slot))
+    if (!acceptOtherBuild && header?.fromOtherBuild(BuildConfig.VERSION_NAME) == true) {
+      olderState = OlderState(game, store, slot)
+      return
+    }
     val configured = XboxMemory.configured(store.gameKey, GameOverrides(this, store.gameKey)[GameSetting.RAM_MB])
-    val required = XboxMemory.savedRamMb(store.state(slot))
+    val required = header?.ramMb
     if (required != null && required != configured) memoryMismatch = MemoryMismatch(game, store, slot, configured, required)
     else startSavedGame(game, store, slot, configured)
   }

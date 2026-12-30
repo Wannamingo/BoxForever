@@ -87,7 +87,7 @@ internal object ProblemReport {
 
   fun record(metrics: Metrics?, scale: String?, ram: String?) {
     if (metrics != null) android.util.Log.i(TAG, "metrics: ${metrics.fields()}")
-    metrics?.presentation?.let { android.util.Log.i(TAG, "frame-stats-v1: ${it.logFields()}") }
+    metrics?.presentation?.let { android.util.Log.i(TAG, "frame-stats-v${it.logFields().substringBefore(' ')}: ${it.logFields()}") }
     if (scale != null || ram != null) android.util.Log.i(TAG, "display: ${scale ?: "unknown"} ${ram ?: "unknown"}")
   }
 
@@ -139,8 +139,8 @@ internal object ProblemReport {
         val values = message.removePrefix("metrics: ").split(' ').mapNotNull(String::toLongOrNull).toLongArray()
         Metrics.from(values)?.let { metrics = it }
       }
-      if (tag == TAG && raw.startsWith("frame-stats-v1: ") && raw.length <= 2048) {
-        val values = raw.removePrefix("frame-stats-v1: ").split(' ').mapNotNull(String::toLongOrNull).toLongArray()
+      if (tag == TAG && (raw.startsWith("frame-stats-v1: ") || raw.startsWith("frame-stats-v2: ")) && raw.length <= 2048) {
+        val values = raw.substringAfter(": ").split(' ').mapNotNull(String::toLongOrNull).toLongArray()
         PresentationMetrics.from(values)?.let { presentation = it }
       }
       if (tag == TAG && message.startsWith("display: ")) {

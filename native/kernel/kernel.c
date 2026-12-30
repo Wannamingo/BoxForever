@@ -1691,7 +1691,10 @@ static bool sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
         nc_frame_set_eip(f, eip + size);
         break;
     case NC_SYSOP_INVLPG:
-        nc_paging_flush(k); /* a title that edits its page tables (paging.c) */
+        if (!nc_paging_flush(k)) {
+            nc_kernel_request_stop(k, f, "paging: INVLPG failed at %08x", eip);
+            break;
+        }
         nc_frame_set_eip(f, eip + size);
         break;
     case NC_SYSOP_MOVCR:
@@ -1709,7 +1712,10 @@ static bool sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
                                              : 0;
                 nc_frame_set_gpr(f, gpr, v);
             } else if (cr == 3) {
-                nc_paging_flush(k); /* a CR3 reload: the TLB flush after PDE edits */
+                if (!nc_paging_flush(k)) {
+                    nc_kernel_request_stop(k, f, "paging: CR3 reload failed at %08x", eip);
+                    break;
+                }
             }
             nc_frame_set_eip(f, eip + 3);
             break;

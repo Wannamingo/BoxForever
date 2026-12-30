@@ -24,6 +24,7 @@ void nc_dev_nv2a_display_mode(uint32_t pitch, uint32_t xfmt, uint32_t av_mode, u
 void nc_dev_nv2a_vblank_multiply(unsigned n);
 /* A vsync of the panel the frames are shown on (host monotonic ns, the
  * Choreographer's frame time): the vblank locks to the panel's. */
+void nc_dev_nv2a_display_changed(uint64_t period);
 void nc_dev_nv2a_display_vsync(uint64_t ns);
 /* The presenter looked for a new front image (host monotonic ns): the vblank
  * keeps half a panel period from its pickups. */

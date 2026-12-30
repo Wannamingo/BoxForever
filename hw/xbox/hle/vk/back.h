@@ -23,6 +23,8 @@ uint64_t hle_tl_completed(void);
 uint64_t hle_tl_submitted(void);
 /* False if GPU progress could not be confirmed after a device failure. */
 bool hle_tl_wait(uint64_t value);
+/* Advisory pacing only. A timeout does NOT confer ownership of guest memory. */
+void hle_tl_pace(uint64_t value, uint64_t deadline_ns);
 /* Cancel outstanding readbacks and wake waiters after hle_vk_lose. */
 void hle_tl_lose(void);
 /* How long the GPU has been on our work without running out of it (0: it's

@@ -1,0 +1,13 @@
+<resources>
+    <string name="bf_auto_subtitles">Live subtitle translation</string>
+    <string name="bf_subtitle_enable">Enable live subtitles</string>
+    <string name="bf_subtitle_disable">Disable live subtitles</string>
+    <string name="bf_subtitle_started">Live subtitles enabled</string>
+    <string name="bf_subtitle_stopped">Live subtitles disabled</string>
+    <string name="bf_subtitle_hint">Enable subtitles in the game. Translation runs on this device without pausing gameplay.</string>
+    <string name="bf_subtitle_region">Subtitle detection area</string>
+    <string name="bf_subtitle_bottom">Bottom of screen</string>
+    <string name="bf_subtitle_center">Middle of screen</string>
+    <string name="bf_subtitle_top">Top of screen</string>
+    <string name="bf_manual_pause">Only affects the Translate screen command. Live subtitles never pause the game.</string>
+</resources>

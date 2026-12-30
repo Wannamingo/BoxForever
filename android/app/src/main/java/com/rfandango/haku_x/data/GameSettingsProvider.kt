@@ -21,6 +21,16 @@ class GameSettingsProvider : ContentProvider() {
     if (arg.isNullOrBlank()) return null
     val overrides = GameOverrides(app, arg)
     return when (method) {
+      "graphics327" -> {
+        if(extras==null) {
+          val run=RunSettings(AppPrefs(app),overrides)
+          return Bundle().apply { putInt("fps",run.frameRateLimit); putFloat("scale",run.renderScale) }
+        }
+        val fps=extras.getInt("fps",-1).takeIf { extras.containsKey("fps") }
+        val scale=extras.getFloat("scale").takeIf { extras.containsKey("scale") }
+        if((fps!=null && fps !in 0..240) || (scale!=null && scale !in RenderScale.choices)) return null
+        Bundle().apply { putBoolean(SAVED,overrides.saveLimits(fps,scale)) }
+      }
       GET_PAD_PROFILES -> Bundle().apply { putString(GET_PAD_PROFILES, overrides.padProfiles.encode()) }
       GET_KEYBOARD_BINDINGS -> Bundle().apply {
         putString(GET_KEYBOARD_BINDINGS, KeyboardBindings.encode(overrides.keyboardBindings))
@@ -118,6 +128,17 @@ class GameSettingsProvider : ContentProvider() {
       context.contentResolver.call(endpoint, GET_ASPECT, game, null)?.getString(ASPECT)
     }.getOrNull()
 
+    internal fun limits(ctx:Context,key:String):Pair<Int,Float>? = runCatching {
+      val uri=Uri.parse("content://${ctx.packageName}.game-settings")
+      ctx.contentResolver.call(uri,"graphics327",key,null)?.let { it.getInt("fps") to it.getFloat("scale") }
+    }.getOrNull()
+    internal fun graphics(ctx:Context,key:String,fps:Int?,scale:Float?):Boolean = runCatching {
+      val uri=Uri.parse("content://${ctx.packageName}.game-settings")
+      ctx.contentResolver.call(uri,"graphics327",key,Bundle().apply {
+        if(fps!=null) putInt("fps",fps)
+        if(scale!=null) putFloat("scale",scale)
+      })?.getBoolean(SAVED)==true
+    }.getOrDefault(false)
     internal fun saveAspect(context: Context, game: String, aspect: String): Boolean = runCatching {
       val endpoint = Uri.parse("content://${context.packageName}.game-settings")
       val values = Bundle().apply { putString(ASPECT, aspect) }

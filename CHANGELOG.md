@@ -1,5 +1,11 @@
 # Changelog
 
+## BoxForever 4.0.0
+
+Adds automatic display refresh selection and frame pacing for recognized Bink videos, per-game subtitle translation, experimental English speech recognition, game audio gain, an adaptive menu button, an in-app JMP patch catalog, per-game controller shortcuts, adjustable frame caps, new HUD modes and quick-save recovery. Improves FEX memory handling, Vulkan presentation, cache restoration, pause controls and room voice. Fixes settings backup export after choosing a launch mode.
+
+[Release notes in Russian and English](releases/4.0.0.md)
+
 ## BoxForever 3.2.6
 
 Adds a unified multiplayer hub, friends and profile recovery, per-game keyboard and touch controls, regional mods and XBE patch imports, a 45 FPS cap, a configurable HUD and built-in VHS audio for fast-forward.

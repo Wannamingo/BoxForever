@@ -110,10 +110,9 @@ internal object AutomaticCompatibilityReport {
 
   fun remember(context: Context, sample: Sample) {
     val app = context.applicationContext
-    val report = payload(sample)
     io.execute {
       runCatching {
-        val json = JSONObject(report)
+        val json = JSONObject(payload(sample))
         json.getJSONObject("draft").put("device", deviceDescription)
         if (rendererSession != sample.session) { rendererSession = sample.session; rendererDescription = null }
         if (rendererDescription == null) {

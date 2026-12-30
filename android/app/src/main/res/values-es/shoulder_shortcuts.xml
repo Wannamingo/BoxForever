@@ -1,0 +1,4 @@
+<resources>
+  <string name="shoulder_shortcuts_preset">Aplicar atajos LB/RB</string>
+  <string name="shoulder_shortcuts_confirm">Cambia las asignaciones de salir a la biblioteca (LB + RB, 3 s), menú (LT + RT), guardado rápido (RB + LT) y avance rápido (LB + RT).</string>
+</resources>

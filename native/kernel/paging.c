@@ -18,6 +18,7 @@
  * doesn't have first looks at the tables (nc_paging_fault).
  */
 #include "native/kernel/kernel.h"
+#include "native/kernel/invalidation_ranges.h"
 
 #include <stdlib.h>
 
@@ -44,118 +45,139 @@ uint32_t nc_paging_cr3(NcKernel *k)
     return g_pd_pa;
 }
 
-/* Code translated from what was mapped at va goes with the mapping. */
-static void unmap(NcKernel *k, uint32_t va, uint32_t len)
+/* A failed unmap leaves the previous mapping live. Only invalidate code for
+ * ranges that actually changed. A 4 MiB PDE is one mapping, never a set of
+ * independently removed fragments. */
+static bool unmap(NcKernel *k, uint32_t va, uint32_t len)
 {
-    nc_vm_unmap(k->vm, va, len);
+    if (!nc_vm_unmap(k->vm, va, len)) return false;
     nc_cpu_invalidate(k->cpu, va, len);
+    return true;
 }
 
-static void map_page(NcKernel *k, uint32_t va, uint32_t pa, uint32_t len)
+static bool map_page(NcKernel *k, uint32_t va, uint32_t pa, uint32_t len)
 {
-    if ((uint64_t)pa + len > k->vm->ram_size) {
-        static unsigned s_warned;
-        if (s_warned++ < 8) {
-            nc_log("hakuX-native", "paging: %08x -> pa %08x is outside RAM: left unmapped", va, pa);
-        }
-        return;
-    }
-    nc_vm_map(k->vm, va, pa, len);
+    if (!nc_vm_map(k->vm, va, pa, len)) return false;
     for (uint32_t off = 0; off < len; off += NC_PAGE) {
-        nc_vm_pin(k->vm, pa + off, true, 0); /* in the title's tables: it stays put */
+        nc_vm_pin(k->vm, pa + off, true, 0);
     }
+    return true;
 }
 
-/* A page table no longer applied: its mapped entries go. */
-static void drop_table(NcKernel *k, unsigned i)
+/* On a failed batch retain only the PTEs that still have a mapping. */
+static bool remove_run(NcKernel *k, uint32_t va, uint32_t *entries, unsigned count)
 {
-    uint32_t *applied = g_pt_applied[i];
-    for (unsigned j = 0; applied && j < 1024; j++) {
-        if (applied[j] & PTE_PRESENT) {
-            unmap(k, (i << 22) | (j << 12), NC_PAGE);
-        }
-        if (applied) {
-            applied[j] = 0;
-        }
+    if (unmap(k, va, count * NC_PAGE)) {
+        memset(entries, 0, count * sizeof(*entries));
+        return true;
     }
+    if (count == 1) return false;
+    bool ok = true;
+    for (unsigned j = 0; j < count; ++j) {
+        if (unmap(k, va + j * NC_PAGE, NC_PAGE)) entries[j] = 0;
+        else ok = false;
+    }
+    return ok;
 }
 
-/* Applies PDE i and the page table it names. */
-static void sync_pde(NcKernel *k, unsigned i)
+/* A partial table has no published directory entry. Its shadow PTEs still
+ * describe exactly what is mapped, even if the guest edits the PDE again. */
+static bool g_pending[1024];
+
+static bool apply_pde(NcKernel *k, unsigned i)
 {
     const uint8_t *ram = k->vm->ram;
-    {
-        const uint32_t pde = nc_rd32(ram + g_pd_pa + 4 * i), old = g_pd_applied[i];
-        if (!(pde & PTE_PRESENT) && !(old & PTE_PRESENT)) {
-            return;
-        }
-        const uint32_t va4m = i << 22;
-        /* The PDE changed what it points at: undo the old one first. */
-        if ((old & PTE_PRESENT) && pde != old) {
-            if (old & PDE_LARGE) {
-                unmap(k, va4m, LARGE_PAGE);
-            } else if (!(pde & PTE_PRESENT) || (pde & PDE_LARGE) || ((pde ^ old) & ~0xFFFu)) {
-                drop_table(k, i);
+    const uint32_t pde = nc_rd32(ram + g_pd_pa + 4 * i);
+    const uint32_t old = g_pd_applied[i];
+    if (!(pde & PTE_PRESENT) && !(old & PTE_PRESENT) && !g_pending[i]) return true;
+
+    const uint32_t base = i << 22;
+    const bool present = (pde & PTE_PRESENT) != 0;
+    const bool large = present && (pde & PDE_LARGE);
+    const uint32_t pa = pde & (large ? 0xFFC00000u : ~0xFFFu);
+    /* Only RAM belongs to this mapper. Leave device and out-of-range PFNs
+     * unmapped, as before, without advertising a successful mapping. */
+    const bool valid = present && (uint64_t)pa + (large ? LARGE_PAGE : NC_PAGE) <= k->vm->ram_size;
+    if ((old & (PTE_PRESENT | PDE_LARGE)) == (PTE_PRESENT | PDE_LARGE)) {
+        if (old == pde && valid) return true;
+        if (!unmap(k, base, LARGE_PAGE)) return false;
+    }
+    g_pd_applied[i] = 0;
+    uint32_t *applied = g_pt_applied[i];
+    if (!valid || large) {
+        if (applied) {
+            for (unsigned j = 0; j < 1024;) {
+                const unsigned end = nc_present_run(applied, j);
+                if (end == j) {
+                    ++j;
+                    continue;
+                }
+                if (!remove_run(k, base + j * NC_PAGE, applied + j, end - j)) return false;
+                j = end;
             }
         }
-        g_pd_applied[i] = pde;
-        if (!(pde & PTE_PRESENT)) {
-            return;
+        if (!valid) return true;
+        if (!map_page(k, base, pa, LARGE_PAGE)) return false;
+    } else {
+        if (!applied) {
+            applied = calloc(1024, sizeof(*applied));
+            if (!applied) return false;
+            g_pt_applied[i] = applied;
         }
-        if (pde & PDE_LARGE) {
-            if (pde != old) {
-                map_page(k, va4m, pde & 0xFFC00000u, LARGE_PAGE);
-            }
-            return;
-        }
-        const uint32_t pt_pa = pde & ~0xFFFu;
-        if ((uint64_t)pt_pa + NC_PAGE > k->vm->ram_size) {
-            return;
-        }
-        if (!g_pt_applied[i]) {
-            g_pt_applied[i] = calloc(1024, sizeof(uint32_t));
-            if (!g_pt_applied[i]) {
-                return;
-            }
-        }
-        uint32_t *applied = g_pt_applied[i];
-        for (unsigned j = 0; j < 1024; j++) {
-            const uint32_t pte = nc_rd32(ram + pt_pa + 4 * j);
-            if (pte == applied[j]) {
+        /* Compare actual mappings even when the table itself moved. A
+         * rebind is two steps: a failed replacement leaves a genuine hole. */
+        const uint8_t *table = ram + pa;
+        for (unsigned j = 0; j < 1024; ++j) {
+            const uint32_t pte = nc_rd32(table + 4 * j);
+            if (pte == applied[j]) continue;
+            const uint32_t va = base + j * NC_PAGE;
+            const uint32_t phys = pte & ~0xFFFu;
+            if (!(pte & PTE_PRESENT) || (uint64_t)phys + NC_PAGE > k->vm->ram_size) {
+                if (!(applied[j] & PTE_PRESENT)) continue;
+                unsigned end = j + 1;
+                while (end < 1024 && (applied[end] & PTE_PRESENT) &&
+                       !(nc_rd32(table + 4 * end) & PTE_PRESENT)) ++end;
+                if (!remove_run(k, va, applied + j, end - j)) return false;
+                j = end - 1;
                 continue;
             }
-            const uint32_t va = va4m | (j << 12);
-            if (pte & PTE_PRESENT) {
-                if (!(applied[j] & PTE_PRESENT)) {
-                    map_page(k, va, pte & ~0xFFFu, NC_PAGE);
-                } else if ((pte ^ applied[j]) & ~0xFFFu) {
-                    unmap(k, va, NC_PAGE);
-                    map_page(k, va, pte & ~0xFFFu, NC_PAGE);
-                }
-            } else if (applied[j] & PTE_PRESENT) {
-                unmap(k, va, NC_PAGE);
+            if ((applied[j] & PTE_PRESENT) && ((applied[j] ^ pte) & ~0xFFFu)) {
+                if (!remove_run(k, va, applied + j, 1)) return false;
             }
+            if (!(applied[j] & PTE_PRESENT) && !map_page(k, va, phys, NC_PAGE)) return false;
             applied[j] = pte;
         }
     }
+    g_pd_applied[i] = pde;
+    return true;
 }
 
-void nc_paging_flush(NcKernel *k)
+static bool sync_pde(NcKernel *k, unsigned i)
 {
-    if (g_pd_pa == UINT32_MAX) {
-        return;
+    bool ok = apply_pde(k, i);
+    g_pending[i] = !ok;
+    return ok;
+}
+
+/* Retry transient host errors once, without redoing completed mappings.
+ * Do not retire a flush instruction with stale translations on failure. */
+bool nc_paging_flush(NcKernel *k)
+{
+    if (g_pd_pa == UINT32_MAX) return true;
+    for (unsigned i = 0; i < 1024; ++i) {
+        if (!sync_pde(k, i) && !sync_pde(k, i)) {
+            nc_log("hakuX-native", "paging: cannot synchronize PDE %u", i);
+            return false;
+        }
     }
-    for (unsigned i = 0; i < 1024; i++) {
-        sync_pde(k, i);
-    }
+    return true;
 }
 
 bool nc_paging_fault(NcKernel *k, uint32_t va)
 {
-    if (g_pd_pa == UINT32_MAX) {
-        return false;
-    }
-    sync_pde(k, va >> 22);
+    if (g_pd_pa == UINT32_MAX) return false;
+    const unsigned i = va >> 22;
+    if (!sync_pde(k, i) && !sync_pde(k, i)) return false;
     return nc_vm_phys(k->vm, va) != UINT32_MAX;
 }
 
@@ -184,6 +206,10 @@ bool nc_page_state_save(NcBuf *b)
     memcpy(st.pd_applied, g_pd_applied, sizeof(st.pd_applied));
     st.ntables = 0;
     for (unsigned i = 0; i < 1024; i++) {
+        if (g_pending[i]) {
+            nc_log("hakuX-native", "paging: not saving incomplete PDE %u", i);
+            return false;
+        }
         st.ntables += g_pt_applied[i] != NULL;
     }
     nc_rec_put(b, &nc_rec_NcPagingState, &st);
@@ -226,5 +252,7 @@ bool nc_page_state_load(NcRd *r, unsigned v)
         }
         memcpy(g_pt_applied[t.pde], t.pte, sizeof(t.pte));
     }
-    return !r->fail;
+    if (r->fail) return false;
+    memset(g_pending, 0, sizeof(g_pending));
+    return true;
 }

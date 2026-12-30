@@ -11,7 +11,9 @@
 #include "native/core/xdvdfs.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
@@ -36,6 +38,59 @@ static bool pread_all(int fd, void *buf, size_t len, uint64_t off)
         off += (uint64_t)n;
     }
     return true;
+}
+
+/* No locks in the native fault or hitch paths. Each counter is monotonic
+ * and sampled independently. A read spanning a sample counts at completion.
+ * Exclude volume detection, mod files and the emulated transfer delay. */
+static __thread bool g_disc_vcpu;
+static NcDiscStats g_reads[2];
+
+void nc_disc_mark_vcpu(void)
+{
+    g_disc_vcpu = true;
+}
+
+NcDiscStats nc_disc_stats(bool vcpu)
+{
+    const NcDiscStats *s = &g_reads[vcpu];
+#define TOTAL(field) .field = __atomic_load_n(&s->field, __ATOMIC_RELAXED)
+    return (NcDiscStats){ TOTAL(ops), TOTAL(bytes), TOTAL(ns), TOTAL(small),
+                          TOTAL(small_ns), TOTAL(small_slow), TOTAL(errors) };
+#undef TOTAL
+}
+
+static uint64_t read_clock_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + ts.tv_nsec;
+}
+
+static bool image_read(int fd, void *buf, size_t len, uint64_t off)
+{
+    if (!len) return true;
+    const uint64_t start = read_clock_ns();
+    const bool ok = pread_all(fd, buf, len, off);
+    const int saved_errno = errno;
+    const uint64_t elapsed = read_clock_ns() - start;
+    NcDiscStats *s = &g_reads[g_disc_vcpu];
+    __atomic_fetch_add(&s->ops, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&s->ns, elapsed, __ATOMIC_RELAXED);
+    if (ok) {
+        __atomic_fetch_add(&s->bytes, len, __ATOMIC_RELAXED);
+        if (len < 32768u) {
+            __atomic_fetch_add(&s->small, 1, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&s->small_ns, elapsed, __ATOMIC_RELAXED);
+            if (elapsed > 2000000u) {
+                __atomic_fetch_add(&s->small_slow, 1, __ATOMIC_RELAXED);
+            }
+        }
+    } else {
+        __atomic_fetch_add(&s->errors, 1, __ATOMIC_RELAXED);
+    }
+    errno = saved_errno;
+    return ok;
 }
 
 bool nc_disc_open(NcDisc *d, int fd)
@@ -162,7 +217,7 @@ static bool disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
         if (!dir) {
             return false;
         }
-        bool ok = pread_all(d->fd, dir, cur.size,
+        bool ok = image_read(d->fd, dir, cur.size,
                             d->part_off + (uint64_t)cur.sector * NC_XDVDFS_SECTOR) &&
                   dir_search(dir, cur.size, p, (size_t)(end - p), &cur);
         free(dir);
@@ -499,7 +554,7 @@ bool nc_disc_find_orig(const NcDisc *d, const char *path, NcDiscFile *out)
 bool nc_disc_read_orig(const NcDisc *d, const NcDiscFile *f, uint64_t off, void *buf, size_t len)
 {
     return f->sector < NC_DISC_OVERLAY && off + len <= f->size &&
-           pread_all(d->fd, buf, len, d->part_off + (uint64_t)f->sector * NC_XDVDFS_SECTOR + off);
+           image_read(d->fd, buf, len, d->part_off + (uint64_t)f->sector * NC_XDVDFS_SECTOR + off);
 }
 
 bool nc_disc_read_file(const NcDisc *d, const NcDiscFile *f, uint64_t off, void *buf, size_t len)
@@ -509,7 +564,7 @@ bool nc_disc_read_file(const NcDisc *d, const NcDiscFile *f, uint64_t off, void 
     }
     return f->sector >= NC_DISC_OVERLAY
                ? ov_read(d, f, off, buf, len)
-               : pread_all(d->fd, buf, len, d->part_off + (uint64_t)f->sector * NC_XDVDFS_SECTOR + off);
+               : image_read(d->fd, buf, len, d->part_off + (uint64_t)f->sector * NC_XDVDFS_SECTOR + off);
 }
 
 bool nc_disc_read(const NcDisc *d, const NcDiscFile *f, uint64_t off, void *buf, size_t len)

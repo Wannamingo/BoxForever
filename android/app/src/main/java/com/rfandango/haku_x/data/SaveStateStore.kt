@@ -84,8 +84,10 @@ class SaveStateStore(context: Context, internal val gameKey: String, discUri: St
    * states' cache drives held, one copy per content) go with its last state;
    * with states left, the next save drops the copies none of them uses.
    */
-  fun delete(slot: Int): Boolean = locked(root) {
-    if (metadata(slot).isProtected || !deleteSlot(dir, slot)) return@locked false
+  fun delete(slot: Int, beforeDelete: (() -> Unit)? = null): Boolean = locked(root) {
+    if (metadata(slot).isProtected) return@locked false
+    beforeDelete?.invoke()
+    if (!deleteSlot(dir, slot)) return@locked false
     if (saved().isEmpty()) File(dir, "blobs").deleteRecursively()
     true
   }

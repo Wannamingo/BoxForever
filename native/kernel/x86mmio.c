@@ -13,6 +13,7 @@
  */
 #include "native/kernel/kernel.h"
 #include "native/core/mmio.h"
+#include "native/kernel/invalidation_ranges.h"
 
 #define SITES      4096u
 #define PENDING    64u
@@ -101,6 +102,8 @@ void nc_x86mmio_flush(NcKernel *k)
     if (!n) {
         return;
     }
+    NcCodeSpan spans[PENDING];
+    unsigned count = 0, added = 0;
     for (unsigned i = 0; i < n; i++) {
         const uint32_t eip = g_pending[i];
         unsigned s = slot_of(eip);
@@ -120,9 +123,22 @@ void nc_x86mmio_flush(NcKernel *k)
         }
         g_site[s] = eip;
         site_log("added", eip);
-        nc_cpu_invalidate(k->cpu, eip, 1);
+        count = nc_add_site(spans, count, eip);
+        ++added;
     }
     g_npending = 0;
+    /* All hooks are visible before FEX can retranslate any affected block. */
+    if (!count) return;
+    const uint64_t start = nc_ke_now_ns();
+    for (unsigned i = 0; i < count; ++i) {
+        nc_cpu_invalidate(k->cpu, spans[i].first, spans[i].last - spans[i].first + 1);
+    }
+    const uint64_t us = (nc_ke_now_ns() - start) / 1000;
+    static unsigned samples;
+    if ((added > count || us > 1000) && samples++ < 16) {
+        nc_log("hakuX-native", "x86mmio: %u hooks in %u FEX invalidations, %llu us",
+               added, count, (unsigned long long)us);
+    }
 }
 
 /* ------------------------------------------------------------- decoding */

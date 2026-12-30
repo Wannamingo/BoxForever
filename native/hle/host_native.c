@@ -6,6 +6,7 @@
  */
 #include "native/hle/hle_native.h"
 #include "native/core/movie.h"
+#include "native/core/xdvdfs.h"
 #include "native/dev/dev.h"
 
 #include "hw/xbox/hle/host.h"
@@ -26,6 +27,7 @@ static unsigned g_flushes;
 
 void nc_hle_host_init(NcKernel *k, NcVm *vm, NcCpu *cpu)
 {
+    nc_disc_mark_vcpu();
     g_vm = vm;
     g_cpu = cpu;
 }
@@ -196,8 +198,12 @@ void hle_host_gpu_lost(const char *why)
     nc_hle_set_fatal(NC_FATAL_GPU_LOST, why);
 }
 
-/* Disc reads aren't counted here. */
+/* Only time spent in the guest thread. Background streaming overlaps execution. */
 bool hle_host_disc_stats(uint64_t *ops, uint64_t *bytes, uint64_t *ns)
 {
-    return false;
+    const NcDiscStats s = nc_disc_stats(true);
+    *ops = s.ops;
+    *bytes = s.bytes;
+    *ns = s.ns;
+    return true;
 }

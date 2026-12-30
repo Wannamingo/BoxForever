@@ -26,3 +26,6 @@
 -dontwarn javax.el.**
 # Only NTLM and guest authentication are configured for Android.
 -dontwarn org.ietf.jgss.**
+
+# ONNX Runtime constructs tensors, metadata and exceptions through JNI.
+-keep class ai.onnxruntime.** { *; }

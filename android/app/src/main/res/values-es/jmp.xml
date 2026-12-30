@@ -1,0 +1,21 @@
+<resources>
+  <string name="jmp_import">Importar parche del juego</string>
+  <string name="jmp_summary">JMP, IPS, BPS o xdelta</string>
+  <string name="jmp_hub">Abrir Xbox Patch Hub</string>
+  <string name="jmp_offline">Usa los parches sin conexión. Insignia puede bloquear tu cuenta si juegas con parches.</string>
+  <string name="jmp_unverified">Faltan datos para verificar la compatibilidad. Comprueba la versión del juego.</string>
+  <string name="jmp_conflict">Otros mods afectan a default.xbe (%1$s). Este parche tendrá prioridad sobre los reemplazos de archivos.</string>
+  <string name="jmp_confirm">He comprobado la compatibilidad y quiero aplicar el parche</string>
+  <string name="jmp_records">Cambios seleccionados (%1$d de %2$d)</string>
+  <string name="jmp_invalid">Formato JMP no válido o no compatible.</string>
+  <string name="jmp_title">El ID o la versión del juego no coincide.</string>
+  <string name="jmp_region">El parche es para otra región.</string>
+  <string name="jmp_crc">El CRC32 del XBE original no coincide.</string>
+  <string name="jmp_limit">El parche supera el límite de procesamiento.</string>
+  <string name="jmp_match">No se encontraron los bytes en el XBE.</string>
+  <string name="jmp_range">La posición está fuera del XBE.</string>
+  <string name="jmp_image">Cabecera o secciones del XBE no válidas.</string>
+  <string name="jmp_empty">No hay cambios que aplicar.</string>
+  <string name="jmp_changed">El original o los mods activos han cambiado. Selecciona de nuevo el parche.</string>
+  <string name="jmp_remove">Eliminar parche JMP</string>
+</resources>

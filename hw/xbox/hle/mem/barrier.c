@@ -9,6 +9,7 @@
 #include "hw/xbox/hle/mem/pageuse.h"
 
 #include <sched.h>
+#include "hw/xbox/hle/vk/frame_trace.h"
 
 static HlePageUse g_pu;
 static uint64_t g_ram;
@@ -664,8 +665,14 @@ void hle_mem_first_write(uint64_t ram_addr, unsigned size)
         if (flush) {
             flush(v);
         }
+        const int64_t flushed = hle_now_ns();
         g_wait(v);
         hle_host_guest_hold(false);
+        if (hle_frame_trace_active()) {
+            hle_frame_trace("page_wait", "page=%08x value=%llu flush_us=%lld wait_us=%lld",
+                            pa & ~4095u, (unsigned long long)v, (long long)((flushed-t0)/1000),
+                            (long long)((hle_now_ns()-flushed)/1000));
+        }
         g_st.wait_ns += hle_now_ns() - t0;
         if (g_contended) {
             __atomic_fetch_or(&g_contended[(pa >> 12) >> 5], 1u << ((pa >> 12) & 31),

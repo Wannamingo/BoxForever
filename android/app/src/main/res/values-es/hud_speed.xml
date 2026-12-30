@@ -10,9 +10,9 @@
   <string name="hud_speed_paused">PAUSADO</string>
   <string name="ui_hud_speed_format">FPS: %1$.0f  |  %4$s  |  %2$.1f ms media  /  %3$.1f ms último</string>
   <string name="hud_metrics_title">Indicadores visibles</string>
-  <string name="hud_metric_guest_fps">FPS del juego</string>
-  <string name="hud_metric_queued_fps">FPS en cola</string>
-  <string name="hud_metric_displayed_fps">FPS en pantalla</string>
+  <string name="hud_metric_guest_fps">FPS de emulación Xbox</string>
+  <string name="hud_metric_queued_fps">FPS enviados</string>
+  <string name="hud_metric_displayed_fps">FPS del juego · en pantalla</string>
   <string name="hud_metric_hitch_marker">Marca de tirones</string>
   <string name="hud_color_title">Color de los FPS y la velocidad</string>
   <string name="hud_color_desc">La velocidad se compara con el 100%. El color de los FPS usa la referencia del juego si está configurada.</string>

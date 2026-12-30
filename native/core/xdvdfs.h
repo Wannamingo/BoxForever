@@ -15,6 +15,15 @@ extern "C" {
 
 #define NC_XDVDFS_SECTOR 2048u
 
+/* Monotonic totals for image reads. Keep background I/O out of vCPU stalls. */
+typedef struct NcDiscStats {
+    uint64_t ops, bytes, ns;
+    uint64_t small, small_ns, small_slow, errors;
+} NcDiscStats;
+
+void nc_disc_mark_vcpu(void);
+NcDiscStats nc_disc_stats(bool vcpu);
+
 /* Mods (native/core/mods.c): host files over the disc's and byte patches of
  * its files. An overlay file or folder's sector is NC_DISC_OVERLAY plus its
  * index in the overlay, sorted by path (the same whatever the mods' order). */

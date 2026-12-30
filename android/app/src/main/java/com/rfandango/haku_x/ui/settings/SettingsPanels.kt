@@ -4,6 +4,8 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.PostShaders
 import com.rfandango.haku_x.data.ExperienceSetting
 import com.rfandango.haku_x.data.ExperienceOptions
+import com.rfandango.haku_x.data.TranslationProvider
+import com.rfandango.haku_x.data.translationProvider
 
 /** Landing tiles and search results share these destinations in both scopes. */
 internal enum class Panel(val label: Int, val artwork: Mark) {
@@ -22,12 +24,14 @@ internal enum class Panel(val label: Int, val artwork: Mark) {
   PAD(R.string.center_pad, Mark.PAD),
   KEYBOARD(R.string.center_keyboard, Mark.KEYS),
   TOUCH(R.string.center_touch, Mark.GRID),
+  MENU_BUTTON(R.string.menu_button_title, Mark.MENU),
   GYRO(R.string.center_gyro, Mark.GAUGE),
   KEYS(R.string.center_hot, Mark.KEYS),
   SPEED(R.string.fast_forward_speed, Mark.GAUGE),
   VOLUME(R.string.center_sound, Mark.AUDIO),
   SOUND(R.string.center_processing, Mark.SLIDERS),
   MENU_AUDIO(R.string.menu_audio_title, Mark.AUDIO),
+  TRANSLATION(R.string.tr_panel, Mark.TRANSLATION),
   LAUNCH(R.string.center_launch, Mark.PLAY),
   FOLDERS(R.string.center_folders, Mark.FOLDER),
   MEDIA(R.string.center_media, Mark.FRAME),
@@ -45,7 +49,15 @@ internal enum class Panel(val label: Int, val artwork: Mark) {
   ABOUT(R.string.settings_about_title, Mark.INFO),
 }
 
-internal enum class Mark { CHIP, DISPLAY, PAD, AUDIO, GRID, DISK, SLIDERS, FRAME, GAUGE, LAYERS, SUN, KEYS, PLAY, FOLDER, CLOUD, INFO }
+internal enum class Mark { CHIP, DISPLAY, PAD, AUDIO, TRANSLATION, GRID, MENU, DISK, SLIDERS, FRAME, GAUGE, LAYERS, SUN, KEYS, PLAY, FOLDER, CLOUD, INFO }
+
+internal val gameSettingsCategories = listOf(
+  SettingsCategory.GRAPHICS, SettingsCategory.DISPLAY, SettingsCategory.CONTROLS,
+  SettingsCategory.AUDIO, SettingsCategory.TRANSLATION, SettingsCategory.GAMES, SettingsCategory.SYSTEM,
+)
+
+internal val SettingsCategory.startPanel: Panel
+  get() = if (this == SettingsCategory.TRANSLATION) Panel.TRANSLATION else Panel.HOME
 
 internal fun SettingsEntry.panel() = panelFor(category, title)
 
@@ -74,17 +86,21 @@ internal fun panelFor(category: SettingsCategory, title: Int): Panel = when (cat
   SettingsCategory.CONTROLS -> when (title) {
     R.string.controllers_title, R.string.game_pad_profiles -> Panel.PAD
     R.string.keyboard_controls_title -> Panel.KEYBOARD
+    R.string.menu_button_title, R.string.menu_mode, R.string.menu_size, R.string.menu_opacity,
+    R.string.menu_gesture, R.string.menu_timeout -> Panel.MENU_BUTTON
     R.string.settings_overlay, R.string.game_touch_profile, R.string.game_light_gun -> Panel.TOUCH
     R.string.game_gyro_mode, R.string.game_gyro_sensitivity -> Panel.GYRO
     R.string.fast_forward_speed, R.string.fast_forward_sound, R.string.fast_forward_vhs -> Panel.SPEED
     else -> Panel.KEYS
   }
   SettingsCategory.AUDIO -> when (title) {
+    R.string.bf_gain, R.string.bf_eq_low, R.string.bf_eq_mid, R.string.bf_eq_high, R.string.bf_bass, R.string.bf_night, R.string.bf_mono, R.string.bf_audio_sync,
     R.string.exp_volume, R.string.exp_mute -> Panel.VOLUME
     R.string.menu_audio_music, R.string.menu_audio_track, R.string.menu_audio_import,
     R.string.menu_audio_sounds -> Panel.MENU_AUDIO
     else -> Panel.SOUND
   }
+  SettingsCategory.TRANSLATION -> Panel.TRANSLATION
   SettingsCategory.GAMES -> when (title) {
     R.string.settings_games_folder_add, R.string.settings_games_folder_remove, R.string.library_cover_export -> Panel.FOLDERS
     R.string.replay_duration -> Panel.MEDIA
@@ -113,6 +129,7 @@ internal fun panelFor(category: SettingsCategory, title: Int): Panel = when (cat
 internal fun SettingsEntry.searchDestination(options: ExperienceOptions?): SettingsEntry {
   if (options == null) return this
   val target = when {
+    title == R.string.bf_model_title && options.translationProvider == TranslationProvider.SAVED -> R.string.tr_engine
     panel() == Panel.DYNAMIC && options[ExperienceSetting.DYNAMIC] == 0 -> R.string.renderer_dynamic
     panel() == Panel.POST && PostShaders.visibleFields(options[ExperienceSetting.POST_SHADER])
       .none { PostShaders.title(it) == title } -> R.string.shader_title

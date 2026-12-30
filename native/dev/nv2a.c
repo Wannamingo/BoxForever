@@ -35,6 +35,7 @@
 #include "native/kernel/kernel.h"
 
 #include <pthread.h>
+#include <sys/mman.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,6 +89,16 @@
 
 #define FRAME_NS   16683333ull /* 59.94 Hz */
 
+/* Register files are sparse. Use dedicated private mappings so clearing
+ * a state can discard old pages without touching allocator-owned memory. */
+static uint8_t *register_map(size_t size, bool *mapped)
+{
+    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+    *mapped = p != MAP_FAILED;
+    return *mapped ? p : calloc(1, size);
+}
+
+static bool g_regs_mapped, g_misc_mapped;
 static uint8_t *g_regs;
 static uint64_t g_vblanks;
 static uint64_t g_frame_ns = FRAME_NS;
@@ -614,8 +625,24 @@ static void nv2a_write(void *opaque, uint32_t off, uint64_t value, unsigned size
     memcpy(g_regs + off, &value, size);
 }
 
+/* A 120 -> 60 Hz switch otherwise looks like every second callback was
+ * missed forever. Seed the estimator on an observed Android mode change,
+ * never on a request. Discard the interval straddling the switch. */
+static uint64_t g_changed_period;
+void nc_dev_nv2a_display_changed(uint64_t period)
+{
+    __atomic_store_n(&g_changed_period, period, __ATOMIC_RELEASE);
+}
+
 void nc_dev_nv2a_display_vsync(uint64_t ns)
 {
+    const uint64_t changed = __atomic_exchange_n(&g_changed_period, 0, __ATOMIC_ACQUIRE);
+    if (changed) {
+        __atomic_store_n(&g_pick_off_ns, -1, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_disp_period_ns, changed, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_disp_vsync_ns, ns, __ATOMIC_RELEASE);
+        return;
+    }
     const uint64_t last = __atomic_load_n(&g_disp_vsync_ns, __ATOMIC_ACQUIRE);
     if (last && ns > last) {
         const uint64_t d = ns - last;
@@ -784,7 +811,7 @@ static void *vblank_thread(void *arg)
 
 void nc_dev_nv2a_init(void)
 {
-    g_regs = calloc(1, NV2A_SIZE); /* pages are touched only where the guest writes */
+    g_regs = register_map(NV2A_SIZE, &g_regs_mapped);
     nc_wr32(g_regs + NV_PMC_BOOT_0, 0x02A000A1u);
     nc_wr32(g_regs + NV_PFB_CSTATUS, 64u << 20);
     char v[PROP_VALUE_MAX] = "";
@@ -927,7 +954,7 @@ static void misc_write(void *opaque, uint32_t off, uint64_t value, unsigned size
 
 void nc_dev_misc_init(void)
 {
-    g_misc = calloc(1, MISC_SIZE);
+    g_misc = register_map(MISC_SIZE, &g_misc_mapped);
     const NcMmioDev dev = {"misc", MISC_BASE, MISC_SIZE, misc_read, misc_write, NULL};
     nc_mmio_register(&dev);
 }
@@ -979,11 +1006,15 @@ static uint32_t pages_put(NcBuf *b, const uint8_t *base, uint32_t size, bool cou
     return n;
 }
 
-static bool pages_get(NcRd *r, uint8_t *base, uint32_t size, uint32_t n)
+static bool pages_get(NcRd *r, uint8_t *base, uint32_t size, uint32_t n, bool mapped)
 {
-    for (uint32_t pg = 0; pg < size / NC_PAGE; pg++) {
-        if (!page_zero(base + (size_t)pg * NC_PAGE)) {
-            memset(base + (size_t)pg * NC_PAGE, 0, NC_PAGE);
+    /* Only anonymous private pages are guaranteed to read as zero after
+     * MADV_DONTNEED on Linux. Fall back to the original sparse clear. */
+    if (!mapped || madvise(base, size, MADV_DONTNEED) != 0) {
+        for (uint32_t pg = 0; pg < size / NC_PAGE; pg++) {
+            if (!page_zero(base + (size_t)pg * NC_PAGE)) {
+                memset(base + (size_t)pg * NC_PAGE, 0, NC_PAGE);
+            }
         }
     }
     for (uint32_t i = 0; i < n; i++) {
@@ -1015,7 +1046,7 @@ bool nc_nv2a_state_load(NcRd *r, unsigned v)
 {
     NcNv2aState st = {.frame_ns = FRAME_NS};
     nc_rec_get(r, &nc_rec_NcNv2aState, &st, v);
-    if (!pages_get(r, g_regs, NV2A_SIZE, st.npages)) {
+    if (!pages_get(r, g_regs, NV2A_SIZE, st.npages, g_regs_mapped)) {
         return false;
     }
     __atomic_store_n(&g_vblanks, st.vblanks, __ATOMIC_RELAXED);
@@ -1045,5 +1076,5 @@ bool nc_misc_state_load(NcRd *r, unsigned v)
 {
     NcMiscState st = {0};
     nc_rec_get(r, &nc_rec_NcMiscState, &st, v);
-    return pages_get(r, g_misc, MISC_SIZE, st.npages);
+    return pages_get(r, g_misc, MISC_SIZE, st.npages, g_misc_mapped);
 }

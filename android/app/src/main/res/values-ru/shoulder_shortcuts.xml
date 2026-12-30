@@ -1,0 +1,4 @@
+<resources>
+  <string name="shoulder_shortcuts_preset">Применить набор сочетаний LB/RB</string>
+  <string name="shoulder_shortcuts_confirm">Заменяет текущие назначения для выхода в библиотеку (LB + RB, 3 с), меню (LT + RT), быстрого сохранения (RB + LT) и ускорения (LB + RT).</string>
+</resources>

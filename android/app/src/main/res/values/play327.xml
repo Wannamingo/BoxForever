@@ -1,0 +1,67 @@
+<resources>
+<string name="hud_cycle">Monitor mode</string>
+<string name="classic_theme">Classic green</string>
+<string-array name="hud_presets"><item>Custom</item><item>Minimal</item><item>Standard</item><item>Extended</item><item>Diagnostics</item></string-array>
+<string name="hud_refresh">Refresh interval</string>
+<string name="hud_auto_color">Adjust FPS colors to the active cap</string>
+<string name="hud_drag">Drag monitor during play</string>
+<string name="hud_graph">Xbox frame time and 1% Low</string>
+<string name="hw_only">When reported by the device</string>
+<string name="replace_binding">Replace conflicting shortcut?</string>
+<string name="restore_keys">Use global shortcuts</string>
+<string name="capture_pair">Record 2 or 3 buttons</string>
+<string name="pad_test">Test controller</string>
+<string name="pad_prompt">Press buttons or move sticks</string>
+<string name="long_binding">Hold 700 ms (exit always takes 3 s)</string>
+<string-array name="game_orientation"><item>Auto</item><item>Landscape</item><item>Reverse landscape</item></string-array>
+<string name="orientation_label">Game orientation</string>
+<string name="periodic">Autosave interval in minutes</string>
+<string name="keep_versions">Keep three previous quick saves</string>
+<string name="undo_load">Create recovery point before quick load</string>
+<string name="quick_vibration">Vibrate on quick save</string>
+<string name="pre_update">Back up game saves before in-app updates</string>
+
+<string name="recovery327">Restore a save or undo quick load</string>
+<string name="undo327">Undo quick load</string>
+<string name="history327">Previous quick save</string>
+<string name="trash327">Deleted slot</string>
+<string name="no_free327">Free a manual slot before restoring a copy</string>
+<string name="state_version327">This state was created in another version. Check compatibility and continue?</string>
+<string name="graphics327">Graphics · next launch</string>
+<string name="bindptt">Assign push-to-talk button</string>
+<string name="ptt_press">Press a controller button. Back clears the assignment.</string>
+<string name="voice_route">Voice audio device</string>
+<string name="default_route">System selection</string>
+<string name="route_failed">Audio route unavailable</string>
+
+<string name="manual327">Applying switches this game to manual performance settings.</string>
+
+<string name="layout327">Controller layout</string>
+<string name="layout_hint327">Replace button mappings and retain stick tuning and macros</string>
+<string-array name="layout_names327"><item>Xbox · A B X Y</item><item>PlayStation · × ○ □ △</item><item>Nintendo · B A Y X</item><item>Handheld · Android</item></string-array>
+<string name="recommended327">Apply measured game profile</string>
+<string name="experimental327">Experimental</string>
+<string name="risk327">May affect compatibility</string>
+<string name="restart327">Next launch</string>
+<string name="live327">During play</string>
+<string name="export327">Export pre-update save backup</string>
+<string name="hold327">Hold to exit · %1$d s</string>
+
+<string name="shown_desc">Unique game frames confirmed by Android. If timing is unavailable, the estimate is marked ≈.</string>
+<string name="guest_desc">New frames selected by the emulated Xbox before Android output.</string>
+<string name="queued_desc">Unique frames submitted for presentation. Some may never be shown.</string>
+<string name="fps_estimate">≈ %1$.1f FPS</string>
+
+<string name="normal327">Basic mode</string>
+<string name="advanced327">Advanced mode</string>
+<string name="performance327">Performance</string>
+<string name="network327">Multiplayer</string>
+<string name="storage327">Free space required: %1$d MB. Available: %2$d MB.</string>
+<string name="unknown327">Cannot archive this game without a title ID. The slot was kept.</string>
+<string name="reset327">Clear input</string>
+<string name="pad_help327">Press two or three buttons together. Start confirms. Back cancels.</string>
+<string name="short327">Short press</string>
+<string name="delete327">Delete this archive permanently?</string>
+<string name="free327">Available: %1$d MB</string>
+<string name="pause_dynamic327">Dynamic resolution is active. The scale below is for fixed resolution.</string>
+</resources>

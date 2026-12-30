@@ -240,6 +240,7 @@ typedef struct HleDispFrame {
     uint32_t title_epoch;
 #ifdef HAKUX_FRAME_GENERATION_QA
     uint64_t source_ns;         /* when the producer reserved this frame */
+    uint64_t front_ns;          /* first promotion to the front of the display queue */
 #endif
 } HleDispFrame;
 bool hle_disp_acquire(HleDispFrame *f, bool for_present);

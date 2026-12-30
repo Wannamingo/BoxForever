@@ -1,0 +1,21 @@
+<resources>
+  <string name="jmp_import">Import game patch</string>
+  <string name="jmp_summary">JMP, IPS, BPS or xdelta</string>
+  <string name="jmp_hub">Open Xbox Patch Hub</string>
+  <string name="jmp_offline">Use patches offline. Playing on Insignia with patches may result in a ban.</string>
+  <string name="jmp_unverified">The patch does not fully identify this release. Check the game version before continuing.</string>
+  <string name="jmp_conflict">Other mods affect default.xbe (%1$s). This patch will take priority over file replacements.</string>
+  <string name="jmp_confirm">I understand and want to apply this patch</string>
+  <string name="jmp_records">Changes selected (%1$d/%2$d)</string>
+  <string name="jmp_invalid">Invalid or unsupported JMP record.</string>
+  <string name="jmp_title">The game ID or release does not match.</string>
+  <string name="jmp_region">This patch targets a different region.</string>
+  <string name="jmp_crc">The original XBE does not match the patch CRC32.</string>
+  <string name="jmp_limit">Patch exceeds the processing limit.</string>
+  <string name="jmp_match">No matching bytes in this XBE.</string>
+  <string name="jmp_range">The offset is outside the XBE.</string>
+  <string name="jmp_image">Invalid XBE header or section boundaries.</string>
+  <string name="jmp_empty">No changes to apply.</string>
+  <string name="jmp_changed">The source or active mods changed. Select the patch again.</string>
+  <string name="jmp_remove">Remove JMP patch</string>
+</resources>

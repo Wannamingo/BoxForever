@@ -141,6 +141,12 @@ class ModsViewModel(private val app: Application) : AndroidViewModel(app) {
     choices.setMod(id, false)
   }
 
+  fun removeJmp(key: String, id: String) = change(key) { choices ->
+    UserModPack.removeJmp(ModCatalog.userRoot(app), key, id)
+    if (choices.snapshot().files["default.xbe"] == id) choices.setFile("default.xbe", null)
+    choices.setMod(id, false)
+  }
+
   fun removeUserContent(key: String) = change(key) { choices ->
     val root = ModCatalog.userRoot(app)
     UserModPack.mods(root, key).forEach { choices.setMod(it.id, false) }

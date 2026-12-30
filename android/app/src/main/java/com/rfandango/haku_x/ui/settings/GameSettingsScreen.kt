@@ -27,6 +27,8 @@ import com.rfandango.haku_x.GpuDriverHelper
 import com.rfandango.haku_x.NativeCoreActivity
 import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.AppPrefs
+import com.rfandango.haku_x.data.ExperienceSetting
+import com.rfandango.haku_x.data.PlayControls
 import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameSetting
 import com.rfandango.haku_x.overlay.OverlayStore
@@ -117,7 +119,7 @@ private fun gameSettingsSections(gameKey: String): List<Pair<Int, List<Overridab
   R.string.settings_section_graphics to listOf(
     Overridable(GameSetting.RENDER_SCALE, R.string.settings_scale, RenderScale.choices.map(RenderScale::format),
       { RenderScale.format(it.renderScale) }, { scaleLabel(RenderScale.parse(it) ?: 1f) }),
-    Overridable(GameSetting.FPS_LIMIT, R.string.settings_fps_limit, FRAME_LIMITS.map { it.toString() },
+    Overridable(GameSetting.FPS_LIMIT, R.string.settings_fps_limit, emptyList(),
       { it.frameRateLimit.toString() }, { fpsLimitLabel(it.toInt()) }),
     Overridable(GameSetting.UNCAPPED, R.string.settings_uncap, ON_OFF, { it.uncapped.toString() }, { onOff(it) }),
     Overridable(GameSetting.FXAA, R.string.settings_fxaa, ON_OFF, { it.fxaa.toString() }, { onOff(it) }),
@@ -222,11 +224,12 @@ fun GameSettingsScreen(
       "shooter racing swipe look camera fire wheel pedals шутер гонки руль педали")) else emptyList()) +
       TouchLookIndex + GlobalSettingsIndex.filter { it.title in listOf(R.string.extra_profile, R.string.settings_gpu_driver_title) ||
       it.title in PictureControl.entries.map { pictureLabel(it) } } +
-      ExperienceIndex.filter { it.category != SettingsCategory.CONTROLS }.map {
+      SettingsEntry(R.string.tr_dict, SettingsCategory.TRANSLATION, "dictionary corrections словарь исправления") +
+      ExperienceIndex.filter { it.category != SettingsCategory.CONTROLS || it.title == R.string.bf_input_latency ||
+        it.title == R.string.exp_hotkeys || it.panel() == Panel.MENU_BUTTON }.map {
         if (it.category == SettingsCategory.APP) it.copy(category = SettingsCategory.GRAPHICS) else it
       },
-    categories = SettingsCategory.entries.filter { it in listOf(SettingsCategory.GRAPHICS, SettingsCategory.DISPLAY,
-      SettingsCategory.CONTROLS, SettingsCategory.AUDIO, SettingsCategory.GAMES, SettingsCategory.SYSTEM) },
+    categories = gameSettingsCategories,
     initialCategory = initialCategory,
     gameKey = gameKey,
     overrides = buildSet {
@@ -423,7 +426,9 @@ fun GameSettingsScreen(
     SettingsGroup(panel == Panel.GYRO) {
       androidx.compose.runtime.key(gameKey, experienceRevision) { GameGyroscopeRows(overrides) }
     }
-    SettingsGroup(panel == Panel.KEYS) { ReplaySearchRow(gameKey) }
+    if (panel == Panel.KEYS || panel == Panel.MENU_BUTTON) {
+      ExperienceSettingsSection(SettingsCategory.CONTROLS, gameKey, panel)
+    }
     SettingsGroup(panel == Panel.DRIVER) {
       SettingsTarget(R.string.settings_gpu_driver_title) {
         GameDriverRow(driverChoice, session?.driver) { choice ->
@@ -433,6 +438,11 @@ fun GameSettingsScreen(
       }
     }
     if (panel == Panel.HOME) {
+      val measured=remember(gameKey) { com.rfandango.haku_x.data.CalibrationStore(context).measured(gameKey) }
+      if(measured!=null) androidx.compose.material3.TextButton(onClick={
+        overrides.applyMeasured(measured.options)
+        GameSetting.entries.forEach { values[it]=overrides[it] }
+      }) { Text(stringResource(R.string.recommended327)+" · ${measured.options.scale}× · ${measured.options.fpsLimit} FPS") }
       GraphicsProfileRow(GraphicsOptions(
         RenderScale.parse(values[GameSetting.RENDER_SCALE]) ?: prefs.renderScale,
         values[GameSetting.FXAA]?.toBooleanStrictOrNull() ?: prefs.fxaa,
@@ -503,7 +513,7 @@ fun GameSettingsScreen(
       androidx.compose.runtime.key(experienceRevision) { ExperienceSettingsSection(selected, gameKey, panel) }
     }
     if (panel == Panel.HOME && selected != SettingsCategory.GRAPHICS) Hint(stringResource(R.string.game_settings_desc))
-    if (panel == Panel.HOME) TextButton(onClick = { resetSection = selected }) { Text(stringResource(R.string.interface_reset_section)) }
+    if (panel == selected.startPanel) TextButton(onClick = { resetSection = selected }) { Text(stringResource(R.string.interface_reset_section)) }
   }
 
   if (resetCompatibility) ConfirmDialog(
@@ -579,7 +589,15 @@ fun GameSettingsScreen(
         android.widget.Toast.makeText(context, R.string.extra_save_failed, android.widget.Toast.LENGTH_LONG).show()
       }
     }
-    if (item.setting in VBLANK_SETTINGS) {
+    if (item.setting == GameSetting.FPS_LIMIT) {
+      val global = prefs.frameRateLimit
+      FrameRateLimitDialog(
+        value = values[item.setting]?.toIntOrNull() ?: global,
+        inherited = global,
+        onPick = { save(it?.toString()) },
+        onDismiss = { editing = null },
+      )
+    } else if (item.setting in VBLANK_SETTINGS) {
       val original = XboxVblank.parse(values[item.setting]) ?: XboxVblank.AUTO
       val nominal = if (item.setting == GameSetting.VBLANK_50) 50 else 60
       var draft by remember(item.setting) { mutableIntStateOf(if (original == XboxVblank.AUTO) nominal else original) }
@@ -624,8 +642,19 @@ fun GameSettingsScreen(
 
 @Composable
 private fun experienceValue(setting: com.rfandango.haku_x.data.ExperienceSetting, value: Int) =
-  if (setting.minimum == 0 && setting.maximum == 1) onOff((value != 0).toString())
-  else value.toString()
+  when {
+    setting == ExperienceSetting.MENU_MODE -> stringResource(menuModes[value])
+    setting == ExperienceSetting.MENU_TIMEOUT -> menuTimeoutLabel(value)
+    setting == ExperienceSetting.MENU_SIZE || setting == ExperienceSetting.MENU_OPACITY -> "$value%"
+    setting in PlayControls.equalizer -> (if(value>0) "+" else "") + value + " " + stringResource(R.string.bf_unit)
+    setting in captionChoices -> stringResource(captionChoices.getValue(setting)[value])
+    setting == ExperienceSetting.SUBTITLE_INTERVAL -> scanIntervalLabel(value)
+    setting == ExperienceSetting.SUBTITLE_REGION -> stringResource(subtitleRegions[value])
+    setting == ExperienceSetting.OCR_SOURCE -> stringResource(translationLabels[value])
+    setting == ExperienceSetting.INPUT_LATENCY -> stringResource(latencyLabels[value])
+    setting.minimum == 0 && setting.maximum == 1 -> onOff((value != 0).toString())
+    else -> value.toString()
+  }
 
 @Composable
 private fun OverrideSummary(

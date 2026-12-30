@@ -23,6 +23,7 @@
 #include "hw/xbox/hle/host.h"
 
 #include <dlfcn.h>
+#include <link.h>
 #include <pthread.h>
 #include <signal.h>
 #include <time.h>
@@ -155,11 +156,26 @@ bool nc_hle_pb_active(void)
  * at, a guest EIP in JIT code (FEX's block RIP table) or the offset in this
  * library in host code (addr2line on the unstripped libhakuxcore.so). */
 #define SMP_SIGNAL SIGPROF
-#define SMP_OUTSIDE 0x07FFFFFFu /* a host PC outside this library (libc, the driver) */
 
 static pthread_t g_smp_thread;
 static bool g_smp_ready;
-static uintptr_t g_smp_base;
+static uintptr_t g_smp_base, g_smp_span;
+
+/* Resolve bounds once, outside the signal handler. A PC in a nearby
+ * library can fit in the offset field and look like core code. */
+static int smp_library(struct dl_phdr_info *info, size_t size, void *arg)
+{
+    if ((uintptr_t)info->dlpi_addr != g_smp_base) {
+        return 0;
+    }
+    for (unsigned i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type == PT_LOAD && ph->p_vaddr + ph->p_memsz > g_smp_span) {
+            g_smp_span = ph->p_vaddr + ph->p_memsz;
+        }
+    }
+    return 1;
+}
 static volatile uint32_t g_smp_pc;
 static uint32_t g_smp_seq;
 static pthread_mutex_t g_smp_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -174,9 +190,8 @@ static void smp_signal(int sig, siginfo_t *si, void *uc)
     } else if (nc_cpu_sample_pc(g_cpu, pc, &eip)) {
         v = eip;
     } else {
-        const uintptr_t off = pc - g_smp_base;
-        v = HLE_PC_HOST | (__atomic_load_n(&g_nc_in_sysop, __ATOMIC_RELAXED) ? HLE_PC_SYSOP : 0) |
-            (pc >= g_smp_base && off < ((uintptr_t)SMP_OUTSIDE << 4) ? (uint32_t)(off >> 4) : SMP_OUTSIDE);
+        v = hle_pc_host(pc, g_smp_base, g_smp_span,
+                        __atomic_load_n(&g_nc_in_sysop, __ATOMIC_RELAXED));
     }
     g_smp_pc = v;
     __atomic_add_fetch(&g_smp_seq, 1, __ATOMIC_RELEASE);
@@ -214,6 +229,8 @@ static void smp_setup(void)
         return;
     }
     g_smp_base = (uintptr_t)info.dli_fbase;
+    g_smp_span = 0;
+    dl_iterate_phdr(smp_library, NULL);
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = smp_signal;

@@ -289,6 +289,27 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit, gameKey: String? 
           },
         )
         if (testing) StickPreview(stickPreview)
+        ActionItem(stringResource(R.string.layout327),stringResource(R.string.layout_hint327),icon=null) {
+          android.app.AlertDialog.Builder(context).setTitle(R.string.layout327)
+            .setItems(R.array.layout_names327) { _,index ->
+              val base=Controllers.defaults(device)
+              val selected=if(index==2) base.swapFaceButtons() else base
+              val shape=when(index) {
+                1 -> "    △\n□       ○\n    ×"
+                2 -> "    X\nY       A\n    B"
+                else -> "    Y\nX       B\n    A"
+              }
+              val model=device?.let { Controllers.modelKey(it) }.orEmpty()
+              val axes=device?.motionRanges.orEmpty().joinToString(" · ") {
+                android.view.MotionEvent.axisToString(it.axis).removePrefix("AXIS_")
+              }
+              android.app.AlertDialog.Builder(context)
+                .setTitle(context.resources.getStringArray(R.array.layout_names327)[index])
+                .setMessage("$model\n\n$shape\n\n$axes")
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(android.R.string.ok) { _,_ -> store(profile.copy(bind=selected.bind)) }.show()
+            }.setNegativeButton(android.R.string.cancel,null).show()
+        }
         Section(stringResource(R.string.controller_macros))
         ActionItem(
           title = stringResource(R.string.touch_macro_add),

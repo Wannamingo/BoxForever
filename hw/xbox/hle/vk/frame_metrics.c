@@ -430,7 +430,7 @@ static int order(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-static HleFrameIntervals intervals(const Series *series, uint64_t now)
+static HleFrameIntervals intervals(const Series *series, uint64_t now, bool rates_only)
 {
     HleFrameIntervals out = {0};
     uint64_t gaps[HISTORY];
@@ -440,7 +440,7 @@ static HleFrameIntervals intervals(const Series *series, uint64_t now)
     for (unsigned i = 0; i < series->count; i++) {
         const uint64_t t = series->time[(oldest + i) % HISTORY];
         if (t > now) break;
-        if (last && now - t <= WINDOW_NS) gaps[count++] = t - last;
+        if (!rates_only && last && now - t <= WINDOW_NS) gaps[count++] = t - last;
         if (now - t <= RATE_NS) {
             if (!rate_count++) rate_start = t;
         }
@@ -453,6 +453,13 @@ static HleFrameIntervals intervals(const Series *series, uint64_t now)
     if (!count) return out;
     qsort(gaps, count, sizeof(uint64_t), order);
     out.count = count;
+    /* FPS equivalent of the mean interval of the slowest 1% in this window. */
+    if (count >= 100) {
+        const unsigned slow = (count + 99) / 100;
+        uint64_t sum = 0;
+        for (unsigned i = count - slow; i < count; ++i) sum += gaps[i];
+        if (sum) out.low_milli = (uint32_t)(1000000000000ull * slow / sum);
+    }
     out.p95_us = gaps[(count * 95 + 99) / 100 - 1] / 1000;
     out.p99_us = gaps[(count * 99 + 99) / 100 - 1] / 1000;
     out.max_us = gaps[count - 1] / 1000;
@@ -461,7 +468,7 @@ static HleFrameIntervals intervals(const Series *series, uint64_t now)
     return out;
 }
 
-static HleFrameSnapshot snapshot(uint64_t now, bool for_report)
+static HleFrameSnapshot snapshot(uint64_t now, bool for_report, bool rates_only)
 {
     Series copy[HLE_FRAMES_SERIES];
     pthread_mutex_lock(&lock);
@@ -472,18 +479,23 @@ static HleFrameSnapshot snapshot(uint64_t now, bool for_report)
 
     if (use_paused) now = result.sampled_ns;
     result.sampled_ns = now;
-    for (unsigned i = 0; i < HLE_FRAMES_SERIES; i++) result.series[i] = intervals(&copy[i], now);
+    for (unsigned i = 0; i < HLE_FRAMES_SERIES; i++) result.series[i] = intervals(&copy[i], now, rates_only);
     return result;
 }
 
 HleFrameSnapshot hle_frames_snapshot(uint64_t now)
 {
-    return snapshot(now, false);
+    return snapshot(now, false, false);
+}
+
+HleFrameSnapshot hle_frames_rates(uint64_t now)
+{
+    return snapshot(now, false, true);
 }
 
 HleFrameSnapshot hle_frames_report_snapshot(uint64_t now)
 {
-    return snapshot(now, true);
+    return snapshot(now, true, false);
 }
 
 void hle_frames_graph(uint64_t now, HleFrameGraph *out)

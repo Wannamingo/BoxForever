@@ -1,0 +1,67 @@
+<resources>
+<string name="hud_cycle">Modo del monitor</string>
+<string name="classic_theme">Verde clásico</string>
+<string-array name="hud_presets"><item>Personalizado</item><item>Mínimo</item><item>Estándar</item><item>Ampliado</item><item>Diagnóstico</item></string-array>
+<string name="hud_refresh">Intervalo de actualización</string>
+<string name="hud_auto_color">Ajustar colores al límite de FPS</string>
+<string name="hud_drag">Mover el monitor mientras juegas</string>
+<string name="hud_graph">Tiempo de fotograma de Xbox y 1% Low</string>
+<string name="hw_only">Si el dispositivo lo permite</string>
+<string name="replace_binding">¿Reemplazar los atajos en conflicto?</string>
+<string name="restore_keys">Restaurar atajos globales</string>
+<string name="capture_pair">Registrar 2 o 3 botones</string>
+<string name="pad_test">Probar mando</string>
+<string name="pad_prompt">Pulsa botones o mueve las palancas</string>
+<string name="long_binding">Mantener 700 ms (3 s para salir)</string>
+<string-array name="game_orientation"><item>Auto</item><item>Horizontal</item><item>Horizontal invertida</item></string-array>
+<string name="orientation_label">Orientación del juego</string>
+<string name="periodic">Autoguardado en minutos</string>
+<string name="keep_versions">Conservar tres guardados rápidos anteriores</string>
+<string name="undo_load">Crear punto de retorno antes de la carga rápida</string>
+<string name="quick_vibration">Vibrar al guardar rápidamente</string>
+<string name="pre_update">Respaldar partidas antes de actualizar desde la aplicación</string>
+
+<string name="recovery327">Recuperar partida o deshacer carga rápida</string>
+<string name="undo327">Deshacer carga rápida</string>
+<string name="history327">Guardado rápido anterior</string>
+<string name="trash327">Ranura eliminada</string>
+<string name="no_free327">Libera una ranura manual para restaurar la copia</string>
+<string name="state_version327">Otra versión creó este estado. ¿Comprobar compatibilidad y continuar?</string>
+<string name="graphics327">Gráficos · próximo inicio</string>
+<string name="bindptt">Asignar botón para hablar</string>
+<string name="ptt_press">Pulsa un botón del mando. Atrás borra la asignación.</string>
+<string name="voice_route">Dispositivo de voz</string>
+<string name="default_route">Selección del sistema</string>
+<string name="route_failed">Dispositivo no disponible</string>
+
+<string name="manual327">Aplicar activa el perfil manual de este juego.</string>
+
+<string name="layout327">Distribución del mando</string>
+<string name="layout_hint327">Reemplazar botones y conservar ajustes de palancas y macros</string>
+<string-array name="layout_names327"><item>Xbox · A B X Y</item><item>PlayStation · × ○ □ △</item><item>Nintendo · B A Y X</item><item>Portátil · Android</item></string-array>
+<string name="recommended327">Aplicar perfil medido para el juego</string>
+<string name="experimental327">Experimental</string>
+<string name="risk327">Puede afectar la compatibilidad</string>
+<string name="restart327">Próximo inicio</string>
+<string name="live327">Durante el juego</string>
+<string name="export327">Exportar respaldo previo a la actualización</string>
+<string name="hold327">Mantén para salir · %1$d s</string>
+
+<string name="shown_desc">Fotogramas únicos confirmados por Android. ≈ indica una estimación.</string>
+<string name="guest_desc">Nuevos fotogramas de Xbox antes de la salida de Android.</string>
+<string name="queued_desc">Fotogramas enviados. Algunos no se muestran.</string>
+<string name="fps_estimate">≈ %1$.1f FPS</string>
+
+<string name="normal327">Modo básico</string>
+<string name="advanced327">Modo avanzado</string>
+<string name="performance327">Rendimiento</string>
+<string name="network327">Multijugador</string>
+<string name="storage327">Se necesitan %1$d MB. Disponibles %2$d MB.</string>
+<string name="unknown327">Sin ID de juego no se puede archivar. Se mantuvo la ranura.</string>
+<string name="reset327">Borrar entrada</string>
+<string name="pad_help327">Pulsa 2 o 3 botones a la vez. Start confirma y Atrás cancela.</string>
+<string name="short327">Pulsación breve</string>
+<string name="delete327">¿Eliminar este archivo definitivamente?</string>
+<string name="free327">Disponibles %1$d MB</string>
+<string name="pause_dynamic327">Resolución dinámica activa. La escala inferior es para resolución fija.</string>
+</resources>

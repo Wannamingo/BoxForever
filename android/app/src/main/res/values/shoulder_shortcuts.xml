@@ -1,0 +1,4 @@
+<resources>
+  <string name="shoulder_shortcuts_preset">Apply LB/RB shortcut preset</string>
+  <string name="shoulder_shortcuts_confirm">Replaces the current assignments for Exit to library (LB + RB, 3 s), Menu (LT + RT), Quick save (RB + LT), and Fast-forward (LB + RT).</string>
+</resources>

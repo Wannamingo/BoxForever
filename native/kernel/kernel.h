@@ -333,7 +333,7 @@ uint32_t nc_mm_contig_free_callers(NcKernel *k, uint32_t lo, uint32_t hi);
 /* paging.c: the page directory CR3 names (allocated on first use), and
  * applying what the title wrote to it after INVLPG or a CR3 reload. */
 uint32_t nc_paging_cr3(NcKernel *k);
-void nc_paging_flush(NcKernel *k);
+bool nc_paging_flush(NcKernel *k);
 /* A guest access to va faulted (from the host fault handler): true if the
  * title's page tables map it (now applied; the access can run again). */
 bool nc_paging_fault(NcKernel *k, uint32_t va);

@@ -7,6 +7,7 @@
  * the window (letterboxed to the chosen shape) and the anti-aliasing chosen
  * (nc_present_set_fxaa, nc_present_set_upscale).
  */
+#include "native/app/window_retry.h"
 #include "native/app/app.h"
 #include "native/app/present_layout.h"
 #include "native/app/present_pace.h"
@@ -18,10 +19,12 @@
 #include "hw/xbox/hle/vk/swapchain.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "native/core/movie.h"
-#ifdef HAKUX_FRAME_GENERATION_QA
+#include "native/app/movie_pace.h"
 #include "native/core/irq.h"
-#include "native/dev/usb.h"
 #include "native/kernel/kernel.h"
+#ifdef HAKUX_FRAME_GENERATION_QA
+#include "native/core/xdvdfs.h"
+#include "native/dev/usb.h"
 #endif
 
 #include <string.h>
@@ -90,6 +93,20 @@ void nc_present_request_framegen(bool enabled)
     __atomic_store_n(&g_framegen_requested, enabled, __ATOMIC_RELAXED);
 }
 #endif
+static NcMovieClock movie_clock;
+static unsigned movie_milli_fps;
+unsigned nc_present_movie_rate(void)
+{
+    return __atomic_load_n(&movie_milli_fps, __ATOMIC_ACQUIRE);
+}
+static void movie_rate(unsigned rate)
+{
+    if (nc_present_movie_rate() != rate) {
+        __atomic_store_n(&movie_milli_fps, rate, __ATOMIC_RELEASE);
+        nc_log("BF-Movie", "source_millifps=%u", rate);
+        g_next_present = g_panel_slot = 0;
+    }
+}
 static unsigned g_panel_divisor;
 static unsigned g_fps_limit;
 static int g_movie_mode;
@@ -174,8 +191,15 @@ static struct {
     bool average;
 } g_dbg = {-1, -1, true};
 
+static bool g_allow_early_retry = true;
 bool nc_present_init(void)
 {
+#ifdef __ANDROID__
+    char retry[PROP_VALUE_MAX] = "";
+    hle_prop_get("debug.hakux.early_retry", retry);
+    g_allow_early_retry = strcmp(retry, "0") != 0;
+    nc_log("hakuX-app", "present: early retry %d", (int)g_allow_early_retry);
+#endif
     hle_disp_gamma_by_consumer(true); /* before the core starts: frames come without it */
     nc_log("hakuX-app", "present: Vulkan; FXAA %s, upscaling %s", g_fxaa ? "on" : "off",
            g_upscale == NC_UPSCALE_FSR ? "FSR1" : g_upscale == NC_UPSCALE_SGSR ? "SGSR" : "bilinear");
@@ -237,9 +261,37 @@ static uint64_t now_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+#ifdef HAKUX_FRAME_GENERATION_QA
+/* Sample both modes from the same clock, including intervals without a
+ * midpoint. The audio callback only updates its existing atomic counters. */
+static void report_playback(uint64_t now)
+{
+    static uint64_t last;
+    if (now - last < 1000000000ull || nc_paused()) return;
+    last = now;
+    const HleFrameSnapshot frames = hle_frames_rates(now);
+    uint64_t short_calls, missing;
+    nc_audio_report_gaps(&short_calls, &missing);
+    nc_log("BoxForever-QA", "playback: ns=%llu guest=%llu queued=%llu short=%llu missing=%llu",
+           (unsigned long long)now, (unsigned long long)frames.guest,
+           (unsigned long long)frames.queued, (unsigned long long)short_calls,
+           (unsigned long long)missing);
+    const NcDiscStats cpu = nc_disc_stats(true), bg = nc_disc_stats(false);
+    nc_log("BoxForever-XISO", "ns=%llu cpu=%llu bytes=%llu cpu_ns=%llu small=%llu small_ns=%llu "
+           "slow=%llu bg=%llu bg_bytes=%llu bg_ns=%llu errors=%llu",
+           (unsigned long long)now, (unsigned long long)cpu.ops, (unsigned long long)cpu.bytes,
+           (unsigned long long)cpu.ns, (unsigned long long)cpu.small, (unsigned long long)cpu.small_ns,
+           (unsigned long long)cpu.small_slow, (unsigned long long)bg.ops, (unsigned long long)bg.bytes,
+           (unsigned long long)bg.ns, (unsigned long long)(cpu.errors + bg.errors));
+}
+#endif
+
 static void count_frames(void)
 {
     const uint64_t now = now_ns();
+#ifdef HAKUX_FRAME_GENERATION_QA
+    report_playback(now);
+#endif
     uint64_t interval = 0;
     const uint64_t presented = g_present_interval ? hle_presented_frames(&interval) : hle_disp_stats().presented;
     if (!g_win_start_ns) {
@@ -420,16 +472,27 @@ bool nc_present_frame(struct ANativeWindow *win)
     const uint64_t now = now_ns();
     const bool tracing = hle_frame_trace_active();
     uint64_t panel = 0;
+    uint64_t frame_ns = 0;
+    uint64_t stream = win ? nc_movie_timing(&frame_ns) : 0;
+    if (stream && (nc_paused() || nc_ke_speed() != 100 || shader == 4)) stream = 0;
+    if (movie_clock.stream && (movie_clock.stream != stream ||
+        now - movie_clock.last > movie_clock.period * 3 + 50000000)) {
+        movie_clock = (NcMovieClock){0};
+        movie_rate(0);
+    }
+    const bool video = stream && movie_clock.active;
     uint64_t output_interval = g_present_interval;
+    // Do not add a second limiter to video below the user's cap.
+    if (video && frame_ns >= output_interval) output_interval = 0;
     bool framegen = false;
 #ifdef HAKUX_FRAME_GENERATION_QA
     const bool want_fg = __atomic_load_n(&g_framegen_requested, __ATOMIC_RELAXED);
-    const bool request_fg = want_fg && win && (!g_fps_limit || g_fps_limit >= 60) && !nc_paused() && nc_ke_speed() == 100 &&
+    const bool request_fg = want_fg && !stream && win && (!g_fps_limit || g_fps_limit >= 60) && !nc_paused() && nc_ke_speed() == 100 &&
         !fxaa && !shader && !(loupe & LOUPE_ACTIVE) && upscale != HLE_UPSCALE_FSR;
 #else
     const bool request_fg = false;
 #endif
-    const uint64_t tick = ((output_interval || request_fg) && win) || tracing ?
+    const uint64_t tick = ((output_interval || request_fg || stream) && win) || tracing ?
         nc_dev_nv2a_next_vsync(now, &panel) : 0;
 #ifdef HAKUX_FRAME_GENERATION_QA
     const uint64_t slot_ns = panel >= 7900000 && panel <= 8800000 ? 2 * panel :
@@ -479,12 +542,7 @@ bool nc_present_frame(struct ANativeWindow *win)
                         (unsigned long long)slot, (unsigned long long)desired);
     } else if (pace) {
         const uint64_t last = hle_last_window_present_ns();
-        deadline = g_next_present;
-        /* A delayed submission must not be followed by a catch-up frame. */
-        const uint64_t earliest = last ? last + output_interval * 7 / 8 : 0;
-        if (earliest > deadline) {
-            deadline = earliest;
-        }
+        deadline = nc_present_deadline(g_next_present, last, output_interval, tick, panel);
         if (now < deadline) {
             hle_frames_limit();
             /* The next pass samples the newest guest frame on the window
@@ -496,15 +554,37 @@ bool nc_present_frame(struct ANativeWindow *win)
         g_next_present = 0;
     }
     uint32_t ww = 0, wh = 0, fw = 0, fh = 0;
-    if (!hle_present_begin(win, &ww, &wh)) {
-        return false;
+    static bool early_retry;
+    bool transient;
+    if (!hle_present_begin(win, &ww, &wh, &transient)) {
+        const bool retry = nc_window_retry(&early_retry, g_allow_early_retry && transient && win, output_interval != 0);
+        if (retry) hle_frame_trace("acquire_retry", "early=1");
+        return retry;
     }
+    early_retry = false;
     nc_dev_nv2a_display_pickup(now_ns()); /* the vblank keeps clear of it */
     float sx = 1.0f, sy = 1.0f;
     bool expanded = false;
     if (hle_present_frame(&fw, &fh, &expanded)) {
         place(fw, fh, ww, wh, expanded, &sx, &sy);
         __atomic_store_n(&g_shown, true, __ATOMIC_RELAXED);
+    }
+    if (stream && !framegen) {
+        const bool active = nc_movie_observe(&movie_clock, stream, frame_ns, now);
+        movie_rate(active ? (unsigned)((1000000000000ull + frame_ns / 2) / frame_ns) : 0);
+        if (active && !output_interval) {
+            const uint64_t slot = nc_movie_slot(&movie_clock, now, tick, panel);
+            if (slot) {
+                desired = slot - panel / 3;
+                // FIFO-only drivers cannot consume desiredPresentTime. Submit
+                // inside the preceding refresh, with a bounded wait.
+                if (!hle_present_timing_available() && slot > now + panel &&
+                    slot - panel < now + 16000000) wait_until(slot - panel);
+                hle_frame_trace("movie", "stream=%llu period=%llu slot=%llu desired=%llu",
+                    (unsigned long long)stream, (unsigned long long)frame_ns,
+                    (unsigned long long)slot, (unsigned long long)desired);
+            }
+        }
     }
     hle_present_end(sx, sy, fxaa, upscale, g_dbg.average, key, (loupe & LOUPE_ACTIVE) != 0,
                     (int16_t)(loupe >> 16) / 32767.0f, (int16_t)loupe / 32767.0f, desired);

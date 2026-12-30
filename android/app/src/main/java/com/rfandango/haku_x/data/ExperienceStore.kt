@@ -60,7 +60,10 @@ class ExperienceStore(context: Context) {
     val data = read()
     val global = section(data, null)
     val local = game?.let { section(data, it) }
-    return ExperienceOptions(ExperienceSetting.entries.associateWith { s ->
+    // Older layouts store custom opacity on the jewel itself. Only override an explicit preference.
+    val fields = ExperienceSetting.entries.filter { it != ExperienceSetting.MENU_OPACITY ||
+      local?.has(it.key) == true || global?.has(it.key) == true }
+    return ExperienceOptions(fields.associateWith { s ->
       s.sanitize(if (local?.has(s.key) == true) local.optInt(s.key, s.default)
         else global?.optInt(s.key, s.default) ?: s.default)
     })
@@ -109,6 +112,14 @@ class ExperienceStore(context: Context) {
     return slangSelection(slang, game) ?: slangSelection(slang, null)
   }
 
+  internal fun selectFilter(game: String, mode: Int, preset: String?) = update { root ->
+    require(ExperienceSetting.POST_SHADER.accepts(mode))
+    require(preset == null || SlangPresets.validId(preset))
+    fun JSONObject.child(name: String) = optJSONObject(name) ?: JSONObject().also { put(name,it) }
+    root.child("games").child(game).put(ExperienceSetting.POST_SHADER.key,mode)
+    root.child("slang").child("games").put(game,preset ?: SlangPresets.BUILTIN)
+  }
+
   internal fun setSlangPreset(game: String?, id: String?) {
     require(id == null || id == SlangPresets.BUILTIN || SlangPresets.validId(id))
     update { json ->
@@ -140,32 +151,68 @@ class ExperienceStore(context: Context) {
   }
 
   fun clear(game: String) = update {
+    it.optJSONObject("gameKeys")?.remove(game)
     it.optJSONObject("games")?.remove(game)
     it.optJSONObject("slang")?.optJSONObject("games")?.remove(game)
     Unit
   }
-  fun hotkeys(): Map<HotkeyAction, Int> {
-    val data = read().optJSONObject("hotkeys") ?: JSONObject()
-    return bindings(data)
+  fun hotkeys(game: String? = null): Map<HotkeyAction, Int> {
+    return resolvedKeys(read(),game)
   }
 
+  private fun resolvedKeys(json:JSONObject,game:String?):Map<HotkeyAction,Int> {
+    val result=bindings(json.optJSONObject("hotkeys") ?: JSONObject()).toMutableMap()
+    val local=game?.let { json.optJSONObject("gameKeys")?.optJSONObject(it) } ?: return result
+    for(action in HotkeyAction.entries) if(local.has(action.name)) {
+      val code=local.optInt(action.name,0).takeIf { validHotkey(it) } ?: continue
+      result.keys.forEach { other ->
+        if(other!=action && ShoulderShortcuts.conflict(action,code,other,result.getValue(other))) result[other]=0
+      }
+      result[action]=code
+    }
+    // A local direct Select or Start must not be stolen by the implicit global shortcut.
+    if (!local.has(HotkeyAction.MENU.name) && json.optJSONObject("hotkeys")?.has(HotkeyAction.MENU.name) != true &&
+      result[HotkeyAction.MENU] == MenuPolicy.SELECT_START &&
+      MenuPolicy.defaultShortcut(result.filterKeys { it != HotkeyAction.MENU }.values) == 0) result[HotkeyAction.MENU] = 0
+    return result
+  }
   private fun bindings(data: JSONObject): Map<HotkeyAction, Int> {
     val defaultLoupe = if (HotkeyAction.entries.any {
         it != HotkeyAction.LOUPE && data.optInt(it.name) == LOUPE_KEY
       }) 0 else LOUPE_KEY
     return HotkeyAction.entries.associateWith { action ->
-      val default = if (action == HotkeyAction.LOUPE) defaultLoupe else 0
+      val default = when (action) {
+        HotkeyAction.LOUPE -> defaultLoupe
+        HotkeyAction.MENU -> MenuPolicy.defaultShortcut(HotkeyAction.entries.map { data.optInt(it.name) })
+        else -> 0
+      }
       data.optInt(action.name, default).takeIf { validHotkey(it) } ?: 0
     }
   }
-  fun bind(action: HotkeyAction, code: Int) = update { json ->
+  fun resetKeys(game: String) = update { it.optJSONObject("gameKeys")?.remove(game); Unit }
+  fun bind(action: HotkeyAction, code: Int, game: String? = null) = update { root ->
+    changeBinding(root,game,action,code)
+  }
+
+  internal fun applySlotShortcuts(game: String?) = update { root ->
+    for ((action, code) in ShoulderShortcuts.slots) changeBinding(root,game,action,code)
+  }
+  internal fun applyShoulderShortcuts(game: String? = null) = update { root ->
+    for ((action, code) in ShoulderShortcuts.suggested) changeBinding(root,game,action,code)
+  }
+
+  private fun changeBinding(root:JSONObject,game:String?,action: HotkeyAction,code:Int) {
     require(validHotkey(code))
-    val data = json.optJSONObject("hotkeys") ?: JSONObject().also { json.put("hotkeys", it) }
-    for ((other, bound) in bindings(data)) {
-      if (other == action || code == 0 || bound != code) continue
-      if (other == HotkeyAction.LOUPE) data.put(other.name, 0) else data.remove(other.name)
+    val global=root.optJSONObject("hotkeys") ?: JSONObject().also { root.put("hotkeys",it) }
+    val data=if(game==null) global else {
+      val games=root.optJSONObject("gameKeys") ?: JSONObject().also { root.put("gameKeys",it) }
+      games.optJSONObject(game) ?: JSONObject().also { games.put(game,it) }
     }
-    data.put(action.name, code)
+    for((other,bound) in resolvedKeys(root,game)) {
+      if(other!=action && ShoulderShortcuts.conflict(action,code,other,bound)) data.put(other.name,0)
+    }
+    if(game!=null && code!=0 && bindings(global)[action]==code) data.remove(action.name)
+    else data.put(action.name,code)
   }
 
   fun export(game: String?): String {
@@ -202,7 +249,7 @@ class ExperienceStore(context: Context) {
     private const val LOUPE_KEY = 107 // KEYCODE_BUTTON_THUMBR
     val HOTKEY_KEYS = setOf(108, 102, 103, 96, 97, 99, 100, 106, 107)
     val REWIND_DIRECT_KEYS = setOf(102, 103, 99, 100, 106, 107)
-    fun validHotkey(code: Int) = code == 0 || code in HOTKEY_KEYS ||
+    fun validHotkey(code: Int) = code == 0 || code in HOTKEY_KEYS || ShoulderShortcuts.valid(code) ||
       code < 0 && ShortcutButton.valid(-code)
   }
 }

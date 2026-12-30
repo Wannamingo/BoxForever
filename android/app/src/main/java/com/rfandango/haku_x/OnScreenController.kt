@@ -23,6 +23,9 @@ import com.rfandango.haku_x.data.RacingSteering
 import com.rfandango.haku_x.input.SwipeLook
 import com.rfandango.haku_x.input.TouchButtonState
 import com.rfandango.haku_x.data.TouchLookConfig
+import com.rfandango.haku_x.data.ExperienceOptions
+import com.rfandango.haku_x.data.ExperienceSetting
+import com.rfandango.haku_x.data.MenuPolicy
 import com.rfandango.haku_x.input.DoubleTapDetector
 import com.rfandango.haku_x.input.TouchLookEngine
 import com.rfandango.haku_x.input.Turbo
@@ -177,8 +180,41 @@ class OnScreenController @JvmOverloads constructor(
   /** Whether a finger put down at x turns the camera. */
   private fun inLookArea(x: Float) = touchLook.area == TouchLookConfig.AREA_ALL || x >= width / 2f
 
-  /** Not drawn and not touchable while playing. */
-  private fun off(s: ControlSpec) = !s.visible || (minimal && s.id != ControlId.VISIBILITY && s.id != ControlId.MENU) ||
+  private val menuTouches = MenuTouches(this, { x, y -> hit(x, y) == null }, ::freeGestureArea) { onMenuButtonTapped?.invoke() }
+  private var menuScale = 1f
+  private var menuOpacity: Float? = null
+  private val menuSpec = ControlSpec(ControlId.MENU, 0f, 0f, 1f)
+
+  internal fun configureMenu(options: ExperienceOptions, display: MenuPolicy.Display) {
+    menuScale = options[ExperienceSetting.MENU_SIZE] / 100f
+    menuOpacity = options.values[ExperienceSetting.MENU_OPACITY]?.let { it / 100f }
+    menuTouches.configure(display, MenuPolicy.seconds[options[ExperienceSetting.MENU_TIMEOUT]],
+      options.enabled(ExperienceSetting.MENU_GESTURE))
+    invalidate()
+  }
+
+  private fun freeGestureArea(x: Float, y: Float): Boolean =
+    minimal || !((dynStickOn && x < width / 2f) ||
+      (lookOn && inLookArea(x)) || (shooterActive && x >= width / 2f) ||
+      sourceButtons[TouchLookConfig.TAP_LEFT + (if (x < width / 2f) 0 else 1)].isNotEmpty())
+
+  // Preserve editor geometry and use exactly the same bounds for painting and hit testing.
+  private fun playSpec(s: ControlSpec): ControlSpec {
+    if (editing || s.id != ControlId.MENU) return s
+    val r = (s.radius * menuScale).coerceIn(1f, (minOf(width, height) / 2f).coerceAtLeast(1f))
+    menuSpec.radius = r
+    menuSpec.cx = s.cx.coerceIn(r, maxOf(r, width - r))
+    menuSpec.cy = s.cy.coerceIn(r, maxOf(r, height - r))
+    menuSpec.opacity = menuOpacity ?: s.opacity
+    return menuSpec
+  }
+
+  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+    super.onWindowFocusChanged(hasWindowFocus)
+    if (hasWindowFocus && !editing) menuTouches.reset() else menuTouches.cancel()
+  }
+
+  private fun off(s: ControlSpec) = !s.visible || (s.id == ControlId.MENU && !menuTouches.visible) || (minimal && s.id != ControlId.VISIBILITY && s.id != ControlId.MENU) ||
     (lookOn && s.id == ControlId.RIGHT_STICK) ||
     (dynStickOn && !dynActive && s.id == ControlId.LEFT_STICK)
 
@@ -192,6 +228,7 @@ class OnScreenController @JvmOverloads constructor(
       if (value) layout?.let { editSession.begin(it) }
       else editSession.cancel()?.let { layout = it }
       field = value
+      if (value) menuTouches.cancel() else menuTouches.reset()
       resetAllInputs()
       select(null)
       invalidate()
@@ -254,7 +291,7 @@ class OnScreenController @JvmOverloads constructor(
         continue
       }
       // the dynamic left stick is drawn where the finger came down
-      val s = if (!editing && listed.id == ControlId.LEFT_STICK && dynActive) dynamicSpec(listed) else listed
+      val s = if (!editing && listed.id == ControlId.LEFT_STICK && dynActive) dynamicSpec(listed) else playSpec(listed)
       // Each control at its own opacity; editing, a hidden one stays faint
       // where it is, so it can be selected and shown again.
       val opacity = if (editing) max(0.25f, if (s.visible) s.opacity else 0f) else s.opacity
@@ -461,6 +498,7 @@ class OnScreenController @JvmOverloads constructor(
     } else {
       val before = shown()
       playTouch(event)
+      menuTouches.observe(event)
       if (shown() != before) {
         redrawWanted()
       }
@@ -542,8 +580,9 @@ class OnScreenController @JvmOverloads constructor(
     val l = layout ?: return null
     var best: ControlId? = null
     var bestScore = Float.MAX_VALUE
-    for (s in l.controls.values) {
-      if (off(s)) continue
+    for (listed in l.controls.values) {
+      if (off(listed)) continue
+      val s = playSpec(listed)
       if (s.id == ControlId.LEFT_STICK && dynStickOn) continue // it is only where a finger put it
       val score = when {
         s.id.kind == ControlKind.MACRO -> max(abs(x - s.cx) / 1.65f, abs(y - s.cy) / .83f) / s.radius
@@ -719,6 +758,7 @@ class OnScreenController @JvmOverloads constructor(
   }
 
   fun resetAllInputs() {
+    if (hasWindowFocus() && !editing) menuTouches.reset() else menuTouches.cancel()
     releaseAll()
     invalidate()
   }
@@ -754,6 +794,7 @@ class OnScreenController @JvmOverloads constructor(
 
   override fun onDetachedFromWindow() {
     editing = false
+    menuTouches.cancel()
     removeCallbacks(retryRedraw)
     wantedSince = 0L
     resetAllInputs()
@@ -1327,7 +1368,7 @@ class OnScreenController @JvmOverloads constructor(
     invalidate()
   }
 
-  /** Hides the selected control, or shows it again (the jewel always stays: it opens the menu). */
+  /** Hides the selected control, or shows it again (menu visibility is managed by the access policy). */
   fun toggleSelectedVisible() {
     val l = layout ?: return
     val id = selected ?: return

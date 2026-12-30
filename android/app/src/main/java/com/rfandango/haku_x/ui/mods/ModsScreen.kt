@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.net.Uri
+import android.content.Intent
+import com.rfandango.haku_x.data.Game
+import com.rfandango.haku_x.data.ModInfo
+import com.rfandango.haku_x.data.UserModPack
+import com.rfandango.haku_x.data.DiscInfo
+import com.rfandango.haku_x.ui.library.GameDeltaDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
@@ -17,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,7 +48,8 @@ import com.rfandango.haku_x.ui.common.SwitchItem
  * menu while it runs.
  */
 @Composable
-fun ModsScreen(gameKey: String, title: String, regions: Int, onBack: () -> Unit, vm: ModsViewModel = viewModel()) {
+fun ModsScreen(gameKey: String, title: String, regions: Int, onBack: () -> Unit, vm: ModsViewModel = viewModel(),
+  source: Game? = null, disc: DiscInfo? = null) {
   val context = LocalContext.current
   val page by vm.page.collectAsStateWithLifecycle()
   val current = page.takeIf { it.key == gameKey } ?: ModsViewModel.Page()
@@ -60,6 +68,7 @@ fun ModsScreen(gameKey: String, title: String, regions: Int, onBack: () -> Unit,
   var cheatName by rememberSaveable(gameKey) { mutableStateOf("") }
   var cheatCode by rememberSaveable(gameKey) { mutableStateOf("") }
   var oneShot by rememberSaveable(gameKey) { mutableStateOf(false) }
+  var removeJmp by remember(gameKey) { mutableStateOf<ModInfo?>(null) }
   var remove by rememberSaveable { mutableStateOf(false) }
   val pickMod = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) { importingCheats = false; pending = uri.toString() }
@@ -75,6 +84,24 @@ fun ModsScreen(gameKey: String, title: String, regions: Int, onBack: () -> Unit,
     mutableStateMapOf<String, Boolean>().apply { game.cheats.forEach { put(it.name, choices.cheat(it.name)) } }
   }
 
+  var catalog by rememberSaveable(gameKey) { mutableStateOf(false) }
+  var importingPatch by rememberSaveable(gameKey) { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+  if (importingPatch && source != null && disc != null) {
+    GameDeltaDialog(source, disc) {
+      importingPatch = false
+      vm.load(gameKey, regions)
+    }
+  }
+
+  if (catalog && source != null && disc != null) {
+    key(gameKey, source.uri) {
+      JmpCatalogScreen(source, disc, current, onBack = { catalog = false },
+        reload = { vm.load(gameKey, regions) }, toggle = { id, enabled -> vm.setMod(gameKey, id, enabled) })
+    }
+    return
+  }
+
   if (showConflicts) {
     BackHandler { showConflicts = false }
     ModConflictList(title, current.conflicts, snackbar, onBack = { showConflicts = false }) { path, id ->
@@ -86,6 +113,16 @@ fun ModsScreen(gameKey: String, title: String, regions: Int, onBack: () -> Unit,
   SubScreen(title = stringResource(R.string.mods_title), subtitle = title, onBack = onBack, snackbar = snackbar) { padding ->
     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
       Hint(stringResource(R.string.game_mods_format, gameKey))
+      ActionItem(stringResource(R.string.jmp_catalog), stringResource(R.string.jmp_catalog_sub), null,
+        enabled = !busy && source != null && disc != null && disc.titleId != 0L) { catalog = true }
+      ActionItem(stringResource(R.string.jmp_import), stringResource(R.string.jmp_summary), null,
+        enabled = !busy && source != null && disc != null && disc.titleId != 0L) { importingPatch = true }
+      ActionItem(stringResource(R.string.jmp_hub), "jayxbox.com", null, enabled = !busy) {
+        val link = Uri.parse("https://jayxbox.com/Retail-Game-Modification/PatchHub.php")
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link)) }.onFailure {
+          scope.launch { snackbar.showSnackbar(link.toString()) }
+        }
+      }
       ActionItem(stringResource(R.string.game_mods_import), stringResource(R.string.game_mods_import_desc), null, enabled = !busy) {
         pickMod.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
       }
@@ -125,6 +162,11 @@ fun ModsScreen(gameKey: String, title: String, regions: Int, onBack: () -> Unit,
             checked = mod.id in current.enabledMods,
             onChange = { vm.setMod(gameKey, mod.id, it) },
           )
+          if (UserModPack.isJmp(mod.id)) {
+            TextButton(enabled = !busy, onClick = { removeJmp = mod }) {
+              Text(stringResource(R.string.jmp_remove))
+            }
+          }
         }
       }
       if (game.cheats.isNotEmpty()) {
@@ -215,6 +257,11 @@ fun ModsScreen(gameKey: String, title: String, regions: Int, onBack: () -> Unit,
     ConfirmDialog(title = stringResource(if (importingCheats) R.string.game_cheats_import else R.string.game_mods_import),
       text = stringResource(R.string.game_mods_confirm, title, gameKey), confirm = stringResource(R.string.hdd_saves_import_go),
       onConfirm = { pending = null; vm.install(gameKey, Uri.parse(uri), importingCheats) }, onDismiss = { pending = null })
+  }
+  removeJmp?.let { mod ->
+    ConfirmDialog(title = stringResource(R.string.jmp_remove), text = mod.name,
+      confirm = stringResource(R.string.common_delete), onConfirm = { removeJmp = null; vm.removeJmp(gameKey, mod.id) },
+      onDismiss = { removeJmp = null })
   }
   if (remove) ConfirmDialog(title = stringResource(R.string.game_mods_remove), text = stringResource(R.string.game_mods_remove_desc),
     confirm = stringResource(R.string.common_delete), onConfirm = { remove = false; vm.removeUserContent(gameKey) }, onDismiss = { remove = false })

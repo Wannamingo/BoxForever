@@ -11,10 +11,15 @@
  * stream again (reopen_thread).
  */
 #include "native/dev/apu/apu_int.h"
+#include "native/dev/apu/output_policy.h"
 #include "native/dev/dev.h"
 #include "native/kernel/kernel.h"
 
 #include <aaudio/AAudio.h>
+#include "native/dev/apu/speaker_dsp.h"
+#ifdef BF_TINYASR
+#include "native/dev/apu/speech_ring.h"
+#endif
 #include <time.h>
 
 #define OUT_RATE 48000
@@ -88,6 +93,13 @@ static void replay_audio(const void *frame, int bytes)
 
 /* Output gain only: muted audio still drains the ring and preserves APU timing. */
 static int g_output_volume = 100;
+static uint32_t g_sound_config;
+static BfDsp g_dsp;
+void nc_audio_effects(int gain, int low, int mid, int high, int flags);
+void nc_audio_effects(int gain, int low, int mid, int high, int flags)
+{
+    __atomic_store_n(&g_sound_config, bf_sound(gain,low,mid,high,flags), __ATOMIC_RELEASE);
+}
 void nc_audio_set_volume(int percent, bool muted)
 {
     percent = MAX(0, MIN(percent, 100));
@@ -98,9 +110,10 @@ static struct {
     uint8_t *buf;
     uint32_t cap;
     uint64_t head, tail;     /* bytes written, bytes read */
+    int burst_frames;        /* published on stream open and route changes */
     int samples;             /* the callback's size, in frames */
     pthread_cond_t *wake;
-    pthread_mutex_t mu;      /* stream, app_paused: the activity's thread, reopen_thread */
+    pthread_mutex_t mu;      /* stream, started, app_paused across producer, activity and recovery */
     AAudioStream *stream;    /* NULL: none (reopen_thread drains the ring) */
     bool started, app_paused;
     bool reopening;          /* reopen_thread runs */
@@ -150,6 +163,11 @@ void nc_audio_report_gaps(uint64_t *callbacks, uint64_t *frames)
     *frames = __atomic_load_n(&g_missing_device_frames, __ATOMIC_RELAXED);
 }
 
+int apu_out_burst_frames(void)
+{
+    return __atomic_load_n(&g_out.burst_frames, __ATOMIC_RELAXED);
+}
+
 int apu_out_queued(void)
 {
     return (int)(apu_ld_acq(&g_out.head) - apu_ld_acq(&g_out.tail));
@@ -171,6 +189,9 @@ void apu_out_push(const void *frame, int bytes)
     memcpy(g_out.buf, (const uint8_t *)frame + first, (uint32_t)bytes - first);
     apu_st_rel(&g_out.head, head + (uint64_t)bytes);
     replay_audio(frame, bytes);
+#ifdef BF_TINYASR
+    bf_speech_push(frame, (unsigned)bytes / OUT_FRAME_BYTES);
+#endif
 }
 
 static int pop(uint8_t *out, int bytes)
@@ -219,23 +240,35 @@ void apu_out_stats(uint32_t *callbacks, uint32_t *short_callbacks)
 static int fill(uint8_t *stream, int bytes)
 {
     if (nc_paused() && !__atomic_load_n(&g_rewind_capture, __ATOMIC_ACQUIRE)) {
+        memset(&g_dsp, 0, sizeof(g_dsp));
         memset(stream, 0, (size_t)bytes);
         return -1;
     }
     const unsigned speed = nc_ke_speed();
-    const int n = speed == 100 ? pop(stream, bytes) : pop_fast(stream, bytes, speed);
+    const uint32_t config = __atomic_load_n(&g_sound_config, __ATOMIC_ACQUIRE);
+    int n;
+    if ((config & (8u << 19)) && speed == 100 &&
+        !__atomic_load_n(&g_rewind_buffer, __ATOMIC_ACQUIRE) &&
+        !__atomic_load_n(&g_rewind_capture, __ATOMIC_ACQUIRE)) {
+        const uint64_t tail = g_out.tail;
+        const unsigned avail = (unsigned)(apu_ld_acq(&g_out.head) - tail) / 4;
+        unsigned taken;
+        n = 4 * (int)bf_resample(&g_dsp, (const int16_t *)g_out.buf, g_out.cap/4,
+            (unsigned)((tail % g_out.cap)/4), avail, MIN((unsigned)g_out.samples*2, g_out.cap/8),
+            (int16_t *)stream, bytes/4, &taken);
+        apu_st_rel(&g_out.tail, tail + 4u*taken);
+    } else {
+        g_dsp.phase = 0;
+        g_dsp.ppm = 0;
+        n = speed == 100 ? pop(stream, bytes) : pop_fast(stream, bytes, speed);
+    }
     apu_inc(&g_out.callbacks);
     if (n < bytes) {
         apu_inc(&g_out.short_callbacks);
         memset(stream + n, 0, (size_t)(bytes - n));
     }
     const int gain = __atomic_load_n(&g_output_volume, __ATOMIC_RELAXED);
-    if (gain != 100) {
-        int16_t *samples = (int16_t *)stream;
-        for (int i = 0; i < n / (int)sizeof(*samples); i++) {
-            samples[i] = (int16_t)((int32_t)samples[i] * gain / 100);
-        }
-    }
+    bf_mix(&g_dsp, config, (int16_t *)stream, n/4, gain);
     pthread_cond_broadcast(g_out.wake);
     return n;
 }
@@ -274,6 +307,8 @@ static AAudioStream *open_stream(aaudio_result_t *r)
             s = NULL;
         }
     }
+    const int burst = s ? AAudioStream_getFramesPerBurst(s) : 0;
+    __atomic_store_n(&g_out.burst_frames, burst, __ATOMIC_RELAXED);
     return s;
 }
 
@@ -317,7 +352,7 @@ static void *reopen_thread(void *arg)
             if (s) {
                 pthread_mutex_lock(&g_out.mu);
                 g_out.stream = s;
-                const bool ok = g_out.app_paused || start_locked();
+                const bool ok = !g_out.started || g_out.app_paused || start_locked();
                 if (ok) {
                     /* a later loss starts a new reopen_thread */
                     __atomic_store_n(&g_out.reopening, false, __ATOMIC_RELEASE);
@@ -373,7 +408,7 @@ static void on_error(AAudioStream *s, void *user, aaudio_result_t error)
     }
 }
 
-int apu_out_open(int capacity_bytes, int samples, pthread_cond_t *wake)
+int apu_out_open(int capacity_bytes, int samples, pthread_cond_t *wake, int *prime_bytes)
 {
     g_out.buf = calloc(1, (size_t)capacity_bytes);
     g_out.cap = (uint32_t)capacity_bytes;
@@ -382,15 +417,25 @@ int apu_out_open(int capacity_bytes, int samples, pthread_cond_t *wake)
 
     aaudio_result_t r;
     AAudioStream *s = open_stream(&r);
+    const int frames = s ? AAudioStream_getBufferSizeInFrames(s) : 0;
+    *prime_bytes = apu_prime_bytes(frames, samples, capacity_bytes, REPLAY_BYTES);
     pthread_mutex_lock(&g_out.mu);
-    g_out.started = true;
     g_out.stream = s;
-    const bool ok = s && (g_out.app_paused || start_locked());
     pthread_mutex_unlock(&g_out.mu);
-    if (!ok) {
+    if (!s) {
         reopen();
     }
     return samples * OUT_FRAME_BYTES;
+}
+
+void apu_out_start(void)
+{
+    pthread_mutex_lock(&g_out.mu);
+    g_out.started = true;
+    if (g_out.stream && !g_out.app_paused && !start_locked()) {
+        reopen();
+    }
+    pthread_mutex_unlock(&g_out.mu);
 }
 
 /* The emulation paused with the activity (app_main.c): the stream stops

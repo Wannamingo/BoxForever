@@ -29,13 +29,23 @@ class SettingsBackupFormatTest {
       "overlay_layout.json" -> """{"version":2,"controls":{"A":{"x":0.8,"y":0.7,"r":0.072,"v":true,"o":0},"VISIBILITY":{"x":0.4,"y":0.2,"r":0.05,"v":false,"o":0}}}"""
       OverlayStore.SHOOTER_FILE -> """{"version":2,"controls":{"RIGHT_TRIGGER":{"x":0.88,"y":0.76,"r":0.085,"v":true,"o":0.5}}}"""
       OverlayStore.RACING_FILE -> """{"version":2,"controls":{"LEFT_TRIGGER":{"x":0.74,"y":0.84,"r":0.092,"v":true,"o":0.5}}}"""
-      "experience-settings.json" -> """{"global":{"post_mask":3,"volume":75},"games":{"12345678.1":{"anisotropy":4},"87654321.2":{"volume":50}},"hotkeys":{"MENU":108}}"""
+      "experience-settings.json" -> """{"global":{"post_mask":3,"volume":75},"games":{"12345678.1":{"anisotropy":4},"87654321.2":{"volume":50}},"hotkeys":{"MENU":108,"QUICK_SAVE":${ShoulderShortcuts.suggested.getValue(HotkeyAction.QUICK_SAVE)}}}"""
       "hud-settings.json" -> """{"enabled":true,"size":12,"position":"TOP_RIGHT","background":0,"speed":true}"""
       "controllers.json" -> """{"slots":[{"mode":"auto","key":"","name":""}],"profiles":{"m:controller":{"deadzoneL":0.1,"bind":{"A":["k96"],"LS_X":["a0+"]}}},"names":{"m:controller":"Test pad"}}"""
-      else -> """{"12345678.1/60fps":true}"""
+      "game-comfort.json" -> """{"orientation":2,"minutes":10,"undo":1,"versions":1,"backup":1}"""
+      "mod_choices.json" -> """{"12345678.1/60fps":true}"""
+      else -> error(name)
     } }, "ru", 1795590000000L,
     mapOf(("a".repeat(64) + ".json") to """{"schema":1,"device":"${"b".repeat(64)}","options":{"scale":1.5,"fxaa":false,"upscale":"bilinear","fps":120}}"""),
   )
+  @Test fun comfortSettingsAllowOlderArchivesAndRejectInvalidIntervals() {
+    val old=root()
+    old.getJSONObject("files").remove("game-comfort.json")
+    assertNull(SettingsBackupFormat.decode(old.toString()).documents["game-comfort.json"])
+    val invalid=root()
+    invalid.getJSONObject("files").getJSONObject("game-comfort.json").put("minutes",7)
+    rejects(invalid)
+  }
   private fun root() = JSONObject(SettingsBackupFormat.encode(sample()))
   private fun rejects(root: JSONObject) = assertThrows(IllegalArgumentException::class.java) { SettingsBackupFormat.decode(root.toString()) }
 
@@ -62,6 +72,28 @@ class SettingsBackupFormatTest {
     }
   }
 
+  @Test fun launchModesWrittenByTheLibrarySurviveBackup() {
+    val backup = sample()
+    for (mode in LibraryLaunchMode.entries) {
+      val prefs = backup.preferences.getValue("library_ui") + mapOf(
+        LibraryPresentation.LAUNCH_MODE to mode.id,
+        LibraryPresentation.ASK_ON_LAUNCH to (mode != LibraryLaunchMode.START),
+      )
+      val encoded = SettingsBackupFormat.encode(backup.copy(
+        preferences = backup.preferences + ("library_ui" to prefs)))
+      assertEquals(prefs, SettingsBackupFormat.decode(encoded).preferences.getValue("library_ui"))
+    }
+  }
+
+  @Test fun rejectsUnknownLibraryLaunchModesAndWrongTypes() {
+    for (invalid in listOf("unsupported-mode", false)) {
+      val backup = root()
+      backup.getJSONObject("preferences").getJSONObject("library_ui")
+        .put(LibraryPresentation.LAUNCH_MODE, invalid)
+      rejects(backup)
+    }
+  }
+
   @Test fun perGameCompatibilitySettingsRetainManualModesAndAbsence() {
     val backup = sample()
     val overrides = backup.preferences.getValue("per_game_settings") + mapOf(
@@ -82,6 +114,9 @@ class SettingsBackupFormatTest {
     assertTrue(restored.preferences.getValue("x1box_prefs").getValue("console_clock_offset") is Long)
     assertEquals(4, restored.gameCount)
     assertEquals("ru", restored.language)
+    val hotkeys = JSONObject(restored.documents.getValue("experience-settings.json")!!).getJSONObject("hotkeys")
+    assertEquals(108, hotkeys.getInt("MENU"))
+    assertEquals(ShoulderShortcuts.suggested.getValue(HotkeyAction.QUICK_SAVE), hotkeys.getInt("QUICK_SAVE"))
     val controls = JSONObject(restored.documents.getValue("overlay_layout.json")!!).getJSONObject("controls")
     assertEquals(0.0, controls.getJSONObject("A").getDouble("o"), 0.0)
     assertEquals(0.4, controls.getJSONObject("VISIBILITY").getDouble("x"), 0.0)

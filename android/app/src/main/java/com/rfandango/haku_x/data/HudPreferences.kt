@@ -12,6 +12,10 @@ class HudPreferences(context: Context) {
   fun read(defaultVisible: Boolean = true): HudOptions = runCatching {
     val json = file.openRead().bufferedReader().use { JSONObject(it.readText()) }
     HudOptions(
+      preset = json.optInt("preset").coerceIn(0,4),
+      interval = json.optInt("interval",500).coerceIn(250,2000),
+      graph = json.optBoolean("graph"), drag = json.optBoolean("drag"),
+      automaticColor = json.optBoolean("autoColor",true), load = json.optBoolean("load"),
       enabled = json.optBoolean("enabled", defaultVisible),
       textSize = json.optInt("size", 11),
       position = runCatching { HudPosition.valueOf(json.optString("position")) }.getOrDefault(HudPosition.TOP_LEFT),
@@ -28,7 +32,9 @@ class HudPreferences(context: Context) {
 
   fun write(value: HudOptions) {
     val options = value.sanitized()
-    val json = JSONObject().put("enabled", options.enabled).put("size", options.textSize)
+    val json = JSONObject().put("preset",options.preset).put("interval",options.interval)
+      .put("autoColor",options.automaticColor).put("graph",options.graph).put("drag",options.drag)
+      .put("load",options.load).put("enabled", options.enabled).put("size", options.textSize)
       .put("position", options.position.name).put("background", options.background)
       .put("cpu", options.cpu).put("gpu", options.gpu).put("battery", options.battery)
       .put("speed", options.speed)

@@ -1343,9 +1343,18 @@ static bool kick_wait_brief(uint32_t seen)
  * whole: everything it took is in the GPU's hands, the GPU done with it and
  * the colour targets it drew back in guest memory (hle_pbd_park). */
 static struct {
-    int req;                            /* 0 none, 1 park, 2 park at a flip stall */
-    bool parked;
+    int req; /* atomic fast check, all transitions under lock */
+    uint64_t generation, ready, draining;
+    HleMutex lock;
+    HleCond changed;
 } g_park;
+
+static pthread_once_t park_once = PTHREAD_ONCE_INIT;
+static void park_init(void)
+{
+    hle_mutex_init(&g_park.lock);
+    hle_cond_init(&g_park.changed);
+}
 
 static bool park_due(void)
 {
@@ -1355,36 +1364,64 @@ static bool park_due(void)
 
 static void park(void)
 {
-    hle_pbd_park();
-    hle_log("hakuX-hle-pb", "parked for a savestate at GET %08x%s%s", g_pb.p.get,
-            g_pb.flip_wait ? " (flip stall)" : "", g_pb.trap_wait ? " (trap)" : "");
-    __atomic_store_n(&g_park.parked, true, __ATOMIC_RELEASE);
-    while (__atomic_load_n(&g_park.req, __ATOMIC_ACQUIRE) && !g_pb.stop) {
-        g_usleep(1000);
+    hle_mutex_lock(&g_park.lock);
+    if (!park_due()) {
+        hle_mutex_unlock(&g_park.lock);
+        return;
     }
-    __atomic_store_n(&g_park.parked, false, __ATOMIC_RELEASE);
+    const uint64_t token = g_park.generation;
+    g_park.draining = token;
+    hle_mutex_unlock(&g_park.lock);
+    hle_pbd_park();
+    hle_mutex_lock(&g_park.lock);
+    g_park.draining = 0;
+    /* A cancelled writeback cannot acknowledge a subsequent request. */
+    if (token == g_park.generation && park_due() && !g_pb.stop) {
+        hle_log("hakuX-hle-pb", "parked for a savestate at GET %08x (request %llu)",
+                g_pb.p.get, (unsigned long long)token);
+        g_park.ready = token;
+        hle_cond_broadcast(&g_park.changed);
+        while (g_park.generation == token && g_park.ready == token && !g_pb.stop)
+            hle_cond_wait(&g_park.changed, &g_park.lock);
+    }
+    hle_mutex_unlock(&g_park.lock);
 }
 
 bool hle_pb_park(bool at_flip, uint64_t timeout_ns)
 {
-    if (!g_pb.on) {
-        return true;
-    }
+    if (!g_pb.on) return true;
+    hle_mutex_lock(&g_park.lock);
+    if (!__atomic_load_n(&g_park.req, __ATOMIC_RELAXED)) ++g_park.generation;
+    const uint64_t token = g_park.generation;
     __atomic_store_n(&g_park.req, at_flip ? 2 : 1, __ATOMIC_RELEASE);
-    const int64_t t0 = hle_now_ns();
-    while (!__atomic_load_n(&g_park.parked, __ATOMIC_ACQUIRE)) {
-        if ((uint64_t)(hle_now_ns() - t0) > timeout_ns) {
-            return false;
+    hle_pb_kick();
+    uint64_t until = hle_now_ns() + timeout_ns;
+    bool extended = false;
+    while (g_park.ready != token && !g_pb.stop && token == g_park.generation) {
+        const struct timespec deadline = {until / 1000000000ull, until % 1000000000ull};
+        if (hle_cond_wait_until(&g_park.changed, &g_park.lock, &deadline)) continue;
+        /* Once writeback has started, allow a bounded drain even under GPU pressure. */
+        if (!at_flip && !extended && g_park.draining == token && g_park.ready != token) {
+            extended = true;
+            until += 6500000000ull;
+            hle_log("hakuX-hle-pb", "save request %llu: waiting for GPU writeback", (unsigned long long)token);
+            continue;
         }
-        hle_pb_kick();
-        g_usleep(1000);
+        break;
     }
-    return true;
+    const bool ready = !g_pb.stop && g_park.ready == token;
+    hle_mutex_unlock(&g_park.lock);
+    return ready;
 }
 
 void hle_pb_unpark(void)
 {
+    if (!g_pb.on) return;
+    hle_mutex_lock(&g_park.lock);
     __atomic_store_n(&g_park.req, 0, __ATOMIC_RELEASE);
+    g_park.ready = 0;
+    hle_cond_broadcast(&g_park.changed);
+    hle_mutex_unlock(&g_park.lock);
     hle_pb_kick();
 }
 
@@ -1534,6 +1571,7 @@ void hle_pb_start(void)
     }
     memset(&g_pb, 0, sizeof(g_pb));
     hle_sem_init(&g_pb.kick, 0);
+    pthread_once(&park_once, park_init);
     g_pb.on = true;
     {
         const HleXbeLib *lib = hle_xbe_d3d_lib(&g_hle.title.xbe);
@@ -1574,6 +1612,7 @@ void hle_pb_stop(void)
     __atomic_store_n(&g_sc_on, false, __ATOMIC_RELEASE);
     hle_barrier_set_report_scout(NULL, NULL);
     g_pb.stop = true;
+    hle_pb_unpark();
     hle_sem_post(&g_pb.kick);
     hle_thread_join(&g_pb.th);
     hle_sem_destroy(&g_pb.kick);
@@ -1601,6 +1640,13 @@ void hle_pb_diag(void)
         }
     }
 #endif
+    /* Preserve fault/trace handling above, avoid scanning the full histogram while idle. */
+    static uint32_t get_prev, idle_samples;
+    if (g_pb.p.get == get_prev && get_prev == hle_host_gpu_reg(NV_PFIFO_CACHE1_DMA_PUT)) {
+        if (++idle_samples < 10) return;
+    }
+    get_prev = g_pb.p.get;
+    idle_samples = 0;
     static uint32_t prev[8][PB_METHODS];
     static uint64_t prev_words, prev_heads;
     static uint32_t prev_kicks;

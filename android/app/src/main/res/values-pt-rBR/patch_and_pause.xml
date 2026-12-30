@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="game_xdelta_install">Instalar patch do jogo (IPS, BPS, xdelta)</string>
+  <string name="game_xdelta_install">Instalar patch do jogo (JMP, IPS, BPS, xdelta)</string>
   <string name="game_xdelta_target">Arquivo dentro do jogo</string>
   <string name="game_xdelta_checksum">SHA-1 ou SHA-256 original (obrigatório)</string>
   <string name="game_xdelta_choose">Escolher arquivo do patch</string>
   <string name="game_xdelta_installed">Patch ativado em Mods. Reinicie o jogo para aplicá-lo.</string>
   <string name="game_patch_selected">Formato: %1$s</string>
   <string name="game_patch_optional_checksum">SHA-1 ou SHA-256 original (opcional)</string>
-  <string name="game_patch_unsupported">Escolha um patch IPS, BPS ou xdelta.</string>
+  <string name="game_patch_unsupported">Escolha um patch JMP, IPS, BPS ou xdelta.</string>
   <string name="game_patch_apply">Instalar</string>
   <string name="pause_reorder">Personalizar menu de pausa</string>
   <string name="pause_reorder_help">Marque as opções que deseja exibir. Segure e arraste uma linha ou use A e o direcional para mover.</string>

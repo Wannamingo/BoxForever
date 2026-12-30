@@ -108,7 +108,8 @@ typedef struct MCPXAPUState {
         int16_t frame_buf[256][2]; // 1 EP frame (0x400 bytes), queued to the output
         int fifo_capacity_bytes;
         int device_buffer_bytes;
-        int queued_bytes_low, queued_bytes_high;
+        int prime_bytes;
+        bool primed; /* host only, owned by the APU frame thread */
     } monitor;
 } MCPXAPUState;
 
@@ -120,10 +121,14 @@ extern MCPXAPUState *g_state; /* the one APU: the savestate section's */
 /* Opens the device with the ring's capacity (bytes) and the callback's size
  * (frames); wake is broadcast after each callback (the frame thread waits on
  * it at the high watermark). Returns the callback's size in bytes (the
- * device's, or the request's). */
-int apu_out_open(int capacity_bytes, int samples, pthread_cond_t *wake);
+ * device's, or the request's) and sets the initial track fill target. */
+int apu_out_open(int capacity_bytes, int samples, pthread_cond_t *wake, int *prime_bytes);
+/* Once the producer has filled the initial reserve. */
+void apu_out_start(void);
 /* the bytes queued */
 int apu_out_queued(void);
+/* Device burst in stereo frames, independent of the requested callback. */
+int apu_out_burst_frames(void);
 bool apu_out_rewind_buffered(void);
 int apu_out_rewind_reserve(unsigned speed);
 /* one EP frame in (the frame thread: the only producer; there is room) */

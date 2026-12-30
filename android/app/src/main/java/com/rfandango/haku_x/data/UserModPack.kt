@@ -18,6 +18,21 @@ object UserModPack {
     return File(root, key.uppercase(Locale.ROOT))
   }
 
+  fun isJmp(id: String) = Regex("user:jmp-[0-9a-f]{32}").matches(id)
+
+  /** A JMP is one generated replacement. Never remove the other mods or cheats for this title. */
+  internal fun removeJmp(root: File, key: String, id: String) {
+    require(isJmp(id))
+    val game = directory(root, key)
+    val dir = File(game, id.removePrefix(PREFIX))
+    require(dir.canonicalFile.parentFile == game.canonicalFile && dir.canonicalFile.name == dir.name)
+    if (!dir.exists()) return
+    check(dir.isDirectory && File(dir, "mod.txt").isFile && File(dir, "files/default.xbe").isFile)
+    val old = File(root, ".removed-" + UUID.randomUUID())
+    check(dir.renameTo(old))
+    check(old.deleteRecursively())
+  }
+
   fun mods(root: File, key: String): List<ModInfo> {
     if (!KEY.matches(key)) return emptyList()
     return directory(root, key).listFiles().orEmpty().sortedBy { it.name }.mapNotNull { dir ->

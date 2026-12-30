@@ -1,5 +1,7 @@
 package com.rfandango.haku_x
 
+import com.rfandango.haku_x.data.StateLoad
+
 import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -16,6 +18,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.rfandango.haku_x.data.SaveStateStore
+import com.rfandango.haku_x.data.PlayOptions
+import com.rfandango.haku_x.data.XboxMemory
 import java.text.DateFormat
 import java.util.Date
 
@@ -40,7 +44,56 @@ class SaveStates(
 ) {
   private val store = SaveStateStore(activity, gameKey, discUri)
 
+  private val history=StateHistory(activity,store,showDialog)
+  fun recovery() = history.show { load(it) }
+
   fun state(slot: Int) = store.state(slot)
+  fun protectedSlot(slot:Int) = store.metadata(slot).isProtected
+  private var banner: LinearLayout? = null
+  fun preview(slot: Int) {
+    val host = activity.findViewById<android.widget.FrameLayout>(android.R.id.content) ?: return
+    banner?.let { host.removeView(it) }
+    val image = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+    val label = TextView(activity).apply {
+      setTextColor(Color.WHITE)
+      textSize = 15f
+      setPadding(dp(10),0,dp(6),0)
+      text = SaveStateStore.label(activity,slot)
+    }
+    val card = LinearLayout(activity).apply {
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(8),dp(8),dp(8),dp(8))
+      background = android.graphics.drawable.GradientDrawable().apply {
+        setColor(0xe6202329.toInt())
+        cornerRadius = dp(14).toFloat()
+      }
+      addView(image,dp(96),dp(60))
+      addView(label)
+    }
+    banner = card
+    host.addView(card,android.widget.FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+      .apply { topMargin=dp(18) })
+    card.postDelayed({
+      if (banner === card) { host.removeView(card); banner=null }
+    },2600)
+    java.util.concurrent.ForkJoinPool.commonPool().execute {
+      val file = store.state(slot)
+      val exists = file.isFile
+      val thumb = store.thumb(slot)
+      val bitmap = if (exists && thumb.isFile) runCatching {
+        BitmapFactory.decodeFile(thumb.path,BitmapFactory.Options().apply { inSampleSize=4 })
+      }.getOrNull() else null
+      val meta = store.metadata(slot)
+      val time = if (exists) DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(file.lastModified()))
+        else activity.getString(R.string.bf_slot_empty)
+      activity.runOnUiThread {
+        if (banner !== card || activity.isDestroyed) { bitmap?.recycle(); return@runOnUiThread }
+        if (bitmap == null) image.visibility=View.GONE else image.setImageBitmap(bitmap)
+        label.text = meta.label(activity,slot) + (if (meta.isProtected) " · "+activity.getString(R.string.bf_slot_protected) else "") + "\n" + time
+      }
+    }
+  }
+
 
   /** The slots for Save state (all of them) or Load state (the saved ones). */
   fun showSlots(save: Boolean) {
@@ -84,7 +137,7 @@ class SaveStates(
     }
   }
 
-  fun save(slot: Int, onComplete: ((Boolean) -> Unit)? = null) {
+  fun save(slot: Int, quick: Boolean = false, savedQuick: (() -> Unit)? = null, onComplete: ((Boolean) -> Unit)? = null) {
     store.prepare()
     val progress = showDialog(
       AlertDialog.Builder(activity)
@@ -94,7 +147,13 @@ class SaveStates(
     Thread {
       val err = runCatching {
         store.writeIfUnprotected(slot) {
-          activity.saveCoreState(store.state(slot).absolutePath).orEmpty()
+          if ((quick || slot==SaveStateStore.QUICK_SLOT) && PlayOptions(activity).get("versions")==1) history.archiveLocked(slot,"quick")
+          com.rfandango.haku_x.data.StorageBudget.checkSpace(activity,activity.runningRamMb()*1048576L)
+          val path=store.state(slot).absolutePath
+          val result=activity.saveCoreState(path) ?: activity.checkCoreState(path)
+          if (result==null) activity.getSharedPreferences("core_versions",0).edit()
+            .putString(store.gameKey+"/"+slot,BuildConfig.VERSION_NAME+":"+store.state(slot).lastModified()).apply()
+          result.orEmpty()
         } ?: activity.getString(R.string.ux_slot_blocked)
       }.getOrElse { it.message ?: activity.getString(R.string.state_save_failed_title) }.ifEmpty { null }
       activity.runOnUiThread {
@@ -120,7 +179,11 @@ class SaveStates(
             activity.runOnUiThread {
               progress.dismiss()
               Toast.makeText(activity, activity.getString(R.string.exp_state_saved, SaveStateStore.label(activity, slot)), Toast.LENGTH_SHORT).show()
+              if((quick || slot==SaveStateStore.QUICK_SLOT) && PlayOptions(activity).get("vibrate")==1)
+                activity.getSystemService(android.os.Vibrator::class.java)?.vibrate(
+                  android.os.VibrationEffect.createOneShot(55,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
               onComplete?.invoke(true)
+              savedQuick?.invoke()
             }
           }.start()
         }
@@ -146,39 +209,62 @@ class SaveStates(
     }.start()
   }
 
-  fun load(slot: Int) {
+  fun load(slot: Int, quick: Boolean = false) = loadSlot(slot, quick, acceptOtherBuild = false)
+
+  private fun loadSlot(slot: Int, quick: Boolean, acceptOtherBuild: Boolean, acceptedRam: Int? = null) {
     val file = store.state(slot)
     Thread {
-      val current = activity.runningRamMb()
-      val required = com.rfandango.haku_x.data.XboxMemory.savedRamMb(file)
-      val otherMemory = required?.takeIf { it != current }
-      val err = if (otherMemory == null) activity.checkCoreState(file.absolutePath) else null
-      activity.runOnUiThread {
-        if (otherMemory != null) {
-          showDialog(AlertDialog.Builder(activity)
-            .setTitle(R.string.state_memory_title)
-            .setMessage(activity.getString(R.string.state_memory_message, otherMemory, current))
+      val header = XboxMemory.savedHeader(file)
+      // Slots created before core_versions, or imported from another device, carry their own version.
+      val stamp = activity.getSharedPreferences("core_versions", 0).getString(store.gameKey + "/" + slot, null)
+      val warn = StateLoad.warn(header, stamp, file.lastModified(), BuildConfig.VERSION_NAME)
+      if (warn && !acceptOtherBuild) {
+        activity.runOnUiThread {
+          showDialog(AlertDialog.Builder(activity).setMessage(R.string.state_other_build)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(activity.getString(R.string.state_load_with_memory, otherMemory)) { _, _ ->
-              loadChecked(slot, otherMemory)
+            .setPositiveButton(R.string.state_load_anyway) { _, _ -> loadSlot(slot, quick, acceptOtherBuild = true) })
+        }
+        return@Thread
+      }
+      val current = activity.runningRamMb()
+      val step = StateLoad.next(current, header?.ramMb, acceptedRam, quick) { memory ->
+        activity.checkStateForLoad(file.absolutePath, memory)
+      }
+      activity.runOnUiThread {
+        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+        when (step) {
+          is StateLoad.Error -> showDialog(AlertDialog.Builder(activity)
+            .setTitle(R.string.state_load_failed_title)
+            .setMessage(step.reason)
+            .setPositiveButton(android.R.string.ok, null))
+          is StateLoad.ConfirmRam -> showDialog(AlertDialog.Builder(activity)
+            .setTitle(R.string.state_memory_title)
+            .setMessage(activity.getString(R.string.state_memory_message, step.memory, current))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(activity.getString(R.string.state_load_with_memory, step.memory)) { _, _ ->
+              // The slot could have been replaced while the dialog was open.
+              loadSlot(slot, quick, acceptOtherBuild, acceptedRam = step.memory)
             })
-          return@runOnUiThread
+          is StateLoad.Ready -> loadChecked(slot, step.memory, step.quick)
         }
-        if (err != null) {
-          showDialog(
-            AlertDialog.Builder(activity)
-              .setTitle(R.string.state_load_failed_title)
-              .setMessage(err)
-              .setPositiveButton(android.R.string.ok, null)
-          )
-          return@runOnUiThread
-        }
-        loadChecked(slot, current)
       }
     }.start()
   }
 
-  private fun loadChecked(slot: Int, memory: Int) {
+  private fun loadChecked(slot: Int, memory: Int, quick: Boolean) {
+    if((quick || slot==SaveStateStore.QUICK_SLOT) && PlayOptions(activity).get("undo")==1) {
+      val busy=showDialog(AlertDialog.Builder(activity).setCancelable(false).setMessage(R.string.undo_load))
+      Thread {
+        val err=runCatching { history.beforeLoad() }.getOrElse { it.message ?: activity.getString(R.string.state_save_failed_title) }
+        activity.runOnUiThread {
+          busy.dismiss()
+          if(err==null) launchSlot(slot,memory) else Toast.makeText(activity,err,Toast.LENGTH_LONG).show()
+        }
+      }.start()
+    } else launchSlot(slot,memory)
+  }
+
+  private fun launchSlot(slot:Int,memory:Int) {
     val held = RelaunchActivity.heldFrame(activity)
     runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
     activity.restartInto(store.state(slot).absolutePath, memory)
@@ -191,8 +277,17 @@ class SaveStates(
         .setTitle(R.string.state_delete_title)
         .setMessage(activity.getString(R.string.state_delete_message, slot))
         .setPositiveButton(R.string.state_delete) { _, _ ->
-          if (store.delete(slot)) onDeleted()
-          else Toast.makeText(activity, R.string.ux_slot_blocked, Toast.LENGTH_SHORT).show()
+          val busy=showDialog(AlertDialog.Builder(activity).setCancelable(false).setMessage(R.string.trash327))
+          Thread {
+            val deleted=runCatching {
+              store.delete(slot) { history.archiveLocked(slot,"trash") }
+            }
+            activity.runOnUiThread {
+              busy.dismiss()
+              if(deleted.getOrDefault(false)) onDeleted() else Toast.makeText(activity,
+                deleted.exceptionOrNull()?.message ?: activity.getString(R.string.ux_slot_blocked),Toast.LENGTH_LONG).show()
+            }
+          }.start()
         }
         .setNegativeButton(android.R.string.cancel, null)
     )

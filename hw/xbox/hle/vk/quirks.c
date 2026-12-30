@@ -236,6 +236,7 @@ static const HleQuirk k_quirks[] = {
     /* Older Arm host waits can lose the device while the counter still works.
      * Also observed at Kung Fu Chaos startup on the stock RG476H Mali-G57 r40p0. */
     { HLE_QUIRK_NO_SEM_WAIT, "no_sem_wait", arm_needs_counter_wait },
+    { HLE_QUIRK_FULL_SURFACE_BARRIER, "full_surface_barrier", NULL },
 };
 
 static uint32_t g_defaults;

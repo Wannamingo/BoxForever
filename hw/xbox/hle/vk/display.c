@@ -24,7 +24,7 @@ typedef struct HleDispSlot {
     uint32_t swap_id, title_epoch;
     uint64_t value;
 #ifdef HAKUX_FRAME_GENERATION_QA
-    uint64_t source_ns;
+    uint64_t source_ns, front_ns;
 #endif
 } HleDispSlot;
 
@@ -270,6 +270,9 @@ static void to_front(int i, uint32_t swap_id)
     g_disp.s[i].state = SLOT_FRONT;
     g_disp.st.presented++;
     const int64_t now = hle_now_ns();
+#ifdef HAKUX_FRAME_GENERATION_QA
+    if (new_front) g_disp.s[i].front_ns = now;
+#endif
     hle_frames_front((HleFrameId){g_disp.s[i].title_epoch, swap_id}, now);
     if (new_front) hle_frame_trace("front_ready", "%u %u %u", g_disp.s[i].title_epoch, swap_id, g_disp.gen);
     if (!g_report.paused && new_front) {
@@ -457,6 +460,7 @@ bool hle_disp_acquire(HleDispFrame *f, bool for_present)
                                  s->img, s->view, g_disp.signal_w, g_disp.signal_h, s->horplus, s->title_epoch };
 #ifdef HAKUX_FRAME_GENERATION_QA
             f->source_ns = s->source_ns;
+            f->front_ns = s->front_ns;
 #endif
             if (for_present) hle_frames_acquired((HleFrameId){s->title_epoch, s->swap_id});
             found = true;

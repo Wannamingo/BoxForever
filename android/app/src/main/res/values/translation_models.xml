@@ -1,0 +1,22 @@
+<resources>
+    <string name="bf_model_title">Translation models</string>
+    <string name="bf_model_check">Checking installed models…</string>
+    <string name="bf_model_ready">Ready for offline translation</string>
+    <string name="bf_model_missing">Download the missing models before playing.</string>
+    <string name="bf_model_download">Download</string>
+    <string name="bf_model_check_again">Check again</string>
+    <string name="bf_model_retry">Retry</string>
+    <string name="bf_model_timeout">No response in time. The download may still be running. Retry or try another Wi-Fi network.</string>
+    <string name="bf_model_storage">Free up storage for the language model and retry.</string>
+    <string name="bf_model_network">Could not connect to the model server. Check your internet connection and retry.</string>
+    <string name="bf_model_error">Could not verify the language models. Please retry.</string>
+    <string name="bf_subtitle_interval">Subtitle scan interval</string>
+    <string name="bf_interval_hint">Shorter intervals can increase CPU load.</string>
+    <string-array name="bf_subtitle_intervals">
+        <item>0.5 s</item>
+        <item>0.7 s</item>
+        <item>1 s</item>
+        <item>1.5 s</item>
+        <item>2 s</item>
+    </string-array>
+</resources>

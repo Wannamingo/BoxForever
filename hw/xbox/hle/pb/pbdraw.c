@@ -5,6 +5,7 @@
 #include "hw/xbox/hle/host.h"
 #include "hw/xbox/hle/pb/scanout_timing.h"
 #include "hw/xbox/hle/pb/tex_view.h"
+#include "hw/xbox/hle/pb/surface_clip.h"
 #include "hw/xbox/hle/pb/vertex_repack.h"
 #include "hw/xbox/hle/pb/writeback_policy.h"
 #include "hw/xbox/hle/hle.h"
@@ -168,6 +169,11 @@ static struct {
     unsigned nzr;
     uint32_t next_id;
     uint64_t clears, swaps;             /* swaps: FLIP_INCREMENT_WRITE's */
+    uint64_t recent_swaps[3], swap_times[3];
+    unsigned swap_cursor, throttle_count;
+    bool pace_backlog;
+    uint64_t copied_bytes, packed_bytes, reused_bytes;
+    struct { uint64_t value; uint32_t from, len, off; const uint8_t *bytes; } previous;
     uint32_t swap_ids;                  /* every swap's id (those and PCRTC_START's) */
     uint64_t swaps_seen;                /* swaps at the last PCRTC_START */
     uint64_t pcrtc_presents;
@@ -330,6 +336,10 @@ bool hle_pbd_start(void)
     hle_frames_new_epoch();
     memset(&g_pd, 0, sizeof(g_pd));
     __atomic_store_n(&g_pd.last_swap_ns, hle_now_ns(), __ATOMIC_RELAXED);
+#ifdef __ANDROID__
+    char pace[PROP_VALUE_MAX];
+    g_pd.pace_backlog = !hle_prop_get("debug.hakux.backpressure", pace) || atoi(pace) != 0;
+#endif
     ff_regs_init();
     vsh_forget();                           /* program memory starts empty */
     g_pd.next_id = 1;
@@ -1213,11 +1223,32 @@ static bool covers_display(const PbObj *o)
            o->d.h >= g_pd.disp_h;
 }
 
+static bool empty_linear_clip(void)
+{
+    return hle_pb_empty_linear_clip(R(NV097_SET_SURFACE_FORMAT),
+                                    R(NV097_SET_SURFACE_CLIP_HORIZONTAL),
+                                    R(NV097_SET_SURFACE_CLIP_VERTICAL));
+}
+
 /* The targets the surface methods describe, bound when they changed. */
+static unsigned g_input_mode;
+static uint64_t g_last_input;
+void hle_pb_input_mode(unsigned mode);
+void hle_pb_input_arrived(void);
+void hle_pb_input_mode(unsigned mode)
+{
+    __atomic_store_n(&g_input_mode, mode, __ATOMIC_RELAXED);
+}
+void hle_pb_input_arrived(void)
+{
+    if (__atomic_load_n(&g_input_mode, __ATOMIC_RELAXED))
+        __atomic_store_n(&g_last_input, hle_now_ns(), __ATOMIC_RELAXED);
+}
+
 static void sync_rt(void)
 {
     mode_sync();
-    if (!g_pd.rt_dirty) {
+    if (!g_pd.rt_dirty || empty_linear_clip()) {
         return;
     }
     g_pd.rt_dirty = false;
@@ -1401,6 +1432,10 @@ static float zfloat_clear(uint32_t v, bool z24)
 
 static void clear(uint32_t flags)
 {
+    /* An empty clip leaves the old target bound. Do not mark or clear it. */
+    if (empty_linear_clip()) {
+        return;
+    }
     sync_rt();
     rt_first_write();
     if (!g_pd.rt && !g_pd.ds) {
@@ -1563,6 +1598,41 @@ static void swap(void)
             hle_tl_wait(queued - capacity + 1);
         }
     }
+    /* Repeatedly outpacing the renderer makes the next CPU write stall behind
+     * the entire queue. Only pace already committed SWAPs, with a bounded wait. */
+    const unsigned cursor = g_pd.swap_cursor;
+    const uint64_t older = g_pd.recent_swaps[cursor];
+    const uint64_t now = hle_now_ns();
+    /* Limit work queued ahead of input. Only wait on committed swaps and
+     * keep the wait bounded even when the presentation surface is gone. */
+    const unsigned input_mode = __atomic_load_n(&g_input_mode, __ATOMIC_RELAXED);
+    if (input_mode) {
+        const uint64_t last = __atomic_load_n(&g_last_input, __ATOMIC_RELAXED);
+        const bool active = last && (last >= now || now-last < 120000000ull);
+        const bool tight = input_mode == 2 || active;
+        const unsigned i = (cursor + (tight ? 2 : 1)) % ARRAY_SIZE(g_pd.recent_swaps);
+        const uint64_t fence = g_pd.recent_swaps[i];
+        if (fence && fence > hle_tl_completed()) {
+            const uint64_t age = now - g_pd.swap_times[i];
+            const uint64_t budget = input_mode == 2 ? 6000000ull :
+                active ? MIN(age/4, 3000000ull) : 750000ull;
+            hle_fe_commit();
+            hle_tl_pace(fence, now + budget);
+            if (hle_frame_trace_active())
+                hle_frame_trace("input_pace","mode=%u active=%u wait_us=%llu",input_mode,
+                    (unsigned)active,(unsigned long long)((hle_now_ns()-now)/1000));
+        }
+    }
+    if (g_pd.pace_backlog && older && now > g_pd.swap_times[cursor] + 80000000ull &&
+        older > hle_tl_completed()) {
+        hle_fe_commit();
+        hle_tl_pace(older, now + 80000000ull);
+        if ((g_pd.throttle_count++ & 127) == 0) {
+            hle_log("hakuX-hle-pace", "backpressure #%u: oldest %llu ms, waited %llu us, ring %u bytes",
+                    g_pd.throttle_count, (unsigned long long)((now-g_pd.swap_times[cursor])/1000000),
+                    (unsigned long long)((hle_now_ns()-now)/1000), hle_ring_used(hle_fe_ring()));
+        }
+    }
     sync_rt();
     if (!g_pd.rt) {
         return;
@@ -1617,6 +1687,16 @@ static void swap(void)
     g_pd.vis_unsent = false;                /* a swap submits */
     c->surf = id;
     c->dump_off = HLE_SWAP_NO_DUMP;
+    g_pd.recent_swaps[cursor] = c->value;
+    g_pd.swap_times[cursor] = g_pd.kick_ns;
+    g_pd.swap_cursor = (cursor + 1) % ARRAY_SIZE(g_pd.recent_swaps);
+    if (hle_frame_trace_active()) {
+        hle_frame_trace("swap_queue", "id=%u value=%llu submit=%llu done=%llu ring=%u copy=%llu pack=%llu reuse=%llu",
+            c->swap_id, (unsigned long long)c->value, (unsigned long long)hle_tl_submitted(),
+            (unsigned long long)hle_tl_completed(), hle_ring_used(hle_fe_ring()),
+            (unsigned long long)g_pd.copied_bytes, (unsigned long long)g_pd.packed_bytes,
+            (unsigned long long)g_pd.reused_bytes);
+    }
     hle_frames_producer(c->swap_id, HLE_FRAME_GUEST);
     hle_frame_trace("guest_swap", "%u %u", hle_frames_epoch(), c->swap_id);
     hle_hitch_pb_swap(c->swap_id);          /* before the back end stamps its stages */
@@ -3873,6 +3953,17 @@ static void draw_arrays(void)
         uint8_t *dst;
         const uint32_t vertices = st ? hi - lo + 1 : 1;
         const uint32_t out_len = repack ? pack.stride * vertices : len;
+        /* Only reuse an immutable upload from this submission, and compare
+         * every byte. Never alias packed layouts or reuse a retired arena block. */
+        if (src && !repack && len && len <= 4096 && g_pd.previous.len == len &&
+            g_pd.previous.from == from && g_pd.previous.value == hle_fe_last_value() &&
+            !memcmp(src, g_pd.previous.bytes, len)) {
+            d.bind_off[b] = g_pd.previous.off;
+            g_pd.reused_bytes += len;
+            const bool pos = ((R(NV097_SET_VERTEX_DATA_ARRAY_FORMAT) >> 4) & 0xF) && ((d.attr[0] >> 8) & 0xFF) == b;
+            vbrace(from, len, st, pos ? (int)(d.attr[0] >> 16) : -1, g_pd.previous.bytes);
+            continue;
+        }
         uint32_t off = src ? arena(out_len, &dst) : HLE_ARENA_FULL;
         if (off == HLE_ARENA_FULL) {
             skip(SK_DRAW_ARRAYS_ARENA);
@@ -3897,7 +3988,14 @@ static void draw_arrays(void)
             }
         } else {
             memcpy(dst, src, len);
+            g_pd.previous.value = hle_fe_last_value();
+            g_pd.previous.from = from;
+            g_pd.previous.len = len;
+            g_pd.previous.off = off;
+            g_pd.previous.bytes = dst;
         }
+        if (repack) g_pd.packed_bytes += out_len;
+        else g_pd.copied_bytes += len;
         d.bind_off[b] = off;
         g_pd.vb_copied++;
         bool pos = ((R(NV097_SET_VERTEX_DATA_ARRAY_FORMAT) >> 4) & 0xF) && ((d.attr[0] >> 8) & 0xFF) == b;
@@ -3956,15 +4054,12 @@ static void draw(void)
      * the previous target and viewport bound when the new clip is empty.
      * Psychonauts temporarily sets a zero-height clip when compositing its
      * scene. Rasterizing that draw overwrites the texture it is sampling. */
-    const bool swizzled = ((R(NV097_SET_SURFACE_FORMAT) >> 8) & 0xF) == 2;
-    const uint32_t clip_x = R(NV097_SET_SURFACE_CLIP_HORIZONTAL);
-    const uint32_t clip_y = R(NV097_SET_SURFACE_CLIP_VERTICAL);
-    if (!swizzled && (!(clip_x >> 16) || !(clip_y >> 16))) {
+    if (empty_linear_clip()) {
         static unsigned logged;
         if (logged < 4) {
             logged++;
             hle_log("hakuX-hle-pb", "draw clipped by an empty linear surface (clip %08x %08x)",
-                    clip_x, clip_y);
+                    R(NV097_SET_SURFACE_CLIP_HORIZONTAL), R(NV097_SET_SURFACE_CLIP_VERTICAL));
         }
         return;
     }

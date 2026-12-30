@@ -8,7 +8,7 @@
  * uses (its utility drive, and any it has a file open on): each file's
  * content goes to the game's blob store next to its states (blobs/, one
  * copy per content: the slots share what didn't change, XXH3-128 names
- * it), and the state lists them; partition 0's head goes too (the cache
+ * it), and the state lists them; sector 4 of partition 0 goes too (the cache
  * table that says which title owns which drive). On load the drives become
  * what they were, before the open files are reopened (FILE), whatever the
  * game wrote to them since.
@@ -16,7 +16,7 @@
  * reused it from a previous session.
  * Its record covers one file. Other E: files belong to the live HDD.
  *
- * A blob is gzip (level 1), <hash>.gz: the stores of the RP5's 9 games went
+ * A blob is gzip (level 1 or stored DEFLATE blocks), <hash>.gz: the stores of the RP5's 9 games went
  * from 4.5 GB to 2.4 GB (GTA San Andreas' 650 MB drive to 21 MB, Dead or
  * Alive 2's to 87 %). Blobs stored before, <hash> as the file was, still
  * load; the hash is always the content's.
@@ -38,6 +38,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include "native/state/cache_policy.h"
+#include "native/state/cache_head.h"
 #include <time.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -250,13 +253,13 @@ static bool write_all(int fd, const void *p, size_t n)
  * deflate stream in one gzip member (CRCs combined): any gunzip reads it.
  * On one thread Halo 2's 720 MiB of new cache took 9.2 s of a 9.6 s save. */
 #define PZ_THREADS 4
-#define PZ_PIECE (4u << 20)
+#define PZ_PIECE (1u << 20)
 #define PZ_DICT 32768u
 
 typedef struct PzPiece {
     const uint8_t *in, *dict;
     size_t len, dict_len;
-    bool last;
+    bool last, adaptive, stored;
     uint8_t *out;
     size_t out_len, out_cap;
     uLong crc;
@@ -265,13 +268,28 @@ typedef struct PzPiece {
     bool started;
 } PzPiece;
 
+/* Probe four separated spans instead of assuming that the file header
+ * represents texture, audio or padding data later in the same piece. */
+static bool dense_piece(const PzPiece *p)
+{
+    if (!p->adaptive || p->len < 256u * 1024) return false;
+    enum { SPAN = 4096 };
+    uint8_t sample[4 * SPAN], compressed[4 * SPAN + 128];
+    for (unsigned i = 0; i < 4; ++i)
+        memcpy(sample + i * SPAN, p->in + i * (p->len - SPAN) / 3, SPAN);
+    uLongf len = sizeof(compressed);
+    return compress2(compressed, &len, sample, sizeof(sample), 1) == Z_OK &&
+           nc_cache_dense_piece(sizeof(sample), len);
+}
+
 static void *pz_piece(void *arg)
 {
     PzPiece *p = arg;
     z_stream s;
     memset(&s, 0, sizeof(s));
     p->ok = false;
-    if (deflateInit2(&s, 1, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+    p->stored = dense_piece(p);
+    if (deflateInit2(&s, p->stored ? 0 : 1, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
         return NULL;
     }
     const size_t need = deflateBound(&s, p->len) + 16;
@@ -280,7 +298,7 @@ static void *pz_piece(void *arg)
         p->out = malloc(need);
         p->out_cap = p->out ? need : 0;
     }
-    if (p->out && (!p->dict_len || deflateSetDictionary(&s, p->dict, (uInt)p->dict_len) == Z_OK)) {
+    if (p->out && (p->stored || !p->dict_len || deflateSetDictionary(&s, p->dict, (uInt)p->dict_len) == Z_OK)) {
         s.next_in = (Bytef *)p->in;
         s.avail_in = (uInt)p->len;
         s.next_out = p->out;
@@ -299,6 +317,10 @@ static bool pz_file(int in, uint64_t size, int out, XXH3_state_t *st)
 {
     static const uint8_t head[10] = {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 4, 3};
     uint8_t *buf = malloc(PZ_DICT + (size_t)PZ_THREADS * PZ_PIECE);
+    struct statvfs space;
+    const bool adaptive = size >= (16u << 20) && !fstatvfs(out, &space) &&
+        nc_cache_allow_store(size, (uint64_t)space.f_bavail * space.f_frsize);
+    uint64_t raw = 0, read_ns = 0, pack_ns = 0, write_ns = 0;
     PzPiece pc[PZ_THREADS];
     memset(pc, 0, sizeof(pc));
     bool ok = buf && write_all(out, head, sizeof(head));
@@ -310,6 +332,7 @@ static bool pz_file(int in, uint64_t size, int out, XXH3_state_t *st)
         uint8_t *data = buf + PZ_DICT;
         const uint64_t left = size - done, round = (uint64_t)PZ_THREADS * PZ_PIECE;
         size_t have = 0, want = (size_t)(left < round ? left : round);
+        const uint64_t t0 = mono_ns();
         while (ok && have < want) {
             const ssize_t r = read(in, data + have, want - have);
             if (r < 0 && errno == EINTR) {
@@ -322,10 +345,13 @@ static bool pz_file(int in, uint64_t size, int out, XXH3_state_t *st)
             break;
         }
         XXH3_128bits_update(st, data, have);
+        const uint64_t t1 = mono_ns();
+        read_ns += t1 - t0;
         const bool final = done + have == size;
         unsigned n = 0;
         for (size_t at = 0; at < have || (!n && final); at += PZ_PIECE, n++) {
             PzPiece *p = &pc[n];
+            p->adaptive = adaptive;
             p->in = data + at;
             p->len = have - at < PZ_PIECE ? have - at : PZ_PIECE;
             p->dict_len = at ? PZ_DICT : dict;
@@ -342,9 +368,15 @@ static bool pz_file(int in, uint64_t size, int out, XXH3_state_t *st)
             if (pc[i].started) {
                 pthread_join(pc[i].th, NULL);
             }
+        }
+        const uint64_t t2 = mono_ns();
+        pack_ns += t2 - t1;
+        for (unsigned i = 0; i < n; i++) {
+            if (pc[i].stored) raw += pc[i].len;
             ok = ok && pc[i].ok && write_all(out, pc[i].out, pc[i].out_len);
             crc = crc32_combine(crc, pc[i].crc, (z_off_t)pc[i].len);
         }
+        write_ns += mono_ns() - t2;
         done += have;
         if (final) {
             break;
@@ -361,6 +393,38 @@ static bool pz_file(int in, uint64_t size, int out, XXH3_state_t *st)
         free(pc[i].out);
     }
     free(buf);
+    if (size >= (16u << 20)) {
+        nc_log("hakuX-native-state", "cache gzip: %.1f MiB (%.1f stored), read+hash %.1f ms pack %.1f ms write %.1f ms",
+               size / 1048576.0, raw / 1048576.0, read_ns / 1e6, pack_ns / 1e6, write_ns / 1e6);
+    }
+    return ok;
+}
+
+/* A title may recreate a large file with the same contents but a different
+ * timestamp. Validate every byte before reusing a previous hash. */
+static bool same_contents(const char *src, uint64_t size, const uint8_t hash[16])
+{
+    const int fd = open(src, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    XXH3_state_t *st = XXH3_createState();
+    uint8_t *buf = malloc(CHUNK);
+    bool ok = buf && st && XXH3_128bits_reset(st) == XXH_OK;
+    uint64_t total = 0;
+    while (ok) {
+        const ssize_t n = read(fd, buf, CHUNK);
+        if (n < 0 && errno == EINTR) continue;
+        if (!n) break;
+        if (n < 0 || (total += (uint64_t)n) > size) { ok = false; break; }
+        ok = XXH3_128bits_update(st, buf, (size_t)n) == XXH_OK;
+    }
+    if (ok && total == size) {
+        XXH128_canonical_t c;
+        XXH128_canonicalFromHash(&c, XXH3_128bits_digest(st));
+        ok = memcmp(hash, c.digest, 16) == 0;
+    } else ok = false;
+    free(buf);
+    if (st) XXH3_freeState(st);
+    close(fd);
     return ok;
 }
 
@@ -406,20 +470,25 @@ static bool store_file(const char *src, const char *bdir, uint8_t hash[16], uint
     return ok;
 }
 
-/* Blob src (BLOB_RAW, BLOB_GZ: its CRC and length checked) to dst, which
- * gets size bytes. */
-static bool copy_blob(const char *src, int kind, uint64_t size, const char *dst)
+/* Stage into a private file. Only the restore thread may publish it,
+ * change timestamps or update the content index. */
+typedef struct BlobJob {
+    char src[700], tmp[1024];
+    int kind, error;
+    uint64_t size;
+} BlobJob;
+
+static void *stage_blob(void *arg)
 {
-    char tmp[700];
-    snprintf(tmp, sizeof(tmp), "%s.state-tmp", dst);
-    const int in = open(src, O_RDONLY | O_CLOEXEC);
-    gzFile gz = in >= 0 && kind == BLOB_GZ ? gzdopen(in, "rb") : NULL;   /* closes in */
-    const int out = in >= 0 ? open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664) : -1;
-    uint8_t *buf = malloc(CHUNK);
-    bool ok = in >= 0 && (kind != BLOB_GZ || (gz && gzbuffer(gz, 256u << 10) == 0)) && out >= 0 && buf;
+    BlobJob *job = arg;
+    const int in = open(job->src, O_RDONLY | O_CLOEXEC);
+    gzFile gz = in >= 0 && job->kind == BLOB_GZ ? gzdopen(in, "rb") : NULL;
+    const int out = in >= 0 ? mkostemp(job->tmp, O_CLOEXEC) : -1;
+    uint8_t *buf = malloc(CHUNK / 2);
+    bool ok = in >= 0 && (job->kind != BLOB_GZ || (gz && gzbuffer(gz, 128u << 10) == 0)) && out >= 0 && buf;
     uint64_t n = 0;
     while (ok) {
-        const ssize_t r = gz ? gzread(gz, buf, CHUNK) : read(in, buf, CHUNK);
+        const ssize_t r = gz ? gzread(gz, buf, CHUNK / 2) : read(in, buf, CHUNK / 2);
         if (r < 0 && !gz && errno == EINTR) {
             continue;
         }
@@ -427,7 +496,7 @@ static bool copy_blob(const char *src, int kind, uint64_t size, const char *dst)
             ok = r == 0;
             break;
         }
-        ok = write_all(out, buf, (size_t)r);
+        ok = (uint64_t)r <= job->size - n && write_all(out, buf, (size_t)r);
         n += (uint64_t)r;
     }
     if (gz) {
@@ -439,11 +508,31 @@ static bool copy_blob(const char *src, int kind, uint64_t size, const char *dst)
         ok = close(out) == 0 && ok;
     }
     free(buf);
-    ok = ok && n == size && rename(tmp, dst) == 0;
-    if (!ok) {
-        unlink(tmp);
+    job->error = ok && n == job->size ? 0 : (ok || !errno ? EIO : errno);
+    if (job->error && out >= 0) unlink(job->tmp);
+    return NULL;
+}
+
+static bool publish_blob(BlobJob *job, const char *dst)
+{
+    if (job->error) {
+        errno = job->error;
+        return false;
     }
-    return ok;
+    if (!rename(job->tmp, dst)) return true;
+    const int error = errno;
+    unlink(job->tmp);
+    errno = error;
+    return false;
+}
+
+static bool copy_blob(const char *src, int kind, uint64_t size, const char *dst)
+{
+    BlobJob job = {.kind = kind, .size = size};
+    snprintf(job.src, sizeof(job.src), "%s", src);
+    snprintf(job.tmp, sizeof(job.tmp), "%s.state-XXXXXX", dst);
+    stage_blob(&job);
+    return publish_blob(&job, dst);
 }
 
 /* ------------------------------------------------------------ the drives */
@@ -543,14 +632,16 @@ static uint32_t raw_read(int part, uint8_t *buf)
     }
     const ssize_t n = pread(fd, buf, RAW_MAX, 0);
     close(fd);
-    return n > 0 ? (uint32_t)n : 0;
+    if (n <= 0) return 0;
+    return part == 0 ? (uint32_t)nc_cache_export_table(buf, (size_t)n) : (uint32_t)n;
 }
 
 bool nc_cache_state_save(NcBuf *b)
 {
     const uint64_t t0 = mono_ns();
     const char *local_cache = nc_io_open_local_cache();
-    const unsigned mask = nc_io_cache_partitions() | 1u | (local_cache ? 1u << 1 : 0u);
+    const unsigned drives = nc_io_cache_partitions();
+    const unsigned mask = drives | (drives ? 1u : 0u) | (local_cache ? 1u << 1 : 0u);
     char bdir[600];
     blob_dir(bdir, sizeof(bdir));
     mkdir(bdir, 0700);
@@ -601,10 +692,14 @@ bool nc_cache_state_save(NcBuf *b)
             snprintf(key, sizeof(key), "%d/%s", p, f->path);
             snprintf(full, sizeof(full), "%s/%s", proot, f->path);
             const IndexEntry *e = index_find(key);
-            if (e && e->size == f->size && e->mtime_ns == f->mtime_ns && e->ctime_ns == w.ctime[i] &&
+            if (e && e->size == f->size &&
                 blob_find(bdir, e->hash, f->size, blob, sizeof(blob)) != BLOB_NONE) {
-                memcpy(f->hash, e->hash, 16);       /* unchanged since it was stored */
-                continue;
+                const bool unchanged = e->mtime_ns == f->mtime_ns && e->ctime_ns == w.ctime[i];
+                if (unchanged || (f->size >= (16u << 20) && same_contents(full, f->size, e->hash))) {
+                    memcpy(f->hash, e->hash, 16);
+                    if (!unchanged) index_set(key, f->size, f->mtime_ns, w.ctime[i], f->hash);
+                    continue;
+                }
             }
             ok = store_file(full, bdir, f->hash, &stored, &packed);
             if (ok) {
@@ -659,6 +754,16 @@ static const NcCacheFile *in_files(const NcCacheFile *files, unsigned n, const c
     return i >= 0 ? &files[i] : NULL;
 }
 
+static void record_restore(const NcCacheFile *f, const char *full, const char *key, uint64_t *copied)
+{
+    const struct timespec ts[2] = {{0, UTIME_OMIT},
+                                   {(time_t)(f->mtime_ns / 1000000000ull), (long)(f->mtime_ns % 1000000000ull)}};
+    utimensat(AT_FDCWD, full, ts, 0);
+    struct stat now;
+    index_set(key, f->size, f->mtime_ns, stat(full, &now) == 0 ? ts_ns(&now.st_ctim) : 0, f->hash);
+    *copied += f->size;
+}
+
 /* Partition p's folder made what the state lists: what isn't in it goes,
  * what changed comes back from the store. */
 static bool restore_drive(int p, const NcCacheDir *dirs, unsigned ndirs, const NcCacheFile *files, unsigned nfiles,
@@ -669,6 +774,10 @@ static bool restore_drive(int p, const NcCacheDir *dirs, unsigned ndirs, const N
     mkdir(proot, 0775);
     Walk cur = {0};
     walk(proot, "", &cur);
+    if (cur.fail) {
+        walk_free(&cur);
+        return false;
+    }
     for (unsigned i = 0; i < cur.nfiles; i++) {
         if (!in_files(files, nfiles, cur.files[i].path)) {
             char full[960];
@@ -688,8 +797,35 @@ static bool restore_drive(int p, const NcCacheDir *dirs, unsigned ndirs, const N
         snprintf(full, sizeof(full), "%s/%s", proot, dirs[i].path);
         mkdir(full, 0775);
     }
+    /* Overlap one large missing gzip with the other files. Do not
+     * defer replacements or duplicate paths. When thread creation fails
+     * the same jobs are executed serially as before. */
+    unsigned largest = nfiles;
+    uint64_t first = 0, second = 0;
+    for (unsigned i = 0; i < nfiles; i++) {
+        const NcCacheFile *f = &files[i];
+        if (f->size <= second || in_files(cur.files, cur.nfiles, f->path)) continue;
+        if (f->size > first) {
+            second = first;
+            first = f->size;
+            largest = i;
+        } else second = f->size;
+    }
+    BlobJob job = {0};
+    pthread_t helper;
+    bool started = false;
+    if (nc_cache_parallel(first, second)) {
+        const NcCacheFile *f = &files[largest];
+        unsigned count = 0;
+        for (unsigned i = 0; i < nfiles; i++) count += !strcmp(f->path, files[i].path);
+        job.kind = blob_find(bdir, f->hash, first, job.src, sizeof(job.src));
+        job.size = first;
+        snprintf(job.tmp, sizeof(job.tmp), "%s/.state-XXXXXX", proot);
+        started = count == 1 && job.kind == BLOB_GZ && !pthread_create(&helper, NULL, stage_blob, &job);
+    }
     bool ok = true;
     for (unsigned i = 0; ok && i < nfiles; i++) {
+        if (started && i == largest) continue;
         const NcCacheFile *f = &files[i];
         char key[264], full[960], blob[700];
         snprintf(key, sizeof(key), "%d/%s", p, f->path);
@@ -711,14 +847,24 @@ static bool restore_drive(int p, const NcCacheDir *dirs, unsigned ndirs, const N
         }
         ok = copy_blob(blob, kind, f->size, full);
         if (ok) {
-            const struct timespec ts[2] = {{0, UTIME_OMIT},
-                                           {(time_t)(f->mtime_ns / 1000000000ull), (long)(f->mtime_ns % 1000000000ull)}};
-            utimensat(AT_FDCWD, full, ts, 0);
-            struct stat now;
-            index_set(key, f->size, f->mtime_ns, stat(full, &now) == 0 ? ts_ns(&now.st_ctim) : 0, f->hash);
-            *copied += f->size;
+            record_restore(f, full, key, copied);
         } else {
             nc_state_fail("the game's cache file %s can't be written back (%s)", f->path, strerror(errno));
+        }
+    }
+    if (started) {
+        pthread_join(helper, NULL);
+        const NcCacheFile *f = &files[largest];
+        char key[264], full[960];
+        snprintf(key, sizeof(key), "%d/%s", p, f->path);
+        snprintf(full, sizeof(full), "%s/%s", proot, f->path);
+        if (!ok) {
+            if (!job.error) unlink(job.tmp);
+        } else if (publish_blob(&job, full)) {
+            record_restore(f, full, key, copied);
+        } else {
+            nc_state_fail("the game's cache file %s can't be written back (%s)", f->path, strerror(errno));
+            ok = false;
         }
     }
     walk_free(&cur);
@@ -742,6 +888,52 @@ static bool restore_local_cache(const NcCacheFile *f, const char *bdir, uint64_t
     return true;
 }
 
+/* A read or replacement failure must leave the live configuration intact.
+ * The guest is stopped while CACHE is being restored. */
+static bool restore_cache_table(const char *root, const uint8_t *raw, size_t n, unsigned parts)
+{
+    if (!(parts & NC_CACHE_DRIVES) || n < NC_CACHE_END) return true;
+    char path[600], tmp[640];
+    const int size = snprintf(path, sizeof(path), "%s/raw-partition0.bin", root);
+    if (size < 0 || (size_t)size >= sizeof(path)) return false;
+    snprintf(tmp, sizeof(tmp), "%s.tmp.XXXXXX", path);
+    uint8_t *live = malloc(RAW_MAX);
+    if (!live) return false;
+
+    size_t len = 0;
+    bool ok = false;
+    const int in = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (in >= 0) {
+        struct stat st;
+        const bool regular = fstat(in, &st) == 0 && S_ISREG(st.st_mode) &&
+                             st.st_size >= 0 && st.st_size <= RAW_MAX;
+        const ssize_t count = regular ? pread(in, live, (size_t)st.st_size, 0) : -1;
+        close(in);
+        if (count < 0 || count != st.st_size) goto done;
+        len = (size_t)count;
+        if (len >= NC_CACHE_END &&
+            !memcmp(live + NC_CACHE_TABLE, raw + NC_CACHE_TABLE, NC_CACHE_SECTOR)) {
+            ok = true;
+            goto done;
+        }
+    } else if (errno != ENOENT) {
+        goto done;
+    }
+    if (nc_cache_merge_table(live, &len, raw, n, parts)) {
+        const int out = mkstemp(tmp);
+        if (out >= 0) {
+            ok = write_all(out, live, len) && fsync(out) == 0;
+            if (close(out) != 0 || !ok || rename(tmp, path) != 0) {
+                unlink(tmp);
+                ok = false;
+            }
+        }
+    }
+done:
+    free(live);
+    return ok;
+}
+
 bool nc_cache_state_load(NcRd *r, unsigned v)
 {
     const uint64_t t0 = mono_ns();
@@ -753,6 +945,8 @@ bool nc_cache_state_load(NcRd *r, unsigned v)
     bool ok = !r->fail && st.nparts <= 6;
     uint64_t copied = 0;
     unsigned files = 0, seen_parts = 0;
+    const uint8_t *table = NULL;
+    size_t table_len = 0;
     for (uint32_t i = 0; ok && i < st.nparts; i++) {
         NcCachePart cp = {0};
         nc_rec_get(r, &nc_rec_NcCachePart, &cp, v);
@@ -788,8 +982,13 @@ bool nc_cache_state_load(NcRd *r, unsigned v)
             }
             ok = !r->fail;
         }
-        if (ok) {
-            /* the partition's head (the FATX superblock, the cache table) */
+        if (ok && cp.part == 0) {
+            /* Apply the table only after successfully restoring its drives. */
+            table = raw;
+            table_len = cp.raw_len;
+            ok = !cp.ndirs && !cp.nfiles;
+        } else if (ok) {
+            /* X/Y/Z FATX superblock */
             char p[600];
             snprintf(p, sizeof(p), "%s/raw-partition%u.bin", nc_io_hdd_root(), cp.part);
             if (cp.raw_len) {
@@ -808,6 +1007,9 @@ bool nc_cache_state_load(NcRd *r, unsigned v)
         }
         free(dirs);
         free(fl);
+    }
+    if (ok && !r->fail) {
+        ok = restore_cache_table(nc_io_hdd_root(), table, table_len, seen_parts);
     }
     index_save(bdir);
     nc_log("hakuX-native-state", "cache: %u files on the drives as saved, %.1f MiB copied back in %.0f ms", files,

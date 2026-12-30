@@ -10,6 +10,7 @@
  *   adb push out_test /data/local/tmp/ && adb shell /data/local/tmp/out_test
  */
 #include <stdarg.h>
+#include <unistd.h>
 #include <stdio.h>
 
 #include "native/dev/apu/out.c"
@@ -24,6 +25,9 @@ void nc_log(const char *tag, const char *fmt, ...)
     printf("\n");
     va_end(ap);
 }
+
+bool nc_apu_timeline_enabled;
+void nc_apu_timeline_write(const char *event, uint32_t a, uint32_t b, uint32_t c) {}
 
 static bool g_guest_paused;
 static unsigned g_requested_speed = 100;
@@ -52,7 +56,7 @@ void apu_thread_start(pthread_t *t, const char *name, void *(*fn)(void *), void 
 }
 
 #define FRAME 1024              /* an EP frame, as apu.c pushes them */
-#define SAMPLES 2048            /* apu.c's callback size */
+#define SAMPLES 512             /* apu.c's callback size */
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_wake = PTHREAD_COND_INITIALIZER;
@@ -60,7 +64,7 @@ static int g_high, g_pushed;
 static bool g_stop;
 
 /* apu.c's frame thread, reduced: a frame whenever the ring is under its
- * high watermark (three callbacks), else wait for a drain */
+ * high watermark, else wait for a drain */
 static void *producer(void *arg)
 {
     static uint8_t frame[FRAME];
@@ -68,7 +72,7 @@ static void *producer(void *arg)
     while (!g_stop) {
         if (apu_out_queued() < g_high) {
             apu_out_push(frame, FRAME);
-            g_pushed++;
+            __atomic_add_fetch(&g_pushed, 1, __ATOMIC_RELAXED);
         } else {
             struct timespec ts;
             clock_gettime(CLOCK_REALTIME, &ts);
@@ -137,9 +141,19 @@ static void second(int *pushed, uint32_t *cb, uint32_t *short_cb)
 int main(void)
 {
     check_snapshot_audio();
-    const int drain = apu_out_open(48 * FRAME, SAMPLES, &g_wake);
-    g_high = 3 * drain;
+    int prime;
+    const int drain = apu_out_open(48 * FRAME, SAMPLES, &g_wake, &prime);
     check(g_out.stream != NULL, "a stream opened");
+    if (!g_out.stream) return 1;
+    const int burst = apu_out_burst_frames();
+    check(burst == AAudioStream_getFramesPerBurst(g_out.stream), "device burst published");
+    const ApuOutputLimits limits = apu_output_limits(0, 100, drain, 48 * FRAME, FRAME, 0, burst);
+    g_high = limits.high;
+    printf("  callback=%d burst=%d prime=%d low=%d high=%d\n", SAMPLES, burst, prime, limits.low, g_high);
+    static uint8_t silence[FRAME];
+    while (apu_out_queued() < MAX(prime, limits.low)) apu_out_push(silence, FRAME);
+    check(!g_out.started, "no playback before the initial fill");
+    apu_out_start();
     pthread_t t;
     pthread_create(&t, NULL, producer, NULL);
     sleep(1);                   /* the stream starting */
@@ -148,7 +162,7 @@ int main(void)
     uint32_t cb, short_cb;
     second(&pushed, &cb, &short_cb);
     printf("  playing: %d frames pushed, %u callbacks, %u short\n", pushed, cb, short_cb);
-    check(cb >= 20 && pushed >= 160, "the stream drains the ring (~23 callbacks, ~188 frames a second)");
+    check(cb >= 20 && pushed >= 160, "the stream drains the ring (~94 callbacks, ~188 frames a second)");
     check(short_cb == 0, "no short callbacks");
 
     AAudioStream *lost = g_out.stream;
@@ -163,6 +177,8 @@ int main(void)
     AAudioStream *now = g_out.stream;
     pthread_mutex_unlock(&g_out.mu);
     check(now != NULL, "a new stream opened");
+    if (!now) return 1;
+    check(apu_out_burst_frames() == AAudioStream_getFramesPerBurst(now), "burst refreshed on reopen");
     check(!__atomic_load_n(&g_out.reopening, __ATOMIC_ACQUIRE), "reopen_thread finished");
 
     second(&pushed, &cb, &short_cb);

@@ -25,6 +25,9 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef __linux__
+#include <sys/sendfile.h>
+#endif
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
@@ -1036,16 +1039,46 @@ static void regrow(NcFile *nf, uint64_t from, uint64_t to)
     if (old < 0) {
         return;
     }
+    const uint64_t start = nc_ke_now_ns();
+    uint64_t o = from;
+#ifdef __linux__
+    /* Preserve FATX cluster contents. Host file operations are positioned,
+     * but also restore the output offset used internally by sendfile. */
+    if (to - from >= (1u << 20)) {
+        const off_t saved = lseek(nf->fd, 0, SEEK_CUR);
+        off_t src = (off_t)from;
+        if (saved >= 0 && lseek(nf->fd, src, SEEK_SET) == src) {
+            while (o < to) {
+                size_t want = to - o < (8u << 20) ? (size_t)(to - o) : (8u << 20);
+                const ssize_t n = sendfile(nf->fd, old, &src, want);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                o += (uint64_t)n;
+            }
+            (void)lseek(nf->fd, saved, SEEK_SET);
+        }
+    }
+#endif
+    const uint64_t fast = o - from;
+    /* Resume at the first missing byte on unsupported filesystems or short copies. */
     static uint8_t buf[1u << 16];
-    for (uint64_t o = from; o < to;) {
+    while (o < to) {
         const size_t want = to - o < sizeof(buf) ? (size_t)(to - o) : sizeof(buf);
         const ssize_t r = pread(old, buf, want, (off_t)o);
-        if (r <= 0 || pwrite(nf->fd, buf, (size_t)r, (off_t)o) != r) {
-            break;
-        }
-        o += (uint64_t)r;
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        const ssize_t w = pwrite(nf->fd, buf, (size_t)r, (off_t)o);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) break;
+        o += (uint64_t)w;
     }
     close(old);
+    const uint64_t us = (nc_ke_now_ns() - start) / 1000;
+    if (us > 10000 || o != to) {
+        nc_log("hakuX-native-io", "regrow %s: %llu/%llu bytes (%llu kernel copy) in %llu us",
+               nf->path, (unsigned long long)(o - from), (unsigned long long)(to - from),
+               (unsigned long long)fast, (unsigned long long)us);
+    }
 }
 
 /* name relative to a RootDirectory (ObjectAttributes, a rename's): \?? for
@@ -1576,7 +1609,16 @@ static uint64_t NtReadFile(NcKernel *k, NcFrame *f, const uint32_t *a)
             return 0;
         }
         const uint64_t transfer_ns = cached ? 0 : paced_read_ns(k, nf, n);
-        const bool later = async || ((transfer_ns || n >= SYNC_LATER_MIN) && can_block(k));
+        /* Madagascar's save reader rejects the file after a queued header
+         * read but continues when a buffered read completes in the call. */
+        static const char save_root[] = "\\Device\\Harddisk0\\partition1\\UDATA\\4156003b\\";
+        const char *leaf = strrchr(nf->path, '\\');
+        const bool inline_host_read = nf->kind == F_HOST && !nf->no_buffering && !transfer_ns &&
+                                      leaf && !strcasecmp(leaf + 1, "SaveGames") &&
+                                      !strncasecmp(nf->path, save_root, sizeof(save_root)-1) &&
+                                      n < SYNC_LATER_MIN && !a[1] && !a[2] && !file_port(k, a);
+        const bool later = (async && !inline_host_read) ||
+                           ((transfer_ns || n >= SYNC_LATER_MIN) && can_block(k));
         if ((nf->kind == F_DISC || (nf->kind == F_HOST && nf->fd >= 0)) && later &&
             disc_read_later(k, nf, a, off, n, !async, transfer_ns, NULL)) {
             io_moved(k, nf, a[7], off + n);
@@ -1996,10 +2038,16 @@ static uint64_t NtSetInformationFile(NcKernel *k, NcFrame *f, const uint32_t *a)
     case 20: { /* FileEndOfFileInformation */
         memcpy(&v, in, 8);
         const uint64_t was = file_size(nf);
+        const uint64_t begin = nc_ke_now_ns();
         if (nf->kind != F_HOST || nf->fd < 0 || !handle_can_write(nf, "end of file of") ||
             ftruncate(nf->fd, (off_t)v) != 0) {
             st = STATUS_ACCESS_DENIED;
         } else {
+            const uint64_t us = (nc_ke_now_ns() - begin) / 1000;
+            if (us > 10000 || (v > was && v - was >= (1u << 20))) {
+                nc_log("hakuX-native-io", "resize %s: %llu -> %llu bytes in %llu us", nf->path,
+                       (unsigned long long)was, (unsigned long long)v, (unsigned long long)us);
+            }
             nf->wrote = true;
             if (v > was) {
                 regrow(nf, was, v);

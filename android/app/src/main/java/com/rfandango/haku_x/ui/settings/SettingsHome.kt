@@ -128,6 +128,7 @@ internal fun ColumnScope.SettingsHome(
               Panel.COLOR -> stringResource(R.string.extra_brightness)+" · "+stringResource(R.string.extra_contrast)
               Panel.POST -> stringResource(PostShaders.label(effective[ExperienceSetting.POST_SHADER]))
               Panel.PROFILES -> stringResource(R.string.exp_profiles_desc).substringBefore(".")
+              Panel.MENU_BUTTON -> stringResource(menuModes[effective[ExperienceSetting.MENU_MODE]])
               Panel.ABOUT -> stringResource(R.string.settings_support_title)
               else -> value(items.first().title) ?: items.map { stringResource(it.title) }
                 .filterNot { it == label }.take(2).joinToString(" · ")
@@ -140,6 +141,14 @@ internal fun ColumnScope.SettingsHome(
                 RoundedCornerShape(10.dp)).padding(8.dp).size(18.dp))
               Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(if (short) 1.dp else 3.dp)) {
                 Text(label,style=MaterialTheme.typography.titleSmall)
+                val impact=when(p) {
+                  Panel.DYNAMIC,Panel.AUTO -> R.string.experimental327
+                  Panel.DRIVER,Panel.COMPAT,Panel.CONSOLE,Panel.VIDEO -> R.string.risk327
+                  Panel.RESOLUTION,Panel.FPS,Panel.SHADERS -> R.string.restart327
+                  Panel.HUD,Panel.VOLUME,Panel.COLOR -> R.string.live327
+                  else -> null
+                }
+                if(impact!=null) Text(stringResource(impact),style=MaterialTheme.typography.labelSmall,color=colors.primary)
                 if (personal && !short) Text(stringResource(R.string.center_saved_for),style=MaterialTheme.typography.labelSmall,color=colors.primary)
                 if (!summary.isNullOrBlank()) Text(if (personal && short) stringResource(R.string.center_saved_for)+" · "+summary else summary,style=MaterialTheme.typography.bodySmall,
                   color=if (personal) colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
